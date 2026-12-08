@@ -1,7 +1,7 @@
 # Summer Read · 夏阅
 
-在 466×466 圆屏手表上读 TXT / EPUB 的轻量阅读器。不依赖 Gradle / AndroidX / Google 服务，
-一个 APK 同时能装在 Wear OS 和 ColorOS 手表上。
+在 466×466 圆屏手表上读 TXT / EPUB 的轻量阅读器。界面用 Kotlin + Jetpack Compose
+（Material 3 Expressive），一个 APK 同时能装在 Wear OS 和 ColorOS 手表上。
 
 ‼️此项目完全由AI编写，我不审计代码，如有介意请勿使用该项目‼️
 
@@ -17,21 +17,27 @@
 - 导入：文件夹递归选择或多选文件，TXT 上限 32 MiB、EPUB 上限 200 MiB
 - 手机传书：二维码 + 一次性令牌的网页，可上传、查看、导出、删除手表上的书
 - 阅读时长备份：导出 JSON 到 `Download/SummerRead`，或从 JSON 恢复
-- 外观：M3E / MIUIX 双风格、5 套主题、应用内 DPI 240–440、震动强度可调（不保证完全复现，因为不是直接引库）
+- 外观：Material 3 Expressive、5 套主题、应用内 DPI 240–440、震动强度可调
 - 有 bug 请提 issue
 
 ## 构建
 
-依赖 `openjdk-17-jdk-headless`、`aapt`、`apksigner`、`zipalign`，以及 Android SDK 平台（默认 API 35）和 build-tools 里的 `d8.jar`。
-SDK 路径依次读取 `DSH_SDK`、`ANDROID_HOME`、`ANDROID_SDK_ROOT`，最后尝试项目旁的 `../sdk`。
+需要 JDK 17+ 与 Android SDK（`ANDROID_HOME` 或 `local.properties` 里的 `sdk.dir`）。
+构建使用 Gradle Wrapper，首次运行会下载 Gradle。
 
 ```bash
-./build.sh
-adb install -r "$(./build.sh --print-apk)"
+./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-签名用 `signing/release.jks`（正式签名，有效期至 2054 年），口令保存在 `signing/release.pass`；
-两者都不入库，丢失私钥后无法再以同一包名发布更新。自定义签名用 `DSH_KEYSTORE`、`DSH_STOREPASS` 等变量，详见 `build.sh`。
+正式包用同一个 Gradle 工程：
+
+```bash
+./gradlew :app:assembleRelease
+```
+
+签名读取 `signing/release.jks` 与 `signing/release.pass`（口令文件首行），两者都不入库，
+丢失私钥后无法再以同一包名发布更新。文件不存在时 release 产物不签名。
 
 ## 已知限制
 
