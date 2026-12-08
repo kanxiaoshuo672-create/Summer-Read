@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Summer Read 无线传书</title>
+    <style>
+        :root {
+            --bg: #F4F5F4;
+            --surface: #FFFFFF;
+            --surface-high: #F4F6F5;
+            --surface-highest: #E8EBE9;
+            --on-surface: #1A1C1B;
+            --on-surface-variant: #444746;
+            --outline: #747775;
+            --outline-variant: #C4C7C5;
+            --primary: #0F6B63;
+            --on-primary: #FFFFFF;
+            --primary-container: #B8E6DF;
+            --on-primary-container: #00201C;
+            --secondary: #4A635F;
+            --secondary-container: #CDE8E3;
+            --on-secondary-container: #05201C;
+            --tertiary: #3D6373;
+            --tertiary-container: #C0E8F5;
+            --on-tertiary-container: #001F28;
+            --error: #BA1A1A;
+            --error-container: #FFDAD6;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; }
+        body { background: var(--bg); color: var(--on-surface); display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 24px 16px 36px; }
+        .hero { width: 100%; max-width: 520px; margin: 6px 0 20px; padding: 0 4px; }
+        .brand { font-size: 36px; line-height: 1.12; font-weight: 800; letter-spacing: -0.02em; color: var(--primary); }
+        .tagline { margin-top: 4px; font-size: 14px; color: var(--on-surface-variant); }
+        .card { background: var(--surface); border-radius: 28px; width: 100%; max-width: 520px; padding: 24px; margin-bottom: 18px; border: 1px solid var(--outline-variant); overflow: hidden; }
+        .title { font-size: 20px; font-weight: 700; color: var(--on-surface); text-align: center; margin-bottom: 8px; }
+        .desc { font-size: 13px; color: var(--on-surface-variant); text-align: center; margin-bottom: 22px; overflow-wrap: anywhere; }
+        .btn { display: block; text-align: center; text-decoration: none; background: var(--primary); color: var(--on-primary); border: none; padding: 14px 20px; border-radius: 999px; font-size: 15px; font-weight: 700; cursor: pointer; width: 100%; transition: filter .2s, background .2s; }
+        .btn + .btn { margin-top: 8px; }
+        .btn.secondary { background: var(--secondary-container); color: var(--on-secondary-container); }
+        .btn:hover { filter: brightness(1.05); }
+        .btn:disabled { background: var(--surface-highest); color: var(--outline); cursor: not-allowed; }
+        #pickBtn { margin-bottom: 10px; }
+        #uploadBtn { margin-top: 2px; }
+        .drop-hint { display: block; width: 100%; margin: 0 0 12px; padding: 10px; border: 1px dashed var(--outline-variant); border-radius: 20px; text-align: center; color: var(--on-surface-variant); font-size: 12px; cursor: pointer; transition: all .2s; }
+        .drop-hint.hot, .drop-hint:hover { border-color: var(--primary); color: var(--primary); background: rgba(15,107,99,.08); }
+        #fileInput { display: none; }
+        .batch { display: none; background: var(--surface-high); border-radius: 20px; padding: 14px; margin-top: 14px; }
+        .batch-head { display: flex; justify-content: space-between; gap: 12px; font-size: 12px; font-weight: 600; color: var(--on-surface); margin-bottom: 8px; }
+        .section-head { display: flex; justify-content: space-between; color: var(--primary); font-size: 12px; font-weight: 700; letter-spacing: .04em; margin: 22px 0 8px; }
+        .file-list { list-style: none; }
+        .file-item { display: flex; flex-direction: column; background: var(--surface-high); padding: 14px; border-radius: 20px; font-size: 13px; margin-bottom: 8px; border: 1px solid transparent; }
+        .file-item.failed { border-color: var(--error); }
+        .file-header { display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 8px; }
+        .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; font-weight: 600; color: var(--on-surface); }
+        .file-status { font-weight: 700; font-size: 12px; flex: none; }
+        .success { color: #2E6B4F; }
+        .error { color: var(--error); }
+        .progress-track { height: 8px; background: var(--surface-highest); border-radius: 4px; overflow: hidden; margin-top: 10px; display: none; width: 100%; }
+        .progress-track.show { display: block; }
+        .progress-fill { height: 100%; background: var(--primary); border-radius: 4px; width: 0%; transition: width .15s ease-out; }
+        .book-meta { font-size: 11px; color: var(--on-surface-variant); margin-top: 5px; overflow-wrap: anywhere; }
+        .del-btn { background: var(--error-container); color: var(--error); border: none; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .down-btn { background: var(--secondary-container); color: var(--on-secondary-container); text-decoration: none; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; display: inline-block; }
+        .shelf-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+        .shelf-head .title { font-size: 20px; text-align: left; margin-bottom: 4px; }
+        .shelf-head .desc { text-align: left; margin-bottom: 0; }
+        .link-btn { background: none; border: 0; color: var(--primary); font-size: 12px; font-weight: 700; cursor: pointer; padding: 4px 0 0; flex: none; }
+        .empty { text-align: center; color: var(--on-surface-variant); font-size: 13px; padding: 14px 12px; list-style: none; }
+        .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #1A1C1B; color: #FFFFFF; padding: 12px 18px; border-radius: 20px; font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 9; }
+        .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+    <header class="hero">
+        <div class="brand">Summer Read</div>
+        <div class="tagline">无线传书 · 手表书架</div>
+    </header>
+
+    <div class="card">
+        <div class="title">添加书籍</div>
+        <div class="desc">选择 TXT / EPUB 文件，传到手表书架</div>
+        <button class="btn" id="pickBtn">添加文件</button>
+        <div class="drop-hint" id="dropHint">也可以把文件拖到这里 · 仅支持 .txt / .epub</div>
+        <input type="file" id="fileInput" multiple accept=".txt,.epub">
+        <button class="btn" id="uploadBtn" disabled>开始传输到手表</button>
+
+        <div class="batch" id="batchPanel">
+            <div class="batch-head"><span id="batchText">准备传输</span><span id="batchPct">0%</span></div>
+            <div class="progress-track show"><div class="progress-fill" id="batchFill"></div></div>
+        </div>
+
+        <div class="section-head"><span>待传输</span><span id="pendingCount">0 个</span></div>
+        <ul class="file-list" id="pendingList"><li class="empty">没有待传输文件</li></ul>
+
+        <div class="section-head"><span>已传输</span><span id="doneCount">0 个</span></div>
+        <ul class="file-list" id="doneList"><li class="empty">还没有完成传输</li></ul>
+    </div>
+
+    <div class="card" style="margin-top: 20px;">
+        <div class="shelf-head">
+            <div>
+                <div class="title">手表书架</div>
+                <div class="desc">查看已存书籍，可导出或一键删除</div>
+            </div>
+            <button class="link-btn" id="refreshBtn">刷新</button>
+        </div>
+        <div id="shelfLoading" class="empty">正在加载书架...</div>
+        <ul class="file-list" id="shelfList"></ul>
+    </div>
+
+    <div class="card">
+        <div class="shelf-head">
+            <div>
+                <div class="title">阅读时长备份</div>
+                <div class="desc">导出 JSON / CSV，或恢复之前的备份</div>
+            </div>
+        </div>
+        <a class="btn secondary" id="statsJson" download>导出 JSON 备份</a>
+        <a class="btn secondary" id="statsCsv" download>导出 CSV 表格</a>
+        <button class="btn secondary" id="statsRestoreBtn">从文件恢复</button>
+        <input type="file" id="statsRestoreInput" accept=".json,application/json" style="display:none">
+        <div class="book-meta" id="statsStatus" style="text-align:center;margin-top:10px;">备份只包含阅读时长，不会改动书籍和阅读位置</div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+
+    <script>
+        // 令牌来自手表二维码 URL；手表端逐请求校验，防止同网段未授权访问
+        const TOKEN = new URLSearchParams(location.search).get('token') || '';
+        // TransferServer renders the limits before serving the page. Defaults support standalone previews.
+        const uploadLimits = /*TRANSFER_LIMITS*/ null || {txt: 32 * 1048576, epub: 50 * 1048576, backup: 2 * 1048576};
+        function formatLimit(bytes) { return (bytes / 1048576) + ' MiB'; }
+        function limitFor(file) {
+            return /\.txt$/i.test(file.name) ? uploadLimits.txt : uploadLimits.epub;
+        }
+        function withToken(url) {
+            return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent(TOKEN);
+        }
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, function (c) {
+                return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+            });
+        }
+        let toastTimer = null;
+        function toast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.className = 'toast show';
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(function () { el.className = 'toast'; }, 1800);
+        }
+        function sizeText(bytes) {
+            if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+            return Math.max(1, Math.round(bytes / 1024)) + ' KB';
+        }
+
+        const pickBtn = document.getElementById('pickBtn');
+        const fileInput = document.getElementById('fileInput');
+        const dropHint = document.getElementById('dropHint');
+        const uploadBtn = document.getElementById('uploadBtn');
+        const pendingList = document.getElementById('pendingList');
+        const doneList = document.getElementById('doneList');
+        const pendingCount = document.getElementById('pendingCount');
+        const doneCount = document.getElementById('doneCount');
+        const batchPanel = document.getElementById('batchPanel');
+        const batchText = document.getElementById('batchText');
+        const batchPct = document.getElementById('batchPct');
+        const batchFill = document.getElementById('batchFill');
+        const refreshBtn = document.getElementById('refreshBtn');
+
+        const statsJson = document.getElementById('statsJson');
+        const statsCsv = document.getElementById('statsCsv');
+        const statsRestoreBtn = document.getElementById('statsRestoreBtn');
+        const statsRestoreInput = document.getElementById('statsRestoreInput');
+        const statsStatus = document.getElementById('statsStatus');
+        if (statsJson) statsJson.href = withToken('/api/stats/export?format=json');
+        if (statsCsv) statsCsv.href = withToken('/api/stats/export?format=csv');
+        if (statsRestoreBtn && statsRestoreInput) {
+            statsRestoreBtn.addEventListener('click', function () { statsRestoreInput.click(); });
+            statsRestoreInput.addEventListener('change', async function () {
+                const file = this.files && this.files[0];
+                this.value = '';
+                if (!file) return;
+                if (!confirm('恢复会覆盖手表当前的阅读时长数据，书籍和阅读位置不受影响。继续？')) return;
+                statsStatus.textContent = '正在恢复…';
+                try {
+                    const text = await file.text();
+                    const res = await fetch(withToken('/api/stats/import'), {
+                        method: 'POST',
+                        headers: {'Content-Type': 'application/json'},
+                        body: text
+                    });
+                    const data = await res.json();
+                    if (!res.ok) throw new Error(data.message || ('HTTP ' + res.status));
+                    statsStatus.textContent = data.message || '恢复完成';
+                    toast(data.message || '阅读时长已恢复');
+                } catch (e) {
+                    statsStatus.textContent = '恢复失败：' + e.message;
+                    toast('恢复失败');
+                }
+            });
+        }
+
+        const pending = [];
+        let shelfRevision = 0;
+        let uploading = false;
+        let batchFinished = false;
+        let batchTotal = 0;
+        let batchLoaded = 0;
+        let completedBytes = 0;
+        let batchCount = 0;
+        let batchProcessed = 0;
+
+        pickBtn.addEventListener('click', function () {
+            if (!uploading) fileInput.click();
+        });
+        dropHint.addEventListener('click', function () {
+            if (!uploading) fileInput.click();
+        });
+        fileInput.addEventListener('change', function (e) {
+            handleFiles(e.target.files);
+            fileInput.value = '';
+        });
+
+        ['dragenter', 'dragover'].forEach(function (evt) {
+            dropHint.addEventListener(evt, function (e) {
+                e.preventDefault();
+                dropHint.classList.add('hot');
+            });
+        });
+        ['dragleave', 'drop'].forEach(function (evt) {
+            dropHint.addEventListener(evt, function (e) {
+                e.preventDefault();
+                dropHint.classList.remove('hot');
+            });
+        });
+        dropHint.addEventListener('drop', function (e) {
+            if (e.dataTransfer && e.dataTransfer.files) handleFiles(e.dataTransfer.files);
+        });
+
+        function ensureEmpty(list, text) {
+            if (!list.querySelector('.file-item')) {
+                list.innerHTML = '<li class="empty">' + text + '</li>';
+            }
+        }
+
+        function updateUI() {
+            ensureEmpty(pendingList, '没有待传输文件');
+            ensureEmpty(doneList, '还没有完成传输');
+            pendingCount.textContent = pending.length + ' 个';
+            doneCount.textContent = doneList.querySelectorAll('.file-item').length + ' 个';
+            uploadBtn.disabled = uploading || pending.length === 0;
+            pickBtn.disabled = uploading;
+        }
+
+        function resetDone() {
+            doneList.innerHTML = '<li class="empty">还没有完成传输</li>';
+            batchFinished = false;
+            batchTotal = 0;
+            batchLoaded = 0;
+            completedBytes = 0;
+            batchCount = 0;
+            batchProcessed = 0;
+            batchPanel.style.display = 'none';
+            batchFill.style.width = '0%';
+            batchFill.style.background = '#388bfd';
+            batchPct.textContent = '0%';
+            batchText.textContent = '准备传输';
+            updateUI();
+        }
+
+        function handleFiles(files) {
+            if (uploading) {
+                toast('请等待当前传输完成');
+                return;
+            }
+            if (batchFinished) resetDone();
+            for (let i = 0; i < files.length; i++) {
+                const f = files[i];
+                if (!/\.(txt|epub)$/i.test(f.name)) {
+                    toast('跳过不支持的文件：' + f.name);
+                    continue;
+                }
+                const maxBytes = limitFor(f);
+                if (f.size > maxBytes) {
+                    toast('文件超过 ' + formatLimit(maxBytes) + '：' + f.name);
+                    continue;
+                }
+                addPending(f);
+            }
+            updateUI();
+        }
+
+        function addPending(file) {
+            const empty = pendingList.querySelector('.empty');
+            if (empty) empty.remove();
+            const li = document.createElement('li');
+            li.className = 'file-item';
+            li.innerHTML = '<div class="file-header">'
+                + '<span class="file-name">' + esc(file.name) + '</span>'
+                + '<span class="file-status" style="color:#8b949e">待传输</span>'
+                + '</div>'
+                + '<div class="progress-track"><div class="progress-fill"></div></div>'
+                + '<div class="book-meta">' + sizeText(file.size) + '</div>';
+            pendingList.appendChild(li);
+            pending.push({
+                file: file,
+                li: li,
+                statusEl: li.querySelector('.file-status'),
+                fill: li.querySelector('.progress-fill'),
+                track: li.querySelector('.progress-track')
+            });
+        }
+
+        function updateBatch(loaded) {
+            const pct = batchTotal > 0 ? Math.min(100, Math.round(loaded / batchTotal * 100)) : 0;
+            batchFill.style.width = pct + '%';
+            batchPct.textContent = pct + '%';
+        }
+
+        // Match the watch's cleanName so the prompt identifies the actual destination.
+        function targetName(name) {
+            return name.split(/[\\/]/).pop().replace(/[\r\n\t\x00]/g, '')
+                .replace(/[\x01-\x1f]/g, '_').replace(/^ +| +$/g, '');
+        }
+
+        function sendFile(rec, overwrite) {
+            return new Promise(function (resolve, reject) {
+                const xhr = new XMLHttpRequest();
+                const filename = encodeURIComponent(rec.file.name);
+                const url = '/upload?filename=' + filename + (overwrite ? '&overwrite=1' : '');
+                xhr.open('POST', withToken(url), true);
+                xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+                xhr.setRequestHeader('X-Filename', filename);
+                xhr.upload.onprogress = function (e) {
+                    if (!e.lengthComputable) return;
+                    const pct = Math.round(e.loaded / e.total * 100);
+                    rec.fill.style.width = pct + '%';
+                    rec.statusEl.textContent = '正在传输 ' + pct + '%';
+                    updateBatch(completedBytes + e.loaded);
+                };
+                xhr.onload = function () {
+                    if (xhr.status === 200 || xhr.status === 409) {
+                        resolve(xhr.status);
+                        return;
+                    }
+                    let msg = '上传失败（HTTP ' + xhr.status + '）';
+                    try { msg = JSON.parse(xhr.responseText).message || msg; } catch (e) {}
+                    reject(new Error(msg));
+                };
+                xhr.onerror = xhr.onabort = xhr.ontimeout = function () {
+                    reject(new Error('连接中断，请刷新书架核对后重试'));
+                };
+                xhr.send(rec.file);
+            });
+        }
+
+        async function uploadOne(rec) {
+            const name = targetName(rec.file.name);
+            const check = await fetch(withToken('/api/upload-check?filename=' + encodeURIComponent(rec.file.name)), { cache: 'no-store' });
+            if (check.ok) {
+                if (await sendFile(rec, false) === 200) return 'uploaded';
+                // A file can appear between preflight and the final rename.
+            } else if (check.status !== 409) {
+                throw new Error('无法核对同名文件（HTTP ' + check.status + '）');
+            }
+            if (!confirm('手表上已有《' + name + '》。确定要覆盖原文件吗？取消将跳过此文件。')) {
+                return 'skipped';
+            }
+            if (await sendFile(rec, true) !== 200) throw new Error('文件仍有冲突，请刷新书架后重试');
+            return 'uploaded';
+        }
+
+        function moveToDone(rec) {
+            const idx = pending.indexOf(rec);
+            if (idx >= 0) pending.splice(idx, 1);
+            rec.li.classList.remove('failed');
+            rec.li.classList.add('done');
+            rec.statusEl.textContent = '已送达';
+            rec.statusEl.className = 'file-status success';
+            rec.fill.style.width = '100%';
+            rec.fill.style.background = '#3fb950';
+            const empty = doneList.querySelector('.empty');
+            if (empty) empty.remove();
+            doneList.appendChild(rec.li);
+            updateUI();
+        }
+
+        uploadBtn.addEventListener('click', async function () {
+            if (uploading || pending.length === 0) return;
+            if (batchFinished) resetDone();
+            uploading = true;
+            pickBtn.disabled = true;
+            uploadBtn.disabled = true;
+            batchFinished = false;
+
+            pending.forEach(function (rec) {
+                rec.li.classList.remove('failed', 'done');
+                rec.statusEl.textContent = '等待传输';
+                rec.statusEl.className = 'file-status';
+                rec.statusEl.style.color = '#8b949e';
+                rec.track.style.display = 'block';
+                rec.fill.style.width = '0%';
+                rec.fill.style.background = '#388bfd';
+            });
+
+            batchTotal = pending.reduce(function (sum, rec) { return sum + rec.file.size; }, 0);
+            completedBytes = 0;
+            batchLoaded = 0;
+            batchCount = pending.length;
+            batchProcessed = 0;
+            batchFill.style.background = '#388bfd';
+            batchPanel.style.display = 'block';
+            updateBatch(0);
+
+            const batch = pending.slice();
+            let ok = 0;
+            let fail = 0;
+            let skipped = 0;
+            for (const rec of batch) {
+                batchText.textContent = '正在传输 ' + (batchProcessed + 1) + '/' + batchCount;
+                try {
+                    if (await uploadOne(rec) === 'skipped') {
+                        skipped++;
+                        pending.splice(pending.indexOf(rec), 1);
+                        rec.li.remove();
+                    } else {
+                        ok++;
+                        moveToDone(rec);
+                    }
+                } catch (e) {
+                    fail++;
+                    rec.statusEl.textContent = e.message;
+                    rec.statusEl.className = 'file-status error';
+                    rec.statusEl.style.color = '';
+                    rec.fill.style.background = '#f85149';
+                    rec.li.classList.add('failed');
+                }
+                batchProcessed++;
+                completedBytes += rec.file.size;
+                batchLoaded = Math.min(batchTotal, completedBytes);
+                updateBatch(batchLoaded);
+            }
+
+            uploading = false;
+            batchFinished = true;
+            batchFill.style.background = fail ? '#f85149' : '#3fb950';
+            batchText.textContent = '完成 ' + ok + ' 个' + (skipped ? ' · 已跳过 ' + skipped + ' 个' : '')
+                + (fail ? ' · ' + fail + ' 个待重试' : '');
+            updateBatch(batchLoaded);
+            updateUI();
+            loadShelf();
+        });
+
+        refreshBtn.addEventListener('click', function () {
+            loadShelf();
+        });
+
+        function loadShelf() {
+            return refreshShelf(++shelfRevision);
+        }
+
+        async function refreshShelf(revision) {
+            const shelfList = document.getElementById('shelfList');
+            const shelfLoading = document.getElementById('shelfLoading');
+            shelfLoading.style.display = 'block';
+            shelfLoading.innerText = '正在加载书架...';
+            try {
+                const res = await fetch(withToken('/api/books'), { cache: 'no-store' });
+                if (!res.ok) throw new Error('HTTP ' + res.status);
+                const books = await res.json();
+                if (revision !== shelfRevision) return;
+                if (!Array.isArray(books)) throw new Error('书架数据异常');
+                const names = new Set();
+                const rows = document.createDocumentFragment();
+                for (const b of books) {
+                    if (names.has(b.name)) continue;
+                    names.add(b.name);
+                    const li = document.createElement('li');
+                    li.className = 'file-item';
+                    li.innerHTML = '<div class="file-header">'
+                        + '<span class="file-name" title="' + esc(b.name) + '">' + esc(b.name) + '</span>'
+                        + '<div style="display:flex;gap:6px;flex:none;">'
+                        + '<a class="down-btn" href="' + esc(withToken('/api/download?name=' + encodeURIComponent(b.name))) + '" download>导出</a>'
+                        + '<button class="del-btn">删除</button>'
+                        + '</div></div>'
+                        + '<div class="book-meta">' + sizeText(b.size) + ' · ' + new Date(b.modified).toLocaleString() + '</div>';
+                    li.querySelector('.del-btn').addEventListener('click', function () { deleteBook(b.name); });
+                    rows.appendChild(li);
+                }
+                if (!names.size) {
+                    const empty = document.createElement('li');
+                    empty.className = 'empty';
+                    empty.textContent = '手表书架暂无书籍';
+                    rows.appendChild(empty);
+                }
+                shelfList.replaceChildren(rows);
+                shelfLoading.style.display = 'none';
+            } catch (e) {
+                if (revision !== shelfRevision) return;
+                shelfLoading.innerText = '书架加载失败，请检查连接后刷新';
+            }
+        }
+
+        async function deleteBook(name) {
+            if (!confirm('确定要从手表中删除《' + name + '》吗？')) return;
+            try {
+                const res = await fetch(withToken('/api/books/delete?name=' + encodeURIComponent(name)), { method: 'POST' });
+                if (res.ok) {
+                    toast('已删除：' + name);
+                    loadShelf();
+                } else {
+                    let msg = '删除失败';
+                    try { msg = JSON.parse(await res.text()).message || msg; } catch (e) {}
+                    toast(msg);
+                }
+            } catch (e) {
+                toast('网络错误');
+            }
+        }
+
+        window.addEventListener('DOMContentLoaded', loadShelf);
+    </script>
+</body>
+</html>
