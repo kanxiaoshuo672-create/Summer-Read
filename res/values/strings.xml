@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Summer Read</string>
+    <string name="library">书架</string>
+    <string name="all_books">全部</string>
+    <string name="bookmarks">书签</string>
+    <string name="statistics">统计</string>
+    <string name="settings">设置</string>
+    <string name="import_books">导入</string>
+    <string name="toc">目录</string>
+    <string name="book_search">书内搜索</string>
+    <string name="auto_scroll">自动滚动</string>
+    <string name="speed">速度</string>
+    <string name="read_progress">阅读进度</string>
+    <string name="previous_chapter">上一章</string>
+    <string name="next_chapter">下一章</string>
+    <string name="return_library">返回书架</string>
+    <string name="return_reader">返回阅读</string>
+    <string name="crown_sensitivity">表冠灵敏度</string>
+    <string name="guide_welcome">欢迎使用</string>
+    <string name="guide_import">导入你的书</string>
+    <string name="guide_read">自在阅读</string>
+    <string name="guide_style">选择喜欢的风格</string>
+    <string name="guide_shelf">从书架打开「导入」</string>
+    <string name="guide_gestures">简单手势，专注阅读</string>
+    <string name="start_reading">开始阅读</string>
+    <string name="next_page">继续</string>
+    <string name="skip">跳过</string>
+    <string name="preferences">偏好</string>
+    <string name="display">显示</string>
+    <string name="data_section">数据</string>
+    <string name="back">返回</string>
+    <string name="theme">主题</string>
+    <string name="appearance">外观</string>
+    <string name="font">字体</string>
+    <string name="font_size">字号</string>
+    <string name="line_spacing">行距</string>
+    <string name="brightness">亮度</string>
+    <string name="haptic_strength">震动强度</string>
+    <string name="haptic_feedback">震动反馈</string>
+    <string name="style">设计风格</string>
+    <string name="guide">使用引导</string>
+    <string name="return_bookmark_origin">返回跳转前位置</string>
+    <string name="touch_sensitivity">触摸滑动灵敏度</string>
+</resources>
