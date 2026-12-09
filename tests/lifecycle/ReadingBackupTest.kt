@@ -316,6 +316,40 @@ class ReadingBackupTest {
     }
 
     @Test
+    fun rollbackFailureIsReportedSeparately() {
+        val source = backup(listOf(book("a.txt", 100, progress(1, 10))))
+        val parsed = parse(source)
+        val before = mutableMapOf<String, Any?>("ch:a.txt" to 7, "sec:a.txt" to 10, "sec_total" to 10)
+        val store = FakeStore(before)
+        val repository = ReadingBackupRepository(store)
+        val plan = ReadingBackupImporter.plan(
+            parsed, mapOf("a.txt" to LocalBookInfo("a.txt", "TXT", 1024L, "a".repeat(64), 10)),
+            setOf("a.txt"), emptyList(), now,
+        )
+        store.failAll = true
+        assertFalse(repository.apply(plan))
+        assertTrue("rollback failure must be visible to the manager", repository.lastRollbackFailed)
+        assertEquals(before, store.snapshotValue)
+    }
+
+    @Test
+    fun successfulRollbackClearsFailureFlag() {
+        val source = backup(listOf(book("a.txt", 100, progress(1, 10))))
+        val parsed = parse(source)
+        val before = mutableMapOf<String, Any?>("ch:a.txt" to 7, "sec:a.txt" to 10, "sec_total" to 10)
+        val store = FakeStore(before)
+        val repository = ReadingBackupRepository(store)
+        val plan = ReadingBackupImporter.plan(
+            parsed, mapOf("a.txt" to LocalBookInfo("a.txt", "TXT", 1024L, "a".repeat(64), 10)),
+            setOf("a.txt"), emptyList(), now,
+        )
+        store.failNext = true
+        assertFalse(repository.apply(plan))
+        assertFalse(repository.lastRollbackFailed)
+        assertEquals(before, store.snapshotValue)
+    }
+
+    @Test
     fun sessionCheckpointDoesNotDoubleCountAndPreservesSubSecond() {
         var uptime = 1_000L
         var wall = 1_000L
@@ -458,6 +492,7 @@ class ReadingBackupTest {
         val snapshotValue = LinkedHashMap(initial)
         var commits = 0
         var failNext = false
+        var failAll = false
         var throwNext = false
 
         override fun snapshot(): Map<String, Any?> = LinkedHashMap(snapshotValue)
@@ -468,6 +503,7 @@ class ReadingBackupTest {
                 throwNext = false
                 throw IllegalStateException("injected commit failure")
             }
+            if (failAll) return false
             if (failNext) {
                 failNext = false
                 return false
