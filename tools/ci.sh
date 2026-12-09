@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT=$(pwd)
+
+JAVA_HOME=${JAVA_HOME:-/usr/lib/jvm/java-17-openjdk-arm64}
+export JAVA_HOME
+export PATH="$JAVA_HOME/bin:$PATH"
+GRADLE_USER_HOME=${GRADLE_USER_HOME:-/root/workspace/.summer-read-toolchain/gradle-home}
+export GRADLE_USER_HOME
+ANDROID_HOME=${ANDROID_HOME:-${DSH_SDK:-/root/workspace/.summer-read-toolchain/sdk}}
+export ANDROID_HOME
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+GRADLE=${DSH_GRADLE:-/root/workspace/.summer-read-toolchain/gradle/gradle-8.13/bin/gradle}
+AAPT2=${DSH_AAPT2:-/root/workspace/.summer-read-toolchain/arm-bin/aapt2}
+export DSH_AAPT2="$AAPT2"
+export DSH_GRADLE="$GRADLE"
+export DSH_SDK="$ANDROID_HOME"
+GRADLE_ARGS=(--offline --console=plain "-Pandroid.aapt2FromMavenOverride=$AAPT2")
+QUICK=${1:-}
+
+echo "== version check =="
+python3 - <<'PY'
+import sys, xml.etree.ElementTree as ET
+ns = '{http://schemas.android.com/apk/res/android}'
+root = ET.parse('AndroidManifest.xml').getroot()
+code = int(root.attrib[ns + 'versionCode'])
+name = root.attrib[ns + 'versionName']
+if code < 76 or not name.startswith('8.9'):
+    sys.exit(f'unexpected version {name} ({code}); expected 8.9/76+')
+print(f'version {name} code={code}')
+PY
+
+echo "== legacy facade check =="
+bash tools/check-legacy-facades.sh
+
+echo "== host unit tests =="
+"$GRADLE" testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
+
+echo "== instrumented smoke APK =="
+"$GRADLE" assembleStandardDebugAndroidTest "${GRADLE_ARGS[@]}"
+
+echo "== release =="
+if [[ "$QUICK" == "--quick" ]]; then
+  "$GRADLE" assembleStandardRelease "${GRADLE_ARGS[@]}"
+else
+  bash build.sh
+  version=$(python3 - <<'PY'
+import xml.etree.ElementTree as ET
+ns = '{http://schemas.android.com/apk/res/android}'
+root = ET.parse('AndroidManifest.xml').getroot()
+print(root.attrib[ns + 'versionName'])
+PY
+)
+  signer=${DSH_APKSIGNER:-$ANDROID_HOME/build-tools/35.0.0/apksigner}
+  apk="summerread-$version.apk"
+  if [[ ! -f "$apk" ]]; then
+    echo "missing signed APK: $apk" >&2
+    exit 1
+  fi
+  "$signer" verify --verbose "$apk"
+fi
+
+echo "== git whitespace check =="
+git diff --check
+echo "CI PASS"

@@ -1,0 +1,135 @@
+package com.dsh.watchreader.reading
+
+import com.dsh.watchreader.data.preferences.PendingReadingChunk
+import com.dsh.watchreader.data.preferences.ReadingSessionStore
+import com.dsh.watchreader.data.preferences.ReadingStatisticsStore
+import java.util.ArrayDeque
+import java.util.UUID
+
+/**
+ * 一次阅读会话的协调器：计时、结算、日志重放和重复结算防护。
+ *
+ * 数据流固定为：
+ *   ReadingViewModel -> ReaderSessionCoordinator -> ReadingSessionClock
+ *                                              -> ReadingStatisticsStore
+ *
+ * 没有协程调度在这里：checkpoint 循环由 ViewModel 的 scope 驱动，协调器本身
+ * 只做同步状态机，便于 host-JVM 测试 Activity 重建、跨天和重复结算。
+ */
+internal class ReaderSessionCoordinator(
+    private val book: String,
+    private val statistics: ReadingStatisticsStore,
+    private val sessions: ReadingSessionStore,
+    private val clock: ReadingSessionClock = ReadingSessionClock(),
+    private val newId: () -> String = { UUID.randomUUID().toString() },
+) : ReadingSessionCheckpoint {
+    private val lock = Any()
+    private val unwritten = ArrayDeque<PendingReadingChunk>()
+    private var registered = false
+
+    /**
+     * 菜单每帧都会读取展示时长；不能在绘制路径里解析 SharedPreferences JSON。
+     * 日志只在启动/结算时同步一次，正常情况下这里为空。
+     */
+    private var journal: List<PendingReadingChunk> = sessions.pendingChunks()
+
+    /** 打开书籍：只记录最近阅读和会话标记，不启动计时。 */
+    fun open(): Boolean = sessions.start(book)
+
+    /** 开始/恢复计时；会先重放上次崩溃遗留的增量。返回 false 表示结算未确认。 */
+    fun start(): Boolean = synchronized(lock) {
+        if (clock.isRunning()) return true
+        val recovered = recoverLocked() && flushUnwrittenLocked()
+        refreshJournalLocked()
+        if (recovered && clock.start()) {
+            if (!registered) {
+                registered = true
+                ReadingSessionRegistry.register(this)
+            }
+            return true
+        }
+        return false
+    }
+
+    fun isRunning(): Boolean = synchronized(lock) { clock.isRunning() }
+
+    /** 暂停/退到后台：结算并停止计时，但保留“最近阅读”标记。 */
+    fun pause(): Boolean = synchronized(lock) { stopLocked() }
+
+    /** 离开阅读器：结算并清除会话标记。 */
+    fun end(): Boolean = synchronized(lock) {
+        val settled = stopLocked()
+        sessions.stop()
+        settled
+    }
+
+    override fun checkpointReadingSession(): Boolean = synchronized(lock) {
+        checkpointLocked()
+    }
+
+    /** 已落盘时长 + 尚未落盘的日志/当前会话，供菜单展示。 */
+    fun readingSeconds(baseSeconds: Int): Int = synchronized(lock) {
+        var pending = 0L
+        val counted = HashSet<String>()
+        for (chunk in journal) {
+            if (statistics.isSettled(chunk.id)) continue
+            counted.add(chunk.id)
+            pending += chunk.seconds
+        }
+        for (chunk in unwritten) {
+            if (counted.add(chunk.id)) pending += chunk.seconds
+        }
+        val total = baseSeconds.toLong() + pending + clock.currentSeconds()
+        return total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+    }
+
+    private fun checkpointLocked(): Boolean {
+        if (!clock.isRunning()) return recoverLocked() && flushUnwrittenLocked()
+        val chunk = clock.checkpoint()
+        if (chunk != null && chunk.seconds > 0) {
+            unwritten.addLast(PendingReadingChunk(newId(), book, chunk.seconds, chunk.startWallMs))
+        }
+        val settled = recoverLocked() && flushUnwrittenLocked()
+        refreshJournalLocked()
+        return settled
+    }
+
+    private fun stopLocked(): Boolean {
+        val chunk = clock.stop()
+        if (chunk != null && chunk.seconds > 0) {
+            unwritten.addLast(PendingReadingChunk(newId(), book, chunk.seconds, chunk.startWallMs))
+        }
+        if (registered) {
+            registered = false
+            ReadingSessionRegistry.unregister(this)
+        }
+        val settled = recoverLocked() && flushUnwrittenLocked()
+        refreshJournalLocked()
+        return settled
+    }
+
+    /**
+     * 先写日志再写统计。统计写入带幂等 id，因此日志删除失败或进程在两步之间
+     * 被杀都不会重复累计。
+     */
+    private fun flushUnwrittenLocked(): Boolean {
+        while (unwritten.isNotEmpty()) {
+            val chunk = unwritten.first()
+            if (!sessions.appendPending(chunk)) return false
+            if (!statistics.recordReading(book, chunk.seconds, chunk.startWallMs, chunk.id)) return false
+            // 统计已经确认落盘，日志清理失败可以留到下次重放；此时返回 true，
+            // 因为备份看到的数据已经是一致的。
+            sessions.removePending(chunk.id)
+            unwritten.removeFirst()
+            // 同 id 的持久化日志可能与本条重复，删除由 removePending 完成。
+        }
+        return true
+    }
+
+    private fun recoverLocked(): Boolean =
+        ReadingSessionRecovery.recover(statistics, sessions)
+
+    private fun refreshJournalLocked() {
+        journal = sessions.pendingChunks()
+    }
+}

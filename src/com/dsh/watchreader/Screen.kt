@@ -1,0 +1,170 @@
+package com.dsh.watchreader
+
+import android.animation.ValueAnimator
+import android.graphics.Canvas
+import android.view.MotionEvent
+import android.view.animation.OvershootInterpolator
+import android.widget.FrameLayout
+import androidx.lifecycle.ViewModel
+import com.dsh.watchreader.lifecycle.LifecycleScope
+import com.dsh.watchreader.viewmodel.ReaderModelStore
+import com.dsh.watchreader.viewmodel.model
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.math.abs
+
+/** 支持自绘与子控件的界面基类；M3E 入场使用轻微弹性缩放。 */
+abstract class Screen(a: MainActivity) : FrameLayout(a) {
+    @JvmField
+    protected var act: MainActivity = a
+
+    private val models = ReaderModelStore()
+
+    /**
+     * 只在 View 附着窗口期间存活。重复 attach 会先取消旧作用域，
+     * detach 会取消所有 StateFlow 收集；重新 attach 时子类重新注册收集。
+     */
+    private val attachment = LifecycleScope("screen")
+
+    internal inline fun <reified T : ViewModel> screenModel(noinline create: () -> T): T =
+        modelOwner().model(create)
+
+    internal fun modelOwner() = models
+
+    internal fun clearModels() = models.clear()
+
+    protected fun <T> renderState(state: StateFlow<T>, render: (T) -> Unit) {
+        launchWhileAttached { state.collect(render) }
+    }
+
+    protected fun launchWhileAttached(action: suspend () -> Unit) {
+        attachment.launch(action)
+    }
+
+    private var enterScale = 1f
+    private var enterStarted = false
+    private var enterAnimator: ValueAnimator? = null
+
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
+    private var edge = false
+    private var swiping = false
+
+    init {
+        setWillNotDraw(false)
+        isFocusable = true
+        isFocusableInTouchMode = true
+        isClickable = true
+        setBackgroundColor(Ui.palette(a)[0])
+    }
+
+    protected override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // start() 会取消任何上一次未 detach 的作用域，避免重复 attach 跑两份收集。
+        attachment.start()
+        requestFocus()
+        startEnter()
+    }
+
+    /** M3E 的弹性入场：只做缩放，避免 saveLayer 在小屏上的额外开销。 */
+    private fun startEnter() {
+        if (enterStarted) return
+        enterStarted = true
+        if (!ValueAnimator.areAnimatorsEnabled()) return
+        enterScale = 0.96f
+        val animator = ValueAnimator.ofFloat(0.96f, 1f)
+        enterAnimator = animator
+        animator.duration = 260
+        animator.interpolator = OvershootInterpolator(0.6f)
+        animator.addUpdateListener {
+            enterScale = it.animatedValue as Float
+            invalidate()
+        }
+        animator.start()
+    }
+
+    override fun draw(c: Canvas) {
+        if (abs(enterScale - 1f) > 0.001f) {
+            c.save()
+            c.scale(enterScale, enterScale, width / 2f, height / 2f)
+            super.draw(c)
+            c.restore()
+        } else {
+            super.draw(c)
+        }
+    }
+
+    protected override fun onDetachedFromWindow() {
+        attachment.cancel()
+        enterAnimator?.cancel()
+        animate().cancel()
+        enterScale = 1f
+        alpha = 1f
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(has: Boolean) {
+        super.onWindowFocusChanged(has)
+        if (has) requestFocus()
+    }
+
+    /** 是否允许左右边缘滑动返回；阅读页覆写为 false。 */
+    protected open fun swipeBackEnabled(): Boolean = true
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        if (!swipeBackEnabled()) return super.dispatchTouchEvent(e)
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swipeDownX = e.x
+                swipeDownY = e.y
+                val w = width.toFloat()
+                edge = swipeDownX < w * 0.09f || swipeDownX > w * 0.91f
+                swiping = false
+                // A tap at the rim still reaches the underlying control.
+            }
+            MotionEvent.ACTION_MOVE -> if (edge) {
+                val dx = e.x - swipeDownX
+                val dy = e.y - swipeDownY
+                if (!swiping && abs(dx) > Ui.dp(act, 30f) && abs(dx) > abs(dy) * 1.4f) {
+                    swiping = true
+                    val cancel = MotionEvent.obtain(e)
+                    try {
+                        cancel.action = MotionEvent.ACTION_CANCEL
+                        super.dispatchTouchEvent(cancel)
+                    } finally {
+                        cancel.recycle()
+                    }
+                }
+                if (swiping) return true
+            }
+            MotionEvent.ACTION_UP -> if (edge) {
+                val back = swiping
+                edge = false
+                swiping = false
+                if (back) {
+                    onBack()
+                    return true
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                edge = false
+                swiping = false
+            }
+        }
+        return super.dispatchTouchEvent(e)
+    }
+
+    open fun handleRotary(e: MotionEvent): Boolean = false
+
+    open fun handleKey(code: Int): Boolean = false
+
+    /** 返回 true 表示自己处理了返回键。 */
+    open fun onBack(): Boolean = false
+
+    open fun onShown() {}
+
+    /** 宿主退到后台时调用，用于及时落盘。 */
+    open fun onPause() {}
+
+    /** 宿主回到前台时调用。 */
+    open fun onResume() {}
+}
