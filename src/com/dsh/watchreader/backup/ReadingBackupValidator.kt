@@ -117,8 +117,10 @@ internal object ReadingBackupValidator {
         if (format == ReadingBackupFormat.CURRENT) {
             val bookSum = books.sumOf { it.seconds.toLong() }
             if (bookSum > Int.MAX_VALUE) throw InvalidBackup("书籍累计时长超出范围")
-            if (total.toLong() != bookSum) {
-                throw InvalidBackup("总阅读时长与书籍时长之和不一致")
+            // 旧版本可能只记录了总时长（或只记录了分书时长），恢复时保留较大的
+            // 累计值，不再因为历史数据不一致而拒绝整份备份。
+            if (total.toLong() < bookSum) {
+                throw InvalidBackup("总阅读时长小于书籍时长之和")
             }
             val daySum = days.sumOf { it.seconds.toLong() }
             if (daySum > total.toLong()) throw InvalidBackup("每日阅读时长之和超过累计时长")

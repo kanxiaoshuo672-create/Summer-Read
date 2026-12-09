@@ -120,7 +120,7 @@ public class ReaderView extends Screen {
     protected void onSizeChanged(int w, int h, int ow, int oh) {
         super.onSizeChanged(w, h, ow, oh);
         if (w <= 0 || h <= 0) return;
-        save();
+        saveNow();
         metrics(w, h);
         buildArc(w, h);
         requestChapter();
@@ -136,7 +136,7 @@ public class ReaderView extends Screen {
                 || fontFace != model.getPreferences().getFontFace()
                 || cleanText != model.getPreferences().getCleanText();
         if (changed) {
-            save();
+            saveNow();
             reloadPrefs();
             if (getWidth() > 0 && getHeight() > 0) {
                 metrics(getWidth(), getHeight());
@@ -237,7 +237,7 @@ public class ReaderView extends Screen {
     }
 
     private void goToChapter(int chapter, int offset) {
-        save();
+        saveNow();
         model.selectChapter(chapter);
         jumpAfterLayout(offset);
     }
@@ -313,8 +313,14 @@ public class ReaderView extends Screen {
         return model.percent(charOffset());
     }
 
+    /** 滚动等高频路径：异步 apply，主线程不等磁盘。 */
     private void save() {
         if (chapterLayout != null) model.save(charOffset());
+    }
+
+    /** 生命周期/切章/退书：同步 commit，保证随后离开也不丢进度。 */
+    private void saveNow() {
+        if (chapterLayout != null) model.saveDurable(charOffset());
     }
 
     private void fadeIn() {
@@ -707,7 +713,7 @@ public class ReaderView extends Screen {
 
     void leaveToLibrary() {
         stopAuto();
-        save();
+        saveNow();
         model.endSession();
         model.leaveReading();
         act.showLibrary();
@@ -729,7 +735,7 @@ public class ReaderView extends Screen {
     public void onPause() {
         cancelInput();
         stopAuto();
-        save();
+        saveNow();
         model.endSession();
         model.cancelLayout();
         layoutPending = false;
@@ -745,7 +751,7 @@ public class ReaderView extends Screen {
     protected void onDetachedFromWindow() {
         cancelInput();
         stopAuto();
-        save();
+        saveNow();
         model.endSession();
         model.cancelLayout();
         layoutPending = false;

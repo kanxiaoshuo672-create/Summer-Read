@@ -54,6 +54,19 @@ class PreferenceStoresTest {
         assertEquals("第二章", progress.title)
         assertEquals(999L, progress.lastRead)
         assertEquals(1, fake.commits)
+        assertEquals(0, fake.applies)
+    }
+
+    @Test
+    fun deferredProgressSaveUsesApplyAndStillWritesAllKeys() {
+        assertTrue(stores.progress.save("a.txt", 4, 88, 44, "第四章", nowMs = 1000L, durable = false))
+        val progress = stores.progress.read("a.txt")
+        assertEquals(4, progress.chapter)
+        assertEquals(88, progress.offset)
+        assertEquals(44, progress.percent)
+        assertEquals("第四章", progress.title)
+        assertEquals(1000L, progress.lastRead)
+        assertEquals(1, fake.applies)
     }
 
     @Test

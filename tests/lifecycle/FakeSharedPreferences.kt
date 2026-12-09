@@ -12,6 +12,8 @@ internal class FakeSharedPreferences(
     val values = LinkedHashMap<String, Any?>(initial)
     var commits = 0
         private set
+    var applies = 0
+        private set
     var failNextCommit = false
     var failCommitAt: Int? = null
     var throwNextCommit = false
@@ -68,6 +70,7 @@ internal class FakeSharedPreferences(
         }
 
         override fun apply() {
+            applies++
             commit()
         }
     }

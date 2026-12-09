@@ -93,11 +93,44 @@ class ReadingBackupTest {
     }
 
     @Test
-    fun totalMustEqualBookSumInV2() {
+    fun totalBelowBookSumIsRejected() {
         val bad = backup(listOf(book("a.txt", 100, progress())), total = 99)
         val result = ReadingBackupValidator.parse(ReadingBackupExporter.toJson(bad), now)
         assertTrue(result is ReadingBackupValidator.ParseResult.Failure)
-        assertEquals("总阅读时长与书籍时长之和不一致", (result as ReadingBackupValidator.ParseResult.Failure).message)
+        assertEquals("总阅读时长小于书籍时长之和", (result as ReadingBackupValidator.ParseResult.Failure).message)
+    }
+
+    @Test
+    fun totalAboveBookSumIsAcceptedForLegacyData() {
+        val legacy = backup(listOf(book("a.txt", 100, progress())), total = 150)
+        val parsed = parse(legacy)
+        assertEquals(150, parsed.totalSeconds)
+        assertEquals(100, parsed.books.single().seconds)
+    }
+
+    @Test
+    fun sanitizerKeepsLargerTotalAndClampsOldestDay() {
+        val normalized = ReadingBackupSanitizer.normalize(
+            storedTotalSeconds = 120,
+            days = linkedMapOf("2026-12-08" to 80, today to 60),
+            bookSeconds = listOf(100),
+        )
+        assertEquals(120, normalized.totalSeconds)
+        assertEquals(
+            listOf(ReadingBackupDay("2026-12-08", 60), ReadingBackupDay(today, 60)),
+            normalized.days,
+        )
+    }
+
+    @Test
+    fun sanitizerPrefersBookSumWhenStoredTotalIsStale() {
+        val normalized = ReadingBackupSanitizer.normalize(
+            storedTotalSeconds = 50,
+            days = linkedMapOf(today to 40),
+            bookSeconds = listOf(100, 20),
+        )
+        assertEquals(120, normalized.totalSeconds)
+        assertEquals(listOf(ReadingBackupDay(today, 40)), normalized.days)
     }
 
     @Test
@@ -216,6 +249,8 @@ class ReadingBackupTest {
             "theme" to 2,
             "bm:a.txt" to "[]",
             "pin:a.txt" to true,
+            "session.pending.v1" to "[]",
+            "session.settled.v1" to "[]",
         ))
         val repository = ReadingBackupRepository(store)
         val local = mapOf(
@@ -236,6 +271,8 @@ class ReadingBackupTest {
         assertEquals(2, store.snapshotValue["theme"])
         assertEquals("[]", store.snapshotValue["bm:a.txt"])
         assertEquals(true, store.snapshotValue["pin:a.txt"])
+        assertNull("旧会话待结算日志必须随恢复事务清除", store.snapshotValue["session.pending.v1"])
+        assertNull("旧会话幂等标记必须随恢复事务清除", store.snapshotValue["session.settled.v1"])
     }
 
     @Test

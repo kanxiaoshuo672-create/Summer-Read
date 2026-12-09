@@ -1,10 +1,13 @@
 package com.dsh.watchreader.data.preferences
 
+import android.content.SharedPreferences
+
 /**
  * 单本书阅读位置的唯一读写入口。
  *
- * [save] 在同一次 commit 中写章节、偏移、百分比、标题和时间，避免备份读到
- * “章节已更新、百分比还是旧的”这种半写状态。
+ * [save] 在一次 Editor 中写章节、偏移、百分比、标题和时间，避免备份读到
+ * “章节已更新、百分比还是旧的”这种半写状态；高频滚动路径用 apply，生命周期
+ * 节点用 commit。
  */
 internal class ReadingProgressStore(private val access: PreferenceAccess) {
     data class Progress(
@@ -25,14 +28,45 @@ internal class ReadingProgressStore(private val access: PreferenceAccess) {
         )
     }
 
-    fun save(book: String, chapter: Int, offset: Int, percent: Int, title: String?, nowMs: Long = System.currentTimeMillis()): Boolean =
-        access.transaction { _, editor ->
-            editor.putInt(ReadingPreferenceKeys.CHAPTER_PREFIX + book, chapter)
-            editor.putInt(ReadingPreferenceKeys.OFFSET_PREFIX + book, offset.coerceAtLeast(0))
-            editor.putInt(ReadingPreferenceKeys.PERCENT_PREFIX + book, percent.coerceIn(0, 100))
-            editor.putLong(ReadingPreferenceKeys.LAST_READ_PREFIX + book, nowMs)
-            if (title != null) editor.putString(ReadingPreferenceKeys.TITLE_PREFIX + book, title)
+    /**
+     * @param durable true 时同步 commit（生命周期节点、切章、退出阅读器）；
+     *   false 时用 apply（滚动/表冠等高频路径），键仍然一次写入，不会半写。
+     */
+    fun save(
+        book: String,
+        chapter: Int,
+        offset: Int,
+        percent: Int,
+        title: String?,
+        nowMs: Long = System.currentTimeMillis(),
+        durable: Boolean = true,
+    ): Boolean {
+        if (!durable) {
+            access.apply { editor ->
+                write(editor, book, chapter, offset, percent, title, nowMs)
+            }
+            return true
         }
+        return access.transaction { _, editor ->
+            write(editor, book, chapter, offset, percent, title, nowMs)
+        }
+    }
+
+    private fun write(
+        editor: SharedPreferences.Editor,
+        book: String,
+        chapter: Int,
+        offset: Int,
+        percent: Int,
+        title: String?,
+        nowMs: Long,
+    ) {
+        editor.putInt(ReadingPreferenceKeys.CHAPTER_PREFIX + book, chapter)
+        editor.putInt(ReadingPreferenceKeys.OFFSET_PREFIX + book, offset.coerceAtLeast(0))
+        editor.putInt(ReadingPreferenceKeys.PERCENT_PREFIX + book, percent.coerceIn(0, 100))
+        editor.putLong(ReadingPreferenceKeys.LAST_READ_PREFIX + book, nowMs)
+        if (title != null) editor.putString(ReadingPreferenceKeys.TITLE_PREFIX + book, title)
+    }
 
     /** 旧版只写百分比/章节标题的调用仍保留兼容。 */
     fun setPercent(book: String, percent: Int) =

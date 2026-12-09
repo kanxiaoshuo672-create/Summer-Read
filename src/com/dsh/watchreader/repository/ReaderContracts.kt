@@ -39,7 +39,7 @@ internal interface ReadingStateStore {
     fun stopReading()
     fun clearResume(name: String)
     fun progress(name: String): ReadingProgress
-    fun saveProgress(name: String, chapter: Int, offset: Int, percent: Int, title: String?): Boolean
+    fun saveProgress(name: String, chapter: Int, offset: Int, percent: Int, title: String?, durable: Boolean = true): Boolean
     fun recordReading(name: String, seconds: Int, since: Long): Boolean
     fun bookSeconds(name: String): Int
 }

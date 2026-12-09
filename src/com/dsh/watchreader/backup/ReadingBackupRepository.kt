@@ -60,6 +60,8 @@ internal object ReadingKeys {
             key == READING_ACTIVE ||
             key == ReadingPreferenceKeys.TOTAL_SECONDS ||
             key == ReadingBackupFormat.PENDING_KEY ||
+            key == ReadingPreferenceKeys.PENDING_CHUNKS ||
+            key == ReadingPreferenceKeys.APPLIED_CHUNKS ||
             key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) ||
             key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) ||
             key.startsWith(CHAPTER) ||

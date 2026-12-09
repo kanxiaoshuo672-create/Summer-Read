@@ -27,6 +27,12 @@ internal class ReaderSessionCoordinator(
     private val unwritten = ArrayDeque<PendingReadingChunk>()
     private var registered = false
 
+    /**
+     * 菜单每帧都会读取展示时长；不能在绘制路径里解析 SharedPreferences JSON。
+     * 日志只在启动/结算时同步一次，正常情况下这里为空。
+     */
+    private var journal: List<PendingReadingChunk> = sessions.pendingChunks()
+
     /** 打开书籍：只记录最近阅读和会话标记，不启动计时。 */
     fun open(): Boolean = sessions.start(book)
 
@@ -34,6 +40,7 @@ internal class ReaderSessionCoordinator(
     fun start(): Boolean = synchronized(lock) {
         if (clock.isRunning()) return true
         val recovered = recoverLocked() && flushUnwrittenLocked()
+        refreshJournalLocked()
         if (recovered && clock.start()) {
             if (!registered) {
                 registered = true
@@ -64,7 +71,7 @@ internal class ReaderSessionCoordinator(
     fun readingSeconds(baseSeconds: Int): Int = synchronized(lock) {
         var pending = 0L
         val counted = HashSet<String>()
-        for (chunk in sessions.pendingChunks()) {
+        for (chunk in journal) {
             if (statistics.isSettled(chunk.id)) continue
             counted.add(chunk.id)
             pending += chunk.seconds
@@ -82,7 +89,9 @@ internal class ReaderSessionCoordinator(
         if (chunk != null && chunk.seconds > 0) {
             unwritten.addLast(PendingReadingChunk(newId(), book, chunk.seconds, chunk.startWallMs))
         }
-        return recoverLocked() && flushUnwrittenLocked()
+        val settled = recoverLocked() && flushUnwrittenLocked()
+        refreshJournalLocked()
+        return settled
     }
 
     private fun stopLocked(): Boolean {
@@ -94,7 +103,9 @@ internal class ReaderSessionCoordinator(
             registered = false
             ReadingSessionRegistry.unregister(this)
         }
-        return recoverLocked() && flushUnwrittenLocked()
+        val settled = recoverLocked() && flushUnwrittenLocked()
+        refreshJournalLocked()
+        return settled
     }
 
     /**
@@ -117,4 +128,8 @@ internal class ReaderSessionCoordinator(
 
     private fun recoverLocked(): Boolean =
         ReadingSessionRecovery.recover(statistics, sessions)
+
+    private fun refreshJournalLocked() {
+        journal = sessions.pendingChunks()
+    }
 }

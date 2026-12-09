@@ -54,9 +54,14 @@ internal class ReadingBackupManager(
     override fun exportCsv(): String = synchronized(lock) {
         checkpointOrThrow()
         val snapshot = repository.snapshot()
-        val days = snapshot.days.toSortedMap()
         val books = snapshot.books.mapValues { it.value.seconds }.toSortedMap()
-        ReadingBackupExporter.csv(days, books, snapshot.totalSeconds)
+        val normalized = ReadingBackupSanitizer.normalize(
+            storedTotalSeconds = snapshot.totalSeconds,
+            days = snapshot.days,
+            bookSeconds = books.values.toList(),
+        )
+        val days = normalized.days.associate { it.date to it.seconds }.toSortedMap()
+        ReadingBackupExporter.csv(days, books, normalized.totalSeconds)
     }
 
     override fun previewCurrent(): ReadingBackupPreview = synchronized(lock) {
@@ -244,15 +249,13 @@ internal class ReadingBackupManager(
                 progress = progress,
             )
         }
-        val total = books.sumOf { it.seconds.toLong() }
-        if (total > Int.MAX_VALUE) throw ReadingBackupException("累计阅读时长超出范围")
-        if (snapshot.totalSeconds.toLong() != total) {
-            throw ReadingBackupException("本机累计时长与书籍时长不一致，无法生成可恢复的备份")
-        }
-        val daySum = snapshot.days.values.sumOf { it.toLong() }
-        if (daySum > total) {
-            throw ReadingBackupException("本机每日阅读数据与累计时长不一致，无法生成可恢复的备份")
-        }
+        // 历史版本可能留下不一致的时长数据；这里修平而不是拒绝导出，避免用户
+        // 因为旧数据永远无法备份。
+        val normalized = ReadingBackupSanitizer.normalize(
+            storedTotalSeconds = snapshot.totalSeconds,
+            days = snapshot.days,
+            bookSeconds = books.map { it.seconds },
+        )
 
         val last = snapshot.lastBookName?.let { name ->
             ReadingBackupLastBook(name, snapshot.books[name]?.progress)
@@ -267,8 +270,8 @@ internal class ReadingBackupManager(
             exportedAt = System.currentTimeMillis(),
             exportedAtText = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()),
             timeZone = ZoneId.systemDefault().id,
-            totalSeconds = total.toInt(),
-            days = snapshot.days.map { (date, seconds) -> ReadingBackupDay(date, seconds) }.sortedBy { it.date },
+            totalSeconds = normalized.totalSeconds,
+            days = normalized.days.sortedBy { it.date },
             books = books,
             lastBook = last,
             pending = snapshot.pending,

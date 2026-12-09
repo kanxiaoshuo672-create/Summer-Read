@@ -163,9 +163,22 @@ internal class ReadingViewModel(
         mutableState.value = current.copy(offset = offset)
     }
 
-    fun save(offset: Int) {
+    /** 滚动中的高频保存：apply 落盘，不阻塞主线程。 */
+    fun save(offset: Int) = save(offset, durable = false)
+
+    /** 生命周期节点/切章/退出：同步 commit，确保随后离开也不丢进度。 */
+    fun saveDurable(offset: Int) = save(offset, durable = true)
+
+    private fun save(offset: Int, durable: Boolean) {
         rememberOffset(offset)
-        reading.saveProgress(name, current.chapter, offset, percent(offset), book.chapterTitle(current.chapter).orEmpty())
+        reading.saveProgress(
+            name,
+            current.chapter,
+            offset,
+            percent(offset),
+            book.chapterTitle(current.chapter).orEmpty(),
+            durable,
+        )
     }
 
     fun setAuto(active: Boolean) { mutableState.value = current.copy(auto = active) }

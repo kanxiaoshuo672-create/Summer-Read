@@ -138,8 +138,14 @@ internal class ReadingProgressRepository(
         return ReadingProgress(value.chapter, value.offset, value.percent, value.title, value.lastRead)
     }
 
-    override fun saveProgress(name: String, chapter: Int, offset: Int, percent: Int, title: String?): Boolean =
-        progress.save(name, chapter, offset, percent, title)
+    override fun saveProgress(
+        name: String,
+        chapter: Int,
+        offset: Int,
+        percent: Int,
+        title: String?,
+        durable: Boolean,
+    ): Boolean = progress.save(name, chapter, offset, percent, title, durable = durable)
 
     override fun recordReading(name: String, seconds: Int, since: Long): Boolean =
         statistics.recordReading(name, seconds, since)
