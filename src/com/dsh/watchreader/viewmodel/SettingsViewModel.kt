@@ -1,7 +1,7 @@
 package com.dsh.watchreader.viewmodel
 
 import androidx.lifecycle.ViewModel
-import com.dsh.watchreader.Prefs
+import com.dsh.watchreader.data.preferences.SettingsDataStore
 import com.dsh.watchreader.repository.SettingsRepository
 import kotlin.math.abs
 
@@ -46,8 +46,8 @@ internal class SettingsViewModel(private val repository: SettingsRepository) : V
             Step.FONT_SIZE -> repository.setFontSize(next(fonts, current.fontSize, direction))
             Step.BRIGHTNESS -> setBrightness(((if (current.brightness < 0) 60 else current.brightness) + direction * 10).coerceIn(20, 100))
             Step.LINE_SPACING -> repository.setLineSpacing(next(lines, current.lineSpacing, direction))
-            Step.DPI -> repository.setDpi(current.dpi + direction * Prefs.DPI_STEP)
-            Step.HAPTIC_STRENGTH -> repository.setHapticStrength(current.hapticStrength + direction * Prefs.HAPTIC_STEP)
+            Step.DPI -> repository.setDpi(current.dpi + direction * SettingsDataStore.DPI_STEP)
+            Step.HAPTIC_STRENGTH -> repository.setHapticStrength(current.hapticStrength + direction * SettingsDataStore.HAPTIC_STEP)
             Step.CROWN -> adjustCrownSensitivity(direction)
             Step.TOUCH -> repository.adjustTouchSensitivity(direction)
         }

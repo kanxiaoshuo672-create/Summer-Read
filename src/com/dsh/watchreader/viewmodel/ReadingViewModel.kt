@@ -15,15 +15,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Bookmark
-import com.dsh.watchreader.Prefs
+import com.dsh.watchreader.data.preferences.SettingsDataStore
 import com.dsh.watchreader.engine.ReaderChapterLayout
 import com.dsh.watchreader.engine.ReadingEngine
 import com.dsh.watchreader.repository.BookmarkStore
 import com.dsh.watchreader.repository.ReadingStateStore
 import com.dsh.watchreader.repository.SettingsRepository
+import com.dsh.watchreader.reading.ReaderSessionCoordinator
 import com.dsh.watchreader.reading.ReadingSessionCheckpoint
-import com.dsh.watchreader.reading.ReadingSessionChunk
-import com.dsh.watchreader.reading.ReadingSessionClock
 import com.dsh.watchreader.reading.ReadingSessionRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +36,7 @@ internal class ReadingViewModel(
     private val book: Book,
     initialChapter: Int,
     initialOffset: Int,
+    private val session: ReaderSessionCoordinator,
 ) : ViewModel(), ReadingSessionCheckpoint {
     data class State(val chapter: Int, val offset: Int, val auto: Boolean = false)
 
@@ -75,23 +75,20 @@ internal class ReadingViewModel(
 
     private data class CachedLayout(val key: LayoutKey, val layout: ReaderChapterLayout)
 
-    private val session = ReadingSessionClock()
-    private val sessionLock = Any()
+    private var checkpointJob: Job? = null
 
     init {
         ReadingSessionRegistry.registerOpen()
     }
-    private val pendingChunks = ArrayDeque<ReadingSessionChunk>()
-    private var checkpointJob: Job? = null
-    private var sessionRegistered = false
 
     private data class SearchHighlight(val chapter: Int, val offset: Int, val length: Int)
 
-    fun beginReading() = reading.startReading(name)
+    fun beginReading() {
+        session.open()
+    }
 
     fun leaveReading() {
-        endSession()
-        reading.stopReading()
+        session.end()
     }
 
     private fun boundChapter(chapter: Int) = chapter.coerceIn(0, maxOf(0, book.chapterCount() - 1))
@@ -175,69 +172,37 @@ internal class ReadingViewModel(
 
     fun adjustRotarySpeed(direction: Int): Boolean {
         val before = preferences.autoSpeed
-        val after = (before + direction * 5).coerceIn(Prefs.AUTO_SPEED_MIN, Prefs.AUTO_SPEED_MAX)
+        val after = (before + direction * 5).coerceIn(
+            SettingsDataStore.AUTO_SPEED_MIN,
+            SettingsDataStore.AUTO_SPEED_MAX,
+        )
         if (after == before) return false
         settings.setAutoSpeed(after)
         return true
     }
 
     fun startSession() {
-        synchronized(sessionLock) {
-            if (session.isRunning()) return
-            // 上一次 end/checkpoint 写盘失败时先重试，避免这几十秒永久丢失。
-            if (pendingChunks.isNotEmpty()) commitLocked(null)
-            if (!session.start()) return
-            sessionRegistered = true
-            ReadingSessionRegistry.register(this)
-            startCheckpointLoopLocked()
-        }
-    }
-
-    /** 备份/恢复前由 ReadingSessionRegistry 调用：提交当前整秒但不结束会话。 */
-    override fun checkpointReadingSession(): Boolean = synchronized(sessionLock) {
-        commitLocked(session.checkpoint())
-    }
-
-    private fun commitLocked(chunk: ReadingSessionChunk?): Boolean {
-        if (chunk != null && chunk.seconds > 0) pendingChunks.addLast(chunk)
-        while (pendingChunks.isNotEmpty()) {
-            val next = pendingChunks.first()
-            val ok = try {
-                reading.recordReading(name, next.seconds, next.startWallMs)
-            } catch (_: Exception) {
-                false
-            }
-            if (!ok) return false
-            pendingChunks.removeFirst()
-        }
-        return true
-    }
-
-    private fun startCheckpointLoopLocked() {
+        if (!session.start()) return
         if (checkpointJob?.isActive == true) return
         checkpointJob = viewModelScope.launch(Dispatchers.IO) {
             while (isActive) {
                 delay(SESSION_CHECKPOINT_MS)
-                checkpointReadingSession()
+                session.checkpointReadingSession()
             }
         }
     }
 
-    fun readingSeconds(): Int =
-        reading.bookSeconds(name) + pendingChunks.sumOf { it.seconds } + session.currentSeconds()
+    /** 备份/恢复前由 Registry 调用；不结束会话。 */
+    override fun checkpointReadingSession(): Boolean = session.checkpointReadingSession()
 
+    /** 退到后台：结算并暂停计时，但保留最近阅读位置。 */
     fun endSession() {
-        synchronized(sessionLock) {
-            val chunk = session.stop()
-            checkpointJob?.cancel()
-            checkpointJob = null
-            if (sessionRegistered) {
-                sessionRegistered = false
-                ReadingSessionRegistry.unregister(this)
-            }
-            commitLocked(chunk)
-        }
+        checkpointJob?.cancel()
+        checkpointJob = null
+        session.pause()
     }
+
+    fun readingSeconds(): Int = session.readingSeconds(reading.bookSeconds(name))
 
     fun bookmarkExists(offset: Int) = bookmarks.hasBookmark(name, current.chapter, offset)
 
@@ -269,7 +234,9 @@ internal class ReadingViewModel(
         try {
             // A bookmark/chapter jump that never finished laying out still saves its target.
             if (jumpPending) save(current.offset)
-            endSession()
+            checkpointJob?.cancel()
+            checkpointJob = null
+            session.end()
         } finally {
             ReadingSessionRegistry.unregisterOpen()
             // Cleanup must outlive viewModelScope and wait for an in-flight ZIP read to leave the lock.

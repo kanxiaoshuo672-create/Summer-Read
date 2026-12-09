@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.BookmarkStore
+import com.dsh.watchreader.repository.ReadingSessionFactory
 import com.dsh.watchreader.repository.ReadingStateStore
 import com.dsh.watchreader.repository.SettingsRepository
 import kotlinx.coroutines.CancellationException
@@ -20,6 +21,7 @@ internal class ReaderHostViewModel(
     private val reading: ReadingStateStore,
     private val bookmarks: BookmarkStore,
     private val settings: SettingsRepository,
+    private val sessions: ReadingSessionFactory,
 ) : ViewModel() {
     data class OpenRequest(val name: String, val chapter: Int, val offset: Int)
 
@@ -35,8 +37,8 @@ internal class ReaderHostViewModel(
     private var opening: Job? = null
     private var session: ReaderModelStore? = null
 
-    fun onboardingDone() = reading.onboardingDone()
-    fun finishOnboarding() = reading.finishOnboarding()
+    fun onboardingDone() = settings.onboardingDone()
+    fun finishOnboarding() = settings.finishOnboarding()
     fun resumeBook(): String? = reading.resumeBook()
 
     fun openBook(name: String, chapter: Int, offset: Int) {
@@ -51,7 +53,7 @@ internal class ReaderHostViewModel(
                 }
                 if (mutableOpenState.value !== loading) return@launch
                 val owner = ReaderModelStore()
-                val reader = owner.model { ReadingViewModel(reading, bookmarks, settings, book, chapter, offset) }
+                val reader = owner.model { ReadingViewModel(reading, bookmarks, settings, book, chapter, offset, sessions.create(name)) }
                 session = owner
                 pending = null
                 mutableOpenState.value = OpenState.Ready(book, reader, loading.request)
