@@ -128,9 +128,14 @@ internal class ReadingBackupManager(
                 days = p.dayCount,
             )
         } else {
+            val message = if (repository.lastRollbackFailed) {
+                "恢复失败，且回滚未能确认；请勿继续阅读，立即用备份重新恢复"
+            } else {
+                "恢复失败，本机阅读数据已回滚"
+            }
             ReadingRestoreResult(
                 ok = false,
-                message = "恢复失败，本机阅读数据未改动",
+                message = message,
                 legacy = plan.isLegacy,
                 matched = 0,
                 missing = plan.preview.missing,
@@ -241,6 +246,9 @@ internal class ReadingBackupManager(
         }
         val total = books.sumOf { it.seconds.toLong() }
         if (total > Int.MAX_VALUE) throw ReadingBackupException("累计阅读时长超出范围")
+        if (snapshot.totalSeconds.toLong() != total) {
+            throw ReadingBackupException("本机累计时长与书籍时长不一致，无法生成可恢复的备份")
+        }
         val daySum = snapshot.days.values.sumOf { it.toLong() }
         if (daySum > total) {
             throw ReadingBackupException("本机每日阅读数据与累计时长不一致，无法生成可恢复的备份")
