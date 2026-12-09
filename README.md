@@ -20,6 +20,14 @@
 - 外观：M3E 风格、5 套主题、应用内 DPI 240–440、震动强度可调。M3E 的按钮、开关、搜索框及部分进度条直接使用 Material Components for Android，正文排版与圆屏阅读交互使用原生 Canvas。
 - 有 bug 请提 issue
 
+## 架构
+
+8.7-B 起，导航与页面重建在 `navigation/`，外部导入在 `import/`，阅读会话在
+`reading/ReaderSessionCoordinator`，设置/进度/统计/会话/书签分别由
+`data/preferences/` 下的 Store 管理。`MainActivity` 只保留生命周期、输入分发和
+系统服务协调。完整依赖图、事务策略和测试说明见
+[docs/8.7-B-architecture.md](docs/8.7-B-architecture.md)。
+
 ## 构建
 
 需要完整的 JDK 17 或更新版本、Android SDK Platform 36 和 Build-Tools 35.0.0。Gradle Wrapper 会下载 Gradle 和应用依赖。构建脚本依次读取 `DSH_SDK`、`ANDROID_HOME` 和 `ANDROID_SDK_ROOT`，也可在 Gradle 的 `local.properties` 中设置 `sdk.dir`。手机 ARM Linux 环境可以通过 `DSH_AAPT2` 指定兼容的 `aapt2`，该可执行文件需命名为 `aapt2`。
@@ -30,7 +38,7 @@
 adb install -r "$(./build.sh --print-apk)"
 ```
 
-第一条命令构建调试版。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
+第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
 `./build.sh --all` 会依次构建并签名 standard 与 hua 两个正式包，产物为 `summerread-<版本>.apk` 和 `summerread-<版本>-hua.apk`。
 
 签名用 `signing/release.jks`（正式签名，有效期至 2054 年），口令保存在 `signing/release.pass`；
