@@ -28,11 +28,11 @@ internal data class ReadingSettings(
     fun crownScrollDp(delta: Float): Float = crownDelta(delta) * (crownSensitivity / 100f) * 8f
 }
 
-internal class SettingsRepository private constructor(context: Context) {
+internal class SettingsRepository private constructor(context: Context) : ReaderSettings {
     private val data: SettingsDataStore = ReaderStores(context).settings
     private val mutableState = MutableStateFlow(read())
     val state = mutableState.asStateFlow()
-    val current get() = state.value
+    override val current get() = state.value
 
     private fun read(): ReadingSettings {
         val value = data.read()
@@ -49,8 +49,8 @@ internal class SettingsRepository private constructor(context: Context) {
         mutableState.value = read()
     }
 
-    fun onboardingDone(): Boolean = data.read().onboardingDone
-    fun finishOnboarding() = change { data.setOnboardingDone(true) }
+    override fun onboardingDone(): Boolean = data.read().onboardingDone
+    override fun finishOnboarding() = change { data.setOnboardingDone(true) }
 
     fun setFontSize(value: Int) = change { data.setFontSize(value) }
     fun setLineSpacing(value: Int) = change { data.setLineSpacing(value) }
@@ -62,7 +62,7 @@ internal class SettingsRepository private constructor(context: Context) {
     fun setTapToPage(value: Boolean) = change { data.setTapToPage(value) }
     fun setHapticsEnabled(value: Boolean) = change { data.setHapticsEnabled(value) }
     fun setHapticStrength(value: Int) = change { data.setHapticStrength(value) }
-    fun setAutoSpeed(value: Int) = change { data.setAutoSpeed(value) }
+    override fun setAutoSpeed(value: Int) = change { data.setAutoSpeed(value) }
     fun adjustAutoSpeed(steps: Int) = change { data.adjustAutoSpeed(steps) }
     fun adjustCrownSensitivity(direction: Int) = change { data.adjustCrownSensitivity(direction) }
     fun setCrownDirectionReversed(value: Boolean) = change { data.setCrownDirectionReversed(value) }

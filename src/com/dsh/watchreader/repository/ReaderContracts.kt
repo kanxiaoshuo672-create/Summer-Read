@@ -33,6 +33,14 @@ internal interface ShelfPreferencesStore {
     var shelfOrder: List<String>
 }
 
+/** 阅读页只读设置 + 自动滚屏速度；测试可替换，不依赖 Android Context。 */
+internal interface ReaderSettings {
+    val current: ReadingSettings
+    fun setAutoSpeed(value: Int)
+    fun onboardingDone(): Boolean
+    fun finishOnboarding()
+}
+
 internal interface ReadingStateStore {
     fun resumeBook(): String?
     fun startReading(name: String)
