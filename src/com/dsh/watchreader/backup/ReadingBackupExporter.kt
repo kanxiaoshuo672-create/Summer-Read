@@ -1,6 +1,7 @@
 package com.dsh.watchreader.backup
 
 import com.dsh.watchreader.Limits
+import com.dsh.watchreader.ReadingDuration
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -93,16 +94,7 @@ internal object ReadingBackupExporter {
         return array.toString()
     }
 
-    /** 与 Prefs.duration 保持一致的展示写法。 */
-    fun duration(seconds: Int): String {
-        val minutes = seconds / 60
-        return when {
-            seconds <= 0 -> "0分"
-            seconds < 60 -> "不足1分"
-            minutes < 60 -> "${minutes}分"
-            else -> "${minutes / 60}h${minutes % 60}分"
-        }
-    }
+    fun duration(seconds: Int): String = ReadingDuration.duration(seconds)
 
     fun checkSize(json: String) {
         if (json.toByteArray(Charsets.UTF_8).size > Limits.MAX_READING_BACKUP_BYTES) {

@@ -7,6 +7,7 @@ import com.dsh.watchreader.BookSearch
 import com.dsh.watchreader.backup.ReadingBackupPreview
 import com.dsh.watchreader.backup.ReadingRestorePreparation
 import com.dsh.watchreader.backup.ReadingRestoreResult
+import com.dsh.watchreader.reading.ReaderSessionCoordinator
 
 internal interface BookCatalog {
     fun bookExists(name: String): Boolean
@@ -34,13 +35,11 @@ internal interface ShelfPreferencesStore {
 
 internal interface ReadingStateStore {
     fun resumeBook(): String?
-    fun onboardingDone(): Boolean
-    fun finishOnboarding()
     fun startReading(name: String)
     fun stopReading()
     fun clearResume(name: String)
     fun progress(name: String): ReadingProgress
-    fun saveProgress(name: String, chapter: Int, offset: Int, percent: Int, title: String?)
+    fun saveProgress(name: String, chapter: Int, offset: Int, percent: Int, title: String?): Boolean
     fun recordReading(name: String, seconds: Int, since: Long): Boolean
     fun bookSeconds(name: String): Int
 }
@@ -50,9 +49,10 @@ internal interface BookmarkStore {
     fun hasBookmark(name: String, chapter: Int, offset: Int): Boolean
     fun addBookmark(name: String, bookmark: Bookmark): Boolean
     fun removeBookmark(name: String, chapter: Int, offset: Int)
+    fun clearBookmarks(name: String)
 }
 
-internal interface ReadingStatisticsStore {
+internal interface ReadingStatisticsSource {
     fun totalSeconds(): Int
     fun weekSecondsByDay(): List<Int>
     fun todayIndex(): Int
@@ -92,4 +92,9 @@ internal interface TransferBookStore {
 
 internal interface BookSearchStore {
     fun searchBook(name: String, query: String): List<BookSearch.Result>
+}
+
+/** 每打开一本书创建一个独立会话协调器；由 Repository 提供存储依赖。 */
+internal fun interface ReadingSessionFactory {
+    fun create(book: String): ReaderSessionCoordinator
 }

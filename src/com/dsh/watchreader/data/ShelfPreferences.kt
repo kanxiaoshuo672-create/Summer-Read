@@ -1,22 +1,27 @@
 package com.dsh.watchreader.data
 
 import android.content.Context
+import com.dsh.watchreader.data.preferences.PreferenceAccess
+import com.dsh.watchreader.data.preferences.PreferenceFiles
 import org.json.JSONArray
 import org.json.JSONException
 
-internal class ShelfPreferences(context: Context) {
-    private val prefs = context.getSharedPreferences("library_view_options", Context.MODE_PRIVATE)
+/** 书架视图偏好（搜索词、自定义顺序）；与阅读数据分开存储。 */
+internal class ShelfPreferences(private val access: PreferenceAccess) {
+    constructor(context: Context) : this(PreferenceFiles.access(context, "library_view_options"))
 
     var query: String
-        get() = prefs.getString("library_view_search_query", "").orEmpty()
-        set(value) = prefs.edit().putString("library_view_search_query", value).apply()
+        get() = access.read { it.getString("library_view_search_query", "").orEmpty() }
+        set(value) = access.apply { it.putString("library_view_search_query", value) }
 
     var order: List<String>
-        get() = try {
-            val saved = JSONArray(prefs.getString("library_view_custom_order", "[]"))
-            (0 until saved.length()).mapNotNull { saved.opt(it) as? String }.distinct()
-        } catch (_: JSONException) {
-            emptyList()
+        get() = access.read { prefs ->
+            try {
+                val saved = JSONArray(prefs.getString("library_view_custom_order", "[]"))
+                (0 until saved.length()).mapNotNull { saved.opt(it) as? String }.distinct()
+            } catch (_: JSONException) {
+                emptyList()
+            }
         }
-        set(value) = prefs.edit().putString("library_view_custom_order", JSONArray(value).toString()).apply()
+        set(value) = access.apply { it.putString("library_view_custom_order", JSONArray(value).toString()) }
 }

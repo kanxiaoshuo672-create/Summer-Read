@@ -5,7 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.ShelfPreferencesStore
-import com.dsh.watchreader.repository.ReadingStatisticsStore
+import com.dsh.watchreader.repository.ReadingStatisticsSource
 import com.dsh.watchreader.repository.ShelfBook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -28,7 +28,7 @@ internal fun List<ShelfBook>.matching(query: String): List<ShelfBook> {
 internal class LibraryViewModel(
     private val catalog: BookCatalog,
     private val shelf: ShelfPreferencesStore,
-    private val stats: ReadingStatisticsStore,
+    private val stats: ReadingStatisticsSource,
 ) : ViewModel() {
     data class State(
         val all: List<ShelfBook> = emptyList(),

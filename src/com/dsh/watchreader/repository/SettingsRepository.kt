@@ -1,7 +1,8 @@
 package com.dsh.watchreader.repository
 
 import android.content.Context
-import com.dsh.watchreader.Prefs
+import com.dsh.watchreader.data.preferences.ReaderStores
+import com.dsh.watchreader.data.preferences.SettingsDataStore
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -27,38 +28,45 @@ internal data class ReadingSettings(
     fun crownScrollDp(delta: Float): Float = crownDelta(delta) * (crownSensitivity / 100f) * 8f
 }
 
-internal class SettingsRepository private constructor(private val app: Context) {
+internal class SettingsRepository private constructor(context: Context) {
+    private val data: SettingsDataStore = ReaderStores(context).settings
     private val mutableState = MutableStateFlow(read())
     val state = mutableState.asStateFlow()
     val current get() = state.value
 
-    private fun read() = ReadingSettings(
-        Prefs.fontSize(app), Prefs.lineSpacing(app), Prefs.theme(app), Prefs.dpi(app), Prefs.fontFace(app),
-        Prefs.cleanText(app), Prefs.brightness(app), Prefs.tapToPage(app), Prefs.hapticsEnabled(app),
-        Prefs.hapticStrength(app), Prefs.autoSpeed(app), Prefs.crownSensitivity(app),
-        Prefs.crownDirectionReversed(app), Prefs.touchSensitivity(app),
-    )
+    private fun read(): ReadingSettings {
+        val value = data.read()
+        return ReadingSettings(
+            value.fontSize, value.lineSpacing, value.theme, value.dpi, value.fontFace,
+            value.cleanText, value.brightness, value.tapToPage, value.hapticsEnabled,
+            value.hapticStrength, value.autoSpeed, value.crownSensitivity,
+            value.crownDirectionReversed, value.touchSensitivity,
+        )
+    }
 
     private fun change(action: () -> Unit) {
         action()
         mutableState.value = read()
     }
 
-    fun setFontSize(value: Int) = change { Prefs.setFontSize(app, value) }
-    fun setLineSpacing(value: Int) = change { Prefs.setLineSpacing(app, value) }
-    fun setTheme(value: Int) = change { Prefs.setTheme(app, value) }
-    fun setDpi(value: Int) = change { Prefs.setDpi(app, value) }
-    fun setFontFace(value: Int) = change { Prefs.setFontFace(app, value) }
-    fun setCleanText(value: Boolean) = change { Prefs.setCleanText(app, value) }
-    fun setBrightness(value: Int) = change { Prefs.setBrightness(app, value) }
-    fun setTapToPage(value: Boolean) = change { Prefs.setTapToPage(app, value) }
-    fun setHapticsEnabled(value: Boolean) = change { Prefs.setHapticsEnabled(app, value) }
-    fun setHapticStrength(value: Int) = change { Prefs.setHapticStrength(app, value) }
-    fun setAutoSpeed(value: Int) = change { Prefs.setAutoSpeed(app, value) }
-    fun adjustAutoSpeed(steps: Int) = change { Prefs.adjustAutoSpeed(app, steps) }
-    fun adjustCrownSensitivity(direction: Int) = change { Prefs.adjustCrownSensitivity(app, direction) }
-    fun setCrownDirectionReversed(value: Boolean) = change { Prefs.setCrownDirectionReversed(app, value) }
-    fun adjustTouchSensitivity(direction: Int) = change { Prefs.adjustTouchSensitivity(app, direction) }
+    fun onboardingDone(): Boolean = data.read().onboardingDone
+    fun finishOnboarding() = change { data.setOnboardingDone(true) }
+
+    fun setFontSize(value: Int) = change { data.setFontSize(value) }
+    fun setLineSpacing(value: Int) = change { data.setLineSpacing(value) }
+    fun setTheme(value: Int) = change { data.setTheme(value) }
+    fun setDpi(value: Int) = change { data.setDpi(value) }
+    fun setFontFace(value: Int) = change { data.setFontFace(value) }
+    fun setCleanText(value: Boolean) = change { data.setCleanText(value) }
+    fun setBrightness(value: Int) = change { data.setBrightness(value) }
+    fun setTapToPage(value: Boolean) = change { data.setTapToPage(value) }
+    fun setHapticsEnabled(value: Boolean) = change { data.setHapticsEnabled(value) }
+    fun setHapticStrength(value: Int) = change { data.setHapticStrength(value) }
+    fun setAutoSpeed(value: Int) = change { data.setAutoSpeed(value) }
+    fun adjustAutoSpeed(steps: Int) = change { data.adjustAutoSpeed(steps) }
+    fun adjustCrownSensitivity(direction: Int) = change { data.adjustCrownSensitivity(direction) }
+    fun setCrownDirectionReversed(value: Boolean) = change { data.setCrownDirectionReversed(value) }
+    fun adjustTouchSensitivity(direction: Int) = change { data.adjustTouchSensitivity(direction) }
 
     companion object {
         @Volatile private var instance: SettingsRepository? = null

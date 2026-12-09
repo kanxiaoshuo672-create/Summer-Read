@@ -4,32 +4,35 @@ import android.content.Context
 import android.net.Uri
 import com.dsh.watchreader.BookSearch
 import com.dsh.watchreader.Bookmark
-import com.dsh.watchreader.Bookmarks
-import com.dsh.watchreader.Limits
-import com.dsh.watchreader.Prefs
 import com.dsh.watchreader.ReadingDays
 import com.dsh.watchreader.data.BookFiles
 import com.dsh.watchreader.data.BookFileCoordinator
 import com.dsh.watchreader.data.BookImport
-import com.dsh.watchreader.data.ShelfPreferences
+import com.dsh.watchreader.data.preferences.BookmarkDataStore
+import com.dsh.watchreader.data.preferences.ReadingProgressStore
+import com.dsh.watchreader.data.preferences.ReadingSessionStore
+import com.dsh.watchreader.data.preferences.ReadingStatisticsStore
+import com.dsh.watchreader.data.preferences.ShelfDataStore
+import com.dsh.watchreader.data.preferences.WordCountDataStore
 import com.dsh.watchreader.engine.ReadingEngine
+import kotlinx.coroutines.CancellationException
 import java.io.FileNotFoundException
 import java.io.IOException
-import java.util.concurrent.CancellationException
 
 internal class CatalogRepository(
     private val app: Context,
     private val files: BookFiles,
     private val reading: ReadingStateStore,
+    private val shelfData: ShelfDataStore,
+    private val wordCounts: WordCountDataStore,
+    private val bookmarks: BookmarkStore,
 ) : BookCatalog, BookSearchStore, TransferBookStore {
-    private val wordCounts = app.getSharedPreferences("wordcount", Context.MODE_PRIVATE)
-
     override fun bookExists(name: String) = files.find(name) != null
     override fun bookSize(name: String) = files.find(name)?.let(BookFileCoordinator::size) ?: 0L
 
     override fun cachedWordCount(name: String): Long? {
         val file = files.find(name) ?: return null
-        val stored = wordCounts.getString(name, null) ?: return null
+        val stored = wordCounts.read(name) ?: return null
         val parts = stored.split('|')
         if (parts.size != 3) return null
         val size = parts[0].toLongOrNull() ?: return null
@@ -57,9 +60,7 @@ internal class CatalogRepository(
 
     override fun cacheWordCount(name: String, count: Long) {
         val file = files.find(name) ?: return
-        wordCounts.edit()
-            .putString(name, "${file.length()}|${file.lastModified()}|$count")
-            .apply()
+        wordCounts.write(name, "${file.length()}|${file.lastModified()}|$count")
     }
 
     override fun epubTitle(name: String): String? {
@@ -73,10 +74,11 @@ internal class CatalogRepository(
 
     override fun books() = files.list().map { file ->
         val name = file.name
-        ShelfBook(name, Prefs.pinned(app, name), reading.progress(name), reading.bookSeconds(name))
+        ShelfBook(name, shelfData.pinned(name), reading.progress(name), reading.bookSeconds(name))
     }
 
     override fun openBook(name: String) = ReadingEngine.open(files.find(name) ?: throw FileNotFoundException(name))
+
     override fun searchBook(name: String, query: String): List<BookSearch.Result> {
         val book = openBook(name)
         return try {
@@ -86,18 +88,18 @@ internal class CatalogRepository(
         }
     }
 
-    override fun setPinned(name: String, pinned: Boolean) = Prefs.setPinned(app, name, pinned)
+    override fun setPinned(name: String, pinned: Boolean) = shelfData.setPinned(name, pinned)
 
     override fun deleteBook(name: String): Boolean {
         val file = files.find(name) ?: return false
         if (!BookFileCoordinator.delete(file)) return false
-        wordCounts.edit().remove(name).apply()
+        wordCounts.remove(name)
         onBookDeleted(name)
         return true
     }
 
     override fun onBookDeleted(name: String) {
-        Bookmarks.clear(app, name)
+        bookmarks.clearBookmarks(name)
         reading.clearResume(name)
     }
 
@@ -108,44 +110,55 @@ internal class CatalogRepository(
     } catch (_: IOException) {
         null
     }
-
 }
 
-internal class ReadingProgressRepository(private val app: Context, private val files: BookFiles) : ReadingStateStore {
-    override fun resumeBook(): String? = Prefs.lastBook(app)?.takeIf { Prefs.readingActive(app) && files.find(it) != null }
-    override fun onboardingDone() = Prefs.onboardingDone(app)
-    override fun finishOnboarding() = Prefs.finishOnboarding(app)
+internal class ReadingProgressRepository(
+    private val files: BookFiles,
+    private val progress: ReadingProgressStore,
+    private val sessions: ReadingSessionStore,
+    private val statistics: ReadingStatisticsStore,
+) : ReadingStateStore {
+    override fun resumeBook(): String? =
+        sessions.resumeBook()?.takeIf { files.find(it) != null }
 
-    override fun startReading(name: String) = Prefs.startReading(app, name)
-    override fun stopReading() = Prefs.setReadingActive(app, false)
-    override fun clearResume(name: String) = Prefs.clearResume(app, name)
+    override fun startReading(name: String) {
+        sessions.start(name)
+    }
 
-    override fun progress(name: String) = ReadingProgress(
-        Prefs.chapter(app, name), Prefs.offset(app, name), Prefs.percent(app, name),
-        Prefs.lastChapterTitle(app, name).orEmpty(), Prefs.lastRead(app, name),
-    )
+    override fun stopReading() {
+        sessions.stop()
+    }
 
-    override fun saveProgress(name: String, chapter: Int, offset: Int, percent: Int, title: String?) =
-        Prefs.setPos(app, name, chapter, offset, percent, title)
+    override fun clearResume(name: String) {
+        sessions.clearResume(name)
+    }
+
+    override fun progress(name: String): ReadingProgress {
+        val value = progress.read(name)
+        return ReadingProgress(value.chapter, value.offset, value.percent, value.title, value.lastRead)
+    }
+
+    override fun saveProgress(name: String, chapter: Int, offset: Int, percent: Int, title: String?): Boolean =
+        progress.save(name, chapter, offset, percent, title)
 
     override fun recordReading(name: String, seconds: Int, since: Long): Boolean =
-        Prefs.addReading(app, name, seconds, since)
-    override fun bookSeconds(name: String) = Prefs.bookSeconds(app, name)
+        statistics.recordReading(name, seconds, since)
+
+    override fun bookSeconds(name: String): Int = statistics.bookSeconds(name)
 }
 
-internal class BookmarkRepository(private val app: Context) : BookmarkStore {
-    override fun bookmarks(name: String): List<Bookmark> = Bookmarks.list(app, name)
-    override fun hasBookmark(name: String, chapter: Int, offset: Int) = Bookmarks.hasNear(app, name, chapter, offset)
-    override fun addBookmark(name: String, bookmark: Bookmark) = Bookmarks.add(app, name, bookmark)
-    override fun removeBookmark(name: String, chapter: Int, offset: Int) = Bookmarks.remove(app, name, chapter, offset)
-
+internal class BookmarkRepository(private val store: BookmarkDataStore) : BookmarkStore {
+    override fun bookmarks(name: String): List<Bookmark> = store.list(name)
+    override fun hasBookmark(name: String, chapter: Int, offset: Int) = store.hasNear(name, chapter, offset)
+    override fun addBookmark(name: String, bookmark: Bookmark) = store.add(name, bookmark)
+    override fun removeBookmark(name: String, chapter: Int, offset: Int) = store.remove(name, chapter, offset)
+    override fun clearBookmarks(name: String) = store.clear(name)
 }
 
-internal class ReadingStatsRepository(private val app: Context) : ReadingStatisticsStore {
-    override fun totalSeconds() = Prefs.totalSeconds(app)
-    override fun weekSecondsByDay() = Prefs.weekSecondsByDay(app).toList()
+internal class ReadingStatsRepository(private val store: com.dsh.watchreader.data.preferences.ReadingStatisticsStore) : ReadingStatisticsSource {
+    override fun totalSeconds() = store.totalSeconds()
+    override fun weekSecondsByDay() = store.weekSecondsByDay()
     override fun todayIndex() = ReadingDays.todayIndex()
-
 }
 
 internal class BookImportRepository(private val app: Context, private val files: BookFiles) : BookImportStore {
@@ -161,12 +174,13 @@ internal class BookImportRepository(private val app: Context, private val files:
     }
 }
 
-internal class ShelfPreferencesRepository(private val shelf: ShelfPreferences) : ShelfPreferencesStore {
+internal class ShelfPreferencesRepository(
+    private val shelf: com.dsh.watchreader.data.ShelfPreferences,
+) : ShelfPreferencesStore {
     override var shelfQuery: String
         get() = shelf.query
         set(value) { shelf.query = value }
     override var shelfOrder: List<String>
         get() = shelf.order
         set(value) { shelf.order = value }
-
 }
