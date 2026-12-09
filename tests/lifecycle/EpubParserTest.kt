@@ -33,6 +33,14 @@ class EpubParserTest {
         }
     }
 
+    @Test fun closeIsIdempotentAndReadsAfterCloseFailFast() {
+        val book = EpubBook(fixture())
+        book.close()
+        book.close()
+        assertThrows(IllegalStateException::class.java) { book.chapter(0) }
+        assertThrows(IllegalStateException::class.java) { book.charCount() }
+    }
+
     @Test fun rejectsInvalidPackages() {
         val noContainer = files.newFile("invalid.epub")
         ZipOutputStream(noContainer.outputStream()).use { zip ->

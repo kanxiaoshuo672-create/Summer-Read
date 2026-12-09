@@ -73,6 +73,10 @@ class BookSearchViewModelTest {
         val store = FakeStore()
         val model = BookSearchViewModel(store, "a.txt")
         model.search("夏", debounce = false)
+        // 第一次搜索在 IO 线程启动后才发起第二次，避免测试依赖“IO 任务是否已经
+        // 抢到调度”的偶然时序；断言仍然是两次调用且只保留最新结果。
+        val firstStarted = System.currentTimeMillis() + 5_000
+        while (store.calls < 1 && System.currentTimeMillis() < firstStarted) Thread.sleep(5)
         model.search("夏天", debounce = false)
         val deadline = System.currentTimeMillis() + 5_000
         while (model.state.value.results.size < 1 && System.currentTimeMillis() < deadline) Thread.sleep(5)
