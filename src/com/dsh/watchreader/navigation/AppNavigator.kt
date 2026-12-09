@@ -37,10 +37,6 @@ internal class AppNavigator(
 ) {
     private var readerView: ReaderView? = null
 
-    fun currentScreen(): Screen? = activity.screen
-
-    fun hasReader(): Boolean = readerView != null
-
     fun setScreen(next: Screen) {
         val old = activity.screen
         if (old === next) return

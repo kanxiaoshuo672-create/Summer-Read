@@ -26,7 +26,6 @@ internal class ReaderSessionCoordinator(
     private val lock = Any()
     private val unwritten = ArrayDeque<PendingReadingChunk>()
     private var registered = false
-    private var lastCheckpointOk = true
 
     /** 打开书籍：只记录最近阅读和会话标记，不启动计时。 */
     fun open(): Boolean = sessions.start(book)
@@ -40,10 +39,8 @@ internal class ReaderSessionCoordinator(
                 registered = true
                 ReadingSessionRegistry.register(this)
             }
-            lastCheckpointOk = true
             return true
         }
-        lastCheckpointOk = false
         return false
     }
 
@@ -63,9 +60,6 @@ internal class ReaderSessionCoordinator(
         checkpointLocked()
     }
 
-    /** 当前计时器里尚未提交的整秒。 */
-    fun currentSessionSeconds(): Int = synchronized(lock) { clock.currentSeconds() }
-
     /** 已落盘时长 + 尚未落盘的日志/当前会话，供菜单展示。 */
     fun readingSeconds(baseSeconds: Int): Int = synchronized(lock) {
         var pending = 0L
@@ -82,20 +76,13 @@ internal class ReaderSessionCoordinator(
         return total.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     }
 
-    /** 没有活跃计时器时也允许重放遗留日志（例如应用启动后直接恢复阅读）。 */
-    fun recoverPending(): Boolean = synchronized(lock) { recoverLocked() }
-
-    fun lastCheckpointSucceeded(): Boolean = synchronized(lock) { lastCheckpointOk }
-
     private fun checkpointLocked(): Boolean {
         if (!clock.isRunning()) return recoverLocked() && flushUnwrittenLocked()
         val chunk = clock.checkpoint()
         if (chunk != null && chunk.seconds > 0) {
             unwritten.addLast(PendingReadingChunk(newId(), book, chunk.seconds, chunk.startWallMs))
         }
-        val ok = recoverLocked() && flushUnwrittenLocked()
-        lastCheckpointOk = ok
-        return ok
+        return recoverLocked() && flushUnwrittenLocked()
     }
 
     private fun stopLocked(): Boolean {
@@ -107,9 +94,7 @@ internal class ReaderSessionCoordinator(
             registered = false
             ReadingSessionRegistry.unregister(this)
         }
-        val ok = recoverLocked() && flushUnwrittenLocked()
-        lastCheckpointOk = ok
-        return ok
+        return recoverLocked() && flushUnwrittenLocked()
     }
 
     /**
@@ -132,5 +117,4 @@ internal class ReaderSessionCoordinator(
 
     private fun recoverLocked(): Boolean =
         ReadingSessionRecovery.recover(statistics, sessions)
-
 }
