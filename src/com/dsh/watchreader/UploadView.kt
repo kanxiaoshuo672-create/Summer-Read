@@ -1,0 +1,313 @@
+package com.dsh.watchreader
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.TextPaint
+import android.view.MotionEvent
+import android.view.View
+import android.view.View.MeasureSpec
+import android.widget.Toast
+import com.dsh.watchreader.viewmodel.UploadViewModel
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.common.BitMatrix
+import com.google.zxing.qrcode.QRCodeWriter
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.util.EnumMap
+
+/** 无线传书、连接信息和接收进度。 */
+@Suppress("UNUSED_PARAMETER") // Callback signatures are shared with the Java activity.
+class UploadView(activity: MainActivity, private val back: Screen?) : Screen(activity) {
+    private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
+    private val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
+    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
+    private val tiny = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
+    private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Ui.QR_FOREGROUND }
+    private val accent = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val warningText = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val cardRect = RectF()
+    private val backRect = RectF()
+    private val retryRect = RectF()
+    private val barRect = RectF()
+    private var unit = 0f
+
+    private var server: TransferServer? = act.ensureServer()
+    private val model = screenModel { UploadViewModel() }
+    private val state get() = model.state.value
+    private var qr: BitMatrix? = null
+    private val transferring get() = state.transferring
+    private val saved get() = state.saved
+    private val serverRunning get() = state.running
+    private val percent get() = if (saved) 100 else Math.round(state.progress * 100).coerceIn(5, 99)
+
+    private val backLabel = when (back) {
+        is ReaderView -> "返回阅读"
+        is TransferHubView -> "返回导入"
+        else -> "返回书架"
+    }
+    private val retryButton = transferButton(act, "重启服务", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER, ::retry)
+    private val backButton = transferButton(act, backLabel, Ui.C_PRIMARY, Ui.C_ON_PRIMARY) { onBack() }
+    private val progressBar = transferProgress(act)
+
+    private val resetRunnable = Runnable { model.reset() }
+    private val pendingRunnable = Runnable { model.pendingExit(false) }
+    private val checkConnection = object : Runnable {
+        override fun run() {
+            refreshAddress()
+            if (isAttachedToWindow) handler.postDelayed(this, 2000)
+        }
+    }
+
+    init {
+        syncServer(resetCount = true)
+        updateControls()
+    }
+
+    private fun syncServer(resetCount: Boolean) {
+        val current = server
+        val running = current?.isRunning() == true
+        val address = if (running) current?.host() else null
+        model.connection(address, current?.token(), running, current?.uploadedCount()?.takeIf { resetCount })
+    }
+
+    private fun updateQr(address: String, accessToken: String?) {
+        qr = try {
+            val hints = EnumMap<EncodeHintType, Any>(EncodeHintType::class.java).apply {
+                put(EncodeHintType.CHARACTER_SET, "UTF-8")
+                put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M)
+                put(EncodeHintType.MARGIN, 4)
+            }
+            QRCodeWriter().encode("$address/?token=$accessToken", BarcodeFormat.QR_CODE, 0, 0, hints)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    // MainActivity dispatches the transfer callbacks on the UI thread.
+    fun onTransferStarted(name: String?, total: Long) {
+        if (act.screen !== this) return
+        handler.removeCallbacks(resetRunnable)
+        handler.removeCallbacks(pendingRunnable)
+        model.started(name)
+    }
+
+    fun onTransferProgress(name: String?, p: Float, read: Long, total: Long) {
+        if (act.screen !== this) return
+        model.progress(name, p, SystemClock.uptimeMillis())
+    }
+
+    fun onTransferSaved(name: String?) {
+        if (act.screen !== this) return
+        model.saved(name, server?.uploadedCount())
+        Haptics.success(act)
+        handler.removeCallbacks(pendingRunnable)
+        handler.removeCallbacks(resetRunnable)
+        handler.postDelayed(resetRunnable, 1200)
+    }
+
+    fun onTransferAborted() {
+        if (act.screen !== this) return
+        handler.removeCallbacks(pendingRunnable)
+        handler.removeCallbacks(resetRunnable)
+        model.reset()
+    }
+
+    private fun updateControls() {
+        retryButton.visibility = if (serverRunning) View.INVISIBLE else View.VISIBLE
+        val showingProgress = transferring || saved
+        progressBar.visibility = if (showingProgress) View.VISIBLE else View.INVISIBLE
+        if (showingProgress) progressBar.setProgressCompat(percent, false)
+        invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
+        val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
+        unit = minOf(Ui.unit(act), h / 248f)
+        val side = maxOf(70 * unit, minOf(w - 48 * unit, h - 150 * unit))
+        val top = 42 * unit
+        cardRect.set((w - side) / 2f, top, (w + side) / 2f, top + side)
+        val base = h - 56 * unit
+        backRect.set(w / 2f - 50 * unit, base, w / 2f + 50 * unit, base + 44 * unit)
+        retryRect.set(w / 2f - 54 * unit, base - 48 * unit, w / 2f + 54 * unit, base - 8 * unit)
+        barRect.set(w / 2f - 75 * unit, base - 58 * unit, w / 2f + 75 * unit, base - 52 * unit)
+        retryButton.placeTransferButton(retryRect, unit, 12f)
+        backButton.placeTransferButton(backRect, unit, 13f)
+        progressBar.placeTransferProgress(barRect)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val palette = Ui.palette(act)
+        canvas.drawColor(palette[Ui.C_BG])
+        title.textSize = Ui.T_HEADLINE * unit
+        title.color = palette[Ui.C_ON_SURFACE]
+        val heading = "无线传书"
+        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 32 * unit, title)
+
+        val address = state.host
+        val running = serverRunning
+        when {
+            transferring || saved -> drawProgress(canvas, palette)
+            !running -> drawConnectionStatus(canvas, palette, false)
+            address == null -> drawConnectionStatus(canvas, palette, true)
+            else -> drawReady(canvas, palette, address)
+        }
+
+        if (state.pendingExit) {
+            warningText.color = palette[Ui.C_ERROR]
+            warningText.textSize = 9 * unit
+            drawCentered(canvas, "再按一次返回将中断传输", backRect.top - 10 * unit, warningText)
+        }
+    }
+
+    private fun drawReady(canvas: Canvas, palette: IntArray, address: String) {
+        card.color = Ui.QR_BACKGROUND
+        val radius = Ui.cardRadius(act)
+        canvas.drawRoundRect(cardRect, radius, radius, card)
+        qr?.let { matrix ->
+            val cell = cardRect.width() / matrix.width
+            for (y in 0 until matrix.height) {
+                for (x in 0 until matrix.width) {
+                    if (matrix[x, y]) {
+                        canvas.drawRect(cardRect.left + x * cell, cardRect.top + y * cell,
+                            cardRect.left + (x + 1) * cell + .35f, cardRect.top + (y + 1) * cell + .35f, ink)
+                    }
+                }
+            }
+        }
+
+        val infoTop = cardRect.bottom + 8 * unit
+        val infoBottom = infoTop + 26 * unit
+        val infoLeft = cardRect.left + 10 * unit
+        val infoRight = cardRect.right - 10 * unit
+        val infoWidth = infoRight - infoLeft - 12 * unit
+        val infoRadius = Ui.buttonRadius(act, infoBottom - infoTop)
+        card.color = Ui.cardHighColor(act, palette)
+        canvas.drawRoundRect(infoLeft, infoTop, infoRight, infoBottom, infoRadius, infoRadius, card)
+        canvas.save()
+        canvas.clipRect(infoLeft, infoTop, infoRight, infoBottom)
+        small.color = palette[Ui.C_PRIMARY]
+        small.textSize = 12.5f * unit
+        val hostText = address.removePrefix("http://")
+        while (small.textSize > 8 * unit && small.measureText(hostText) > infoWidth) {
+            small.textSize -= .5f * unit
+        }
+        drawCentered(canvas, Ui.ellipsis(small, hostText, infoWidth), infoTop + 11 * unit, small)
+        tiny.color = palette[Ui.C_ON_SURFACE_VARIANT]
+        tiny.textSize = 9.5f * unit
+        drawCentered(canvas, Ui.ellipsis(tiny, "令牌 ${state.token}", infoWidth), infoTop + 21.5f * unit, tiny)
+        canvas.restore()
+
+        val status = if (state.received > 0) "已接收 ${state.received} 本 · 等待扫码" else "服务已开启 · 等待手机扫码"
+        val shown = Ui.ellipsis(tiny, status, width - 30 * unit)
+        val x = (width - tiny.measureText(shown)) / 2f
+        val y = infoBottom + 11 * unit
+        accent.color = palette[Ui.C_PRIMARY]
+        canvas.drawCircle(x - 5 * unit, y - 3 * unit, 2.2f * unit, accent)
+        canvas.drawText(shown, x, y, tiny)
+    }
+
+    private fun drawProgress(canvas: Canvas, palette: IntArray) {
+        val base = backRect.top
+        val pct = percent
+        big.color = palette[Ui.C_PRIMARY]
+        big.textSize = 34 * unit
+        drawCentered(canvas, "$pct%", base - 95 * unit, big)
+        small.color = palette[Ui.C_ON_SURFACE]
+        small.textSize = 10.5f * unit
+        val name = state.fileName.ifEmpty { "正在接收…" }
+        drawCentered(canvas, Ui.ellipsis(small, name, width - 56 * unit), base - 73 * unit, small)
+
+        tiny.color = palette[Ui.C_ON_SURFACE_VARIANT]
+        tiny.textSize = 10.5f * unit
+        drawCentered(canvas, if (saved) "已存入书架" else "传输中…", base - 36 * unit, tiny)
+        tiny.textSize = 9.5f * unit
+        drawCentered(canvas, if (saved) "已接收 ${state.received} 本" else "请保持手表屏幕常亮", base - 20 * unit, tiny)
+    }
+
+    private fun drawConnectionStatus(canvas: Canvas, palette: IntArray, offline: Boolean) {
+        val base = backRect.top
+        val maxWidth = width - 30 * unit
+        small.color = palette[Ui.C_ON_SURFACE]
+        small.textSize = 14 * unit
+        val title = if (offline) "没连上 Wi-Fi" else "传书服务没有启动"
+        drawCentered(canvas, Ui.ellipsis(small, title, maxWidth), base - (if (offline) 85 else 88) * unit, small)
+        tiny.color = palette[Ui.C_ON_SURFACE_VARIANT]
+        tiny.textSize = 10 * unit
+        val message = if (offline) "手表和手机要连同一个网络" else "端口被占用，或手表未连 Wi-Fi"
+        val hint = if (offline) "点屏幕刷新地址" else "点「重启服务」再试一次"
+        drawCentered(canvas, Ui.ellipsis(tiny, message, maxWidth), base - (if (offline) 66 else 69) * unit, tiny)
+        drawCentered(canvas, Ui.ellipsis(tiny, hint, maxWidth), base - (if (offline) 49 else 53) * unit, tiny)
+    }
+
+    private fun drawCentered(canvas: Canvas, text: String, y: Float, paint: Paint) {
+        canvas.drawText(text, (width - paint.measureText(text)) / 2f, y, paint)
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_UP && !transferring) {
+            refreshAddress()
+        }
+        return true
+    }
+
+    private fun retry() {
+        val current = act.ensureServer()
+        if (current == null) {
+            Toast.makeText(act, "端口被占用，传书没开起来", Toast.LENGTH_LONG).show()
+            return
+        }
+        server = current
+        syncServer(resetCount = true)
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        var renderedHost: String? = null
+        var renderedToken: String? = null
+        renderState(model.state) { next ->
+            val address = next.host
+            if (address == null) qr = null
+            else if (address != renderedHost || next.token != renderedToken || qr == null) updateQr(address, next.token)
+            renderedHost = address
+            renderedToken = next.token
+            updateControls()
+        }
+        handler.removeCallbacks(checkConnection)
+        handler.post(checkConnection)
+    }
+
+    private fun refreshAddress() {
+        val current = act.server
+        val changed = current !== server
+        server = current
+        syncServer(resetCount = changed)
+    }
+
+    override fun onBack(): Boolean {
+        if (transferring && !state.pendingExit) {
+            model.pendingExit(true)
+            handler.removeCallbacks(pendingRunnable)
+            handler.postDelayed(pendingRunnable, Ui.CONFIRM_TIMEOUT_MS)
+            invalidate()
+            return true
+        }
+        handler.removeCallbacksAndMessages(null)
+        act.stopServer()
+        if (back != null) act.setScreen(back) else act.showLibrary()
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        handler.removeCallbacksAndMessages(null)
+        super.onDetachedFromWindow()
+    }
+}

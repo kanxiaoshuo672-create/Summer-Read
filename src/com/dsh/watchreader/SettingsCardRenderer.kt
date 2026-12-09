@@ -1,0 +1,174 @@
+package com.dsh.watchreader
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.text.StaticLayout
+import android.text.TextPaint
+import com.dsh.watchreader.data.preferences.readingFontName
+import com.dsh.watchreader.repository.ReadingSettings
+import com.dsh.watchreader.ui.settings.SettingsCardPage
+import com.dsh.watchreader.ui.settings.SettingsCardSpec
+import github.summer_moon.dsh.R
+
+/**
+ * 设置页绘制：标题、分组标签、卡片、预览与滚动模糊。
+ *
+ * 只读页模型和 current settings；控件创建与写回仍在 SettingsView/ViewModel。
+ */
+internal class SettingsCardRenderer(private val act: MainActivity) {
+    private val section = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = Ui.sp(act, 12f)
+        typeface = Ui.LABEL_FACE
+    }
+    private val cardTitle = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = Ui.sp(act, Ui.T_CARD)
+        typeface = Ui.TITLE_FACE
+    }
+    private val cardSub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = Ui.sp(act, Ui.T_LABEL)
+        typeface = Ui.BODY_FACE
+    }
+    private val control = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = Ui.sp(act, 18f)
+        typeface = Ui.LABEL_FACE
+    }
+    private val heading = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        textSize = Ui.headlineSize(act)
+        typeface = Ui.TITLE_FACE
+    }
+    private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val accent = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun draw(
+        canvas: Canvas,
+        page: SettingsCardPage,
+        current: ReadingSettings,
+        previewLayout: StaticLayout?,
+        appVersion: String,
+        scroll: Int,
+        width: Int,
+        height: Int,
+    ) {
+        val colors = Ui.palette(act)
+        val d = Ui.unit(act)
+        val offset = -scroll.toFloat()
+        canvas.drawColor(colors[0])
+
+        section.color = Ui.sectionColor(act, colors)
+        heading.color = colors[Ui.C_ON_SURFACE]
+        val title = act.getString(R.string.settings)
+        val titleX = (width - heading.measureText(title)) / 2f
+        canvas.drawText(title, titleX, offset + 44 * d, heading)
+        canvas.drawText(act.getString(R.string.preferences), page.pad + 4 * d, offset + page.prefLabelY, section)
+        canvas.drawText(act.getString(R.string.display), page.pad + 4 * d, offset + page.showLabelY, section)
+        canvas.drawText(act.getString(R.string.data_section), page.pad + 4 * d, offset + page.dataLabelY, section)
+
+        for (spec in page.cards) {
+            val top = spec.bounds.top + offset
+            if (top + spec.bounds.height < 0 || top > height) continue
+            drawCard(canvas, colors, d, spec, top, current, previewLayout, appVersion)
+        }
+        Ui.drawScrollBlur(
+            canvas, 0f, 0f, width.toFloat(), height.toFloat(), colors[0],
+            scroll.toFloat(), maxOf(0f, page.contentH - height), Ui.scrollBlurEdge(act),
+        )
+    }
+
+    private fun drawCard(
+        canvas: Canvas,
+        colors: IntArray,
+        d: Float,
+        spec: SettingsCardSpec,
+        top: Float,
+        current: ReadingSettings,
+        previewLayout: StaticLayout?,
+        appVersion: String,
+    ) {
+        val type = spec.type
+        val left = spec.bounds.left
+        val right = spec.bounds.right
+        val height = spec.bounds.height
+        card.color = if (type == SettingsCardSpec.T_PREVIEW) Ui.cardHighColor(act, colors) else Ui.cardColor(act, colors)
+        Ui.drawSurface(act, canvas, RectF(left, top, right, top + height), card, spec.first, spec.last)
+        if (!spec.last) {
+            Ui.drawDivider(
+                act, canvas, left + 14 * d, top + height - maxOf(1f, 0.5f * d) / 2f,
+                right - 14 * d, Ui.withAlpha(colors[Ui.C_OUTLINE], 55),
+            )
+        }
+        canvas.save()
+        canvas.clipRect(left, top, right, top + height)
+
+        cardTitle.color = colors[Ui.C_ON_SURFACE]
+        cardSub.color = colors[Ui.C_ON_SURFACE_VARIANT]
+        val (title, value) = labels(type, current, appVersion)
+        val textLeft = left + 16 * d
+        val textRight = when {
+            type == SettingsCardSpec.T_THEME -> right - 48 * d
+            type == SettingsCardSpec.T_FONT || type == SettingsCardSpec.T_BACKUP ||
+                type == SettingsCardSpec.T_ABOUT || type == SettingsCardSpec.T_GUIDE -> right - 38 * d
+            SettingsCardSpec.isToggle(type) && !spec.stackedSwitch ->
+                right - 18 * d - Ui.switchWidth(act) - 10 * d
+            else -> right - 16 * d
+        }
+        val textW = maxOf(0f, textRight - textLeft)
+        canvas.drawText(Ui.ellipsis(cardTitle, title, textW), textLeft, top + 28 * d, cardTitle)
+        canvas.drawText(Ui.ellipsis(cardSub, value, textW), textLeft, top + 50 * d, cardSub)
+
+        when {
+            type == SettingsCardSpec.T_PREVIEW -> drawPreview(canvas, d, previewLayout, left, top)
+            type == SettingsCardSpec.T_THEME || type == SettingsCardSpec.T_FONT ||
+                type == SettingsCardSpec.T_BACKUP || type == SettingsCardSpec.T_ABOUT ||
+                type == SettingsCardSpec.T_GUIDE -> {
+                if (type == SettingsCardSpec.T_THEME) {
+                    accent.color = colors[Ui.C_PRIMARY]
+                    canvas.drawCircle(right - 38 * d, top + height / 2f, 6 * d, accent)
+                }
+                control.color = colors[Ui.C_ON_SURFACE_VARIANT]
+                control.textSize = Ui.sp(act, 16f)
+                canvas.drawText("›", right - 22 * d, top + height / 2f + 5 * d, control)
+                control.textSize = Ui.sp(act, 18f)
+            }
+        }
+        canvas.restore()
+    }
+
+    private fun labels(
+        type: Int,
+        current: ReadingSettings,
+        appVersion: String,
+    ): Pair<String, String> = when (type) {
+        SettingsCardSpec.T_THEME -> act.getString(R.string.theme) to Ui.themeName(current.theme)
+        SettingsCardSpec.T_TAP -> "点按翻页" to "上下半屏翻页"
+        SettingsCardSpec.T_CLEAN -> "排版净化" to "缩进与空行"
+        SettingsCardSpec.T_HAPTIC -> act.getString(R.string.haptic_feedback) to "轻触反馈"
+        SettingsCardSpec.T_HAPTIC_STRENGTH -> act.getString(R.string.haptic_strength) to "${current.hapticStrength}%"
+        SettingsCardSpec.T_CROWN -> act.getString(R.string.crown_sensitivity) to "${current.crownSensitivity}%"
+        SettingsCardSpec.T_CROWN_REVERSE -> "反转表冠方向" to if (current.crownDirectionReversed) "已开启" else "已关闭"
+        SettingsCardSpec.T_TOUCH -> act.getString(R.string.touch_sensitivity) to "${current.touchSensitivity}%"
+        SettingsCardSpec.T_FONT -> act.getString(R.string.font) to readingFontName(current.fontFace)
+        SettingsCardSpec.T_SIZE -> act.getString(R.string.font_size) to "${current.fontSize} pt"
+        SettingsCardSpec.T_BRIGHT -> act.getString(R.string.brightness) to
+            if (current.brightness < 0) "跟随系统" else "${current.brightness}%"
+        SettingsCardSpec.T_LINE -> act.getString(R.string.line_spacing) to
+            String.format("%.1f 倍", current.lineSpacing / 100f)
+        SettingsCardSpec.T_PREVIEW -> "预览" to
+            "字号 ${current.fontSize} · 行距 ${String.format("%.1f", current.lineSpacing / 100f)}"
+        SettingsCardSpec.T_UI -> "DPI" to "${current.dpi} dpi"
+        SettingsCardSpec.T_MODES -> "亮度模式" to
+            if (current.brightness < 0) "跟随系统" else "当前 ${current.brightness}%"
+        SettingsCardSpec.T_BACKUP -> "数据备份" to "进度与时长 JSON"
+        SettingsCardSpec.T_GUIDE -> act.getString(R.string.guide) to "重新查看操作说明"
+        SettingsCardSpec.T_ABOUT -> "Summer Read" to "v$appVersion · M3E"
+        else -> "" to ""
+    }
+
+    private fun drawPreview(canvas: Canvas, d: Float, previewLayout: StaticLayout?, left: Float, top: Float) {
+        val layout = previewLayout ?: return
+        canvas.save()
+        canvas.translate(left + 14 * d, top + 64 * d)
+        layout.draw(canvas)
+        canvas.restore()
+    }
+}

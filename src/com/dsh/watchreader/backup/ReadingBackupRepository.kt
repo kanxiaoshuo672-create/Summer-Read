@@ -1,0 +1,203 @@
+package com.dsh.watchreader.backup
+
+import android.content.Context
+import com.dsh.watchreader.Limits
+import com.dsh.watchreader.diagnostics.AppLog
+import com.dsh.watchreader.data.preferences.PreferenceAccess
+import com.dsh.watchreader.data.preferences.PreferenceFiles
+import com.dsh.watchreader.data.preferences.ReadingPreferenceKeys
+
+/** 只暴露备份事务需要的键值读写能力，便于在 JVM 测试中注入内存实现。 */
+internal interface ReadingKeyValueStore {
+    fun snapshot(): Map<String, Any?>
+    fun commit(removals: Collection<String>, puts: Map<String, Any?>): Boolean
+}
+
+/**
+ * 生产实现：一次 commit 替换所有阅读数据键。
+ *
+ * 与 ReadingStatisticsStore 共用 PreferenceAccess 的事务锁，保证“会话
+ * checkpoint”和“恢复快照/写入”不会交错。设置、书签、置顶、书架顺序都不在
+ * readingKeys 内。
+ */
+internal class SharedPreferencesReadingStore(
+    private val access: PreferenceAccess,
+) : ReadingKeyValueStore {
+    override fun snapshot(): Map<String, Any?> = access.snapshot()
+
+    override fun commit(removals: Collection<String>, puts: Map<String, Any?>): Boolean =
+        access.transaction { _, editor ->
+            for (key in removals) editor.remove(key)
+            for ((key, value) in puts) {
+                when (value) {
+                    is String -> editor.putString(key, value)
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is Float -> editor.putFloat(key, value)
+                    is Set<*> -> {
+                        val values = value.filterIsInstance<String>().toSet()
+                        editor.putStringSet(key, values)
+                    }
+                    null -> editor.remove(key)
+                }
+            }
+        }
+}
+
+internal object ReadingKeys {
+    const val LAST_BOOK = ReadingPreferenceKeys.LAST_BOOK
+    const val READING_ACTIVE = ReadingPreferenceKeys.READING_ACTIVE
+
+    private const val CHAPTER = ReadingPreferenceKeys.CHAPTER_PREFIX
+    private const val OFFSET = ReadingPreferenceKeys.OFFSET_PREFIX
+    private const val PERCENT = ReadingPreferenceKeys.PERCENT_PREFIX
+    private const val TITLE = ReadingPreferenceKeys.TITLE_PREFIX
+    private const val LAST_READ = ReadingPreferenceKeys.LAST_READ_PREFIX
+    private const val LEGACY_OFFSET = ReadingPreferenceKeys.LEGACY_OFFSET_PREFIX
+
+    fun isReadingKey(key: String): Boolean =
+        key == LAST_BOOK ||
+            key == READING_ACTIVE ||
+            key == ReadingPreferenceKeys.TOTAL_SECONDS ||
+            key == ReadingBackupFormat.PENDING_KEY ||
+            key == ReadingPreferenceKeys.PENDING_CHUNKS ||
+            key == ReadingPreferenceKeys.APPLIED_CHUNKS ||
+            key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) ||
+            key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) ||
+            key.startsWith(CHAPTER) ||
+            key.startsWith(OFFSET) ||
+            key.startsWith(PERCENT) ||
+            key.startsWith(TITLE) ||
+            key.startsWith(LAST_READ) ||
+            key.startsWith(LEGACY_OFFSET)
+
+    fun hasAnyProgress(keys: Set<String>, name: String): Boolean =
+        keys.contains("$CHAPTER$name") ||
+            keys.contains("$OFFSET$name") ||
+            keys.contains("$PERCENT$name") ||
+            keys.contains("$TITLE$name") ||
+            keys.contains("$LAST_READ$name")
+}
+
+/**
+ * 阅读数据的唯一持久化入口。
+ *
+ * 恢复时先保存完整快照，再用一个 Editor 写入；失败会尝试把阅读数据回滚到快照。
+ * 设置、书签、置顶、书架顺序不在事务范围内。
+ */
+internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) {
+    constructor(context: Context) : this(SharedPreferencesReadingStore(PreferenceFiles.reader(context)))
+
+    /** 最近一次 apply 失败后，回滚是否也失败；由 Manager 转成明确的用户提示。 */
+    var lastRollbackFailed: Boolean = false
+        private set
+
+    fun snapshot(): LocalReadingSnapshot {
+        val all = store.snapshot()
+        val days = LinkedHashMap<String, Int>()
+        val names = LinkedHashSet<String>()
+        for ((key, value) in all) {
+            if (key.startsWith(ReadingPreferenceKeys.DAY_PREFIX)) {
+                val date = key.substring(ReadingPreferenceKeys.DAY_PREFIX.length)
+                if (date.isNotEmpty() && value is Int && value >= 0) days[date] = value
+            } else if (key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX)) {
+                val name = key.substring(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX.length)
+                if (name.isNotEmpty()) names.add(name)
+            } else if (key.startsWith("ch:") || key.startsWith("of:") || key.startsWith("pc:") ||
+                key.startsWith("ct:") || key.startsWith("t:") || key.startsWith("p:")
+            ) {
+                val name = key.substringAfter(':', "")
+                if (name.isNotEmpty()) names.add(name)
+            }
+        }
+
+        val keys = all.keys
+        val books = LinkedHashMap<String, LocalBookSnapshot>()
+        for (name in names) {
+            val seconds = (all["${ReadingPreferenceKeys.BOOK_SECONDS_PREFIX}$name"] as? Int ?: 0).coerceAtLeast(0)
+            val progress = if (ReadingKeys.hasAnyProgress(keys, name)) {
+                ReadingBackupProgress(
+                    chapter = (all["ch:$name"] as? Int ?: 0).coerceAtLeast(0),
+                    offset = (all["of:$name"] as? Int ?: 0).coerceAtLeast(0),
+                    percent = (all["pc:$name"] as? Int ?: 0).coerceIn(0, 100),
+                    chapterTitle = (all["ct:$name"] as? String).orEmpty(),
+                    lastReadAt = (all["t:$name"] as? Long ?: 0L).coerceAtLeast(0L),
+                )
+            } else {
+                null
+            }
+            books[name] = LocalBookSnapshot(name, progress, seconds)
+        }
+
+        val total = (all[ReadingPreferenceKeys.TOTAL_SECONDS] as? Int ?: 0).coerceAtLeast(0)
+        val lastBook = (all[ReadingKeys.LAST_BOOK] as? String)?.takeIf { it.isNotBlank() }
+        val active = all[ReadingKeys.READING_ACTIVE] as? Boolean ?: false
+        val pending = ReadingBackupValidator.parsePendingList(all[ReadingBackupFormat.PENDING_KEY] as? String)
+        return LocalReadingSnapshot(days, books, total, lastBook, active, pending)
+    }
+
+    /** 返回 false 表示 commit 失败且已尽力回滚；调用方必须报告失败。 */
+    fun apply(plan: ReadingRestorePlan): Boolean {
+        lastRollbackFailed = false
+        val before = store.snapshot()
+        val removals = if (plan.replaceProgress) {
+            before.keys.filterTo(LinkedHashSet(), ReadingKeys::isReadingKey)
+        } else {
+            before.keys.filterTo(LinkedHashSet()) { key ->
+                key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) ||
+                    key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) ||
+                    key == ReadingPreferenceKeys.TOTAL_SECONDS
+            }
+        }
+        val puts = LinkedHashMap<String, Any?>()
+        for (day in plan.days) puts["${ReadingPreferenceKeys.DAY_PREFIX}${day.date}"] = day.seconds.coerceAtLeast(0)
+        for (book in plan.books) puts["${ReadingPreferenceKeys.BOOK_SECONDS_PREFIX}${book.name}"] = book.seconds.coerceAtLeast(0)
+        puts[ReadingPreferenceKeys.TOTAL_SECONDS] = plan.totalSeconds.coerceAtLeast(0)
+
+        if (plan.replaceProgress) {
+            for (book in plan.progressWrites) {
+                val progress = book.progress ?: continue
+                puts["ch:${book.name}"] = progress.chapter
+                puts["of:${book.name}"] = progress.offset
+                puts["pc:${book.name}"] = progress.percent
+                puts["ct:${book.name}"] = progress.chapterTitle
+                puts["t:${book.name}"] = progress.lastReadAt
+            }
+            if (plan.pending.isNotEmpty()) {
+                puts[ReadingBackupFormat.PENDING_KEY] = ReadingBackupExporter.pendingJsonArray(plan.pending)
+            }
+            plan.lastBook?.let { puts[ReadingKeys.LAST_BOOK] = it.name }
+            puts[ReadingKeys.READING_ACTIVE] = plan.readingActive
+        }
+
+        val ok = try {
+            store.commit(removals, puts)
+        } catch (error: Exception) {
+            AppLog.w("Backup", "restore commit failed ${AppLog.errorClass(error)}")
+            false
+        }
+        if (!ok) lastRollbackFailed = !rollback(before)
+        return ok
+    }
+
+    private fun rollback(before: Map<String, Any?>): Boolean = try {
+        val current = store.snapshot()
+        val removals = current.keys.filterTo(LinkedHashSet(), ReadingKeys::isReadingKey)
+        val puts = before.filterKeys(ReadingKeys::isReadingKey)
+        store.commit(removals, puts)
+    } catch (error: Exception) {
+        AppLog.w("Backup", "restore rollback failed ${AppLog.errorClass(error)}")
+        false
+    }
+
+    /** 恢复前检查：本地是否存在具有相同文件身份的书籍。 */
+    fun pending(): List<ReadingBackupPending> = snapshot().pending
+
+    companion object {
+        fun pendingKey(name: String, size: Long?, fingerprint: String?): String =
+            ReadingBackupValidator.pendingKey(name, size, fingerprint)
+
+        fun maxPending(): Int = Limits.MAX_READING_PENDING
+    }
+}

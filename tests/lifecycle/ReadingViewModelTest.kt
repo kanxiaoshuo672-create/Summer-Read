@@ -1,0 +1,198 @@
+package com.dsh.watchreader.viewmodel
+
+import android.graphics.Bitmap
+import com.dsh.watchreader.Book
+import com.dsh.watchreader.Bookmark
+import com.dsh.watchreader.Chapter
+import com.dsh.watchreader.data.preferences.FakeSharedPreferences
+import com.dsh.watchreader.data.preferences.PreferenceFiles
+import com.dsh.watchreader.data.preferences.ReaderStores
+import com.dsh.watchreader.reading.ReaderSessionCoordinator
+import com.dsh.watchreader.reading.ReadingSessionClock
+import com.dsh.watchreader.reading.ReadingSessionRegistry
+import com.dsh.watchreader.repository.BookmarkStore
+import com.dsh.watchreader.repository.ReaderSettings
+import com.dsh.watchreader.repository.ReadingProgress
+import com.dsh.watchreader.repository.ReadingSettings
+import com.dsh.watchreader.repository.ReadingStateStore
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.io.File
+import java.util.Collections
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * ViewModel 清理时的资源所有权测试。
+ *
+ * 这里不启动排版（排版依赖 Android TextPaint），而是验证 ReadingViewModel 的最后
+ * 保存顺序、会话结算和 BookLease 的幂等关闭；排版期间关闭的等待语义由 BookLeaseTest
+ * 用可控的阻塞读取覆盖。
+ */
+class ReadingViewModelTest {
+    private val events = Collections.synchronizedList(mutableListOf<String>())
+    private lateinit var reading: FakeReading
+    private lateinit var book: FakeBook
+    private lateinit var session: ReaderSessionCoordinator
+    private lateinit var owner: ReaderModelStore
+    private lateinit var model: ReadingViewModel
+
+    @Before
+    fun setUp() {
+        ReadingSessionRegistry.resetForTest()
+        val prefs = FakeSharedPreferences()
+        val stores = ReaderStores.withAccess(PreferenceFiles.of(prefs))
+        session = ReaderSessionCoordinator(
+            "a.txt",
+            stores.statistics,
+            stores.sessions,
+            ReadingSessionClock({ 1_000L }, { 1_000L }),
+        )
+        reading = FakeReading()
+        book = FakeBook()
+        owner = ReaderModelStore()
+        model = owner.model {
+            ReadingViewModel(
+                reading,
+                FakeBookmarks(),
+                FakeSettings(),
+                book,
+                0,
+                42,
+                session,
+            )
+        }
+    }
+
+    @After
+    fun tearDown() {
+        ReadingSessionRegistry.resetForTest()
+    }
+
+    @Test
+    fun clearingViewModelSavesThenClosesBookExactlyOnce() {
+        owner.clear()
+
+        assertTrue("book close must complete outside the ViewModel scope", awaitClosed())
+        assertEquals(1, book.closeCount.get())
+        assertEquals(listOf("save:0:42:true", "close"), events)
+    }
+
+    @Test
+    fun explicitReleaseAfterClearIsIdempotent() {
+        owner.clear()
+        assertTrue(awaitClosed())
+        runBlocking { model.releaseBook().join() }
+        assertEquals(1, book.closeCount.get())
+    }
+
+    @Test
+    fun noJumpDoesNotWriteAnExtraProgressEntry() {
+        val prefs = FakeSharedPreferences()
+        val stores = ReaderStores.withAccess(PreferenceFiles.of(prefs))
+        val noJumpSession = ReaderSessionCoordinator(
+            "a.txt",
+            stores.statistics,
+            stores.sessions,
+            ReadingSessionClock({ 2_000L }, { 2_000L }),
+        )
+        val noJumpOwner = ReaderModelStore()
+        val noJumpBook = FakeBook()
+        noJumpOwner.model {
+            ReadingViewModel(
+                FakeReading(progress = ReadingProgress(3, 7, 20, "第三章", 1L)),
+                FakeBookmarks(),
+                FakeSettings(),
+                noJumpBook,
+                -1,
+                0,
+                noJumpSession,
+            )
+        }
+        noJumpOwner.clear()
+        assertTrue(awaitClosed(noJumpBook))
+        assertFalse("initialChapter < 0 must not force a durable save", events.any { it.startsWith("save:") })
+        assertEquals(1, noJumpBook.closeCount.get())
+    }
+
+    private fun awaitClosed(target: FakeBook = book): Boolean {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!target.closed.get() && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        return target.closed.get()
+    }
+
+    private inner class FakeBook : Book {
+        val closeCount = AtomicInteger()
+        val closed = AtomicBoolean()
+        override fun title() = "测试"
+        override fun author() = ""
+        override fun format() = "TXT"
+        override fun file() = File("a.txt")
+        override fun chapterCount() = 2
+        override fun chapterTitle(index: Int) = "第 ${index + 1} 章"
+        override fun chapter(index: Int) = Chapter()
+        override fun image(path: String?, targetWidth: Int): Bitmap? = null
+        override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int) = 0
+        override fun charCount() = 0L
+        override fun close() {
+            closeCount.incrementAndGet()
+            closed.set(true)
+            events.add("close")
+        }
+    }
+
+    private inner class FakeReading(
+        private val progress: ReadingProgress = ReadingProgress(0, 0, 0, "", 0L),
+    ) : ReadingStateStore {
+        override fun resumeBook(): String? = null
+        override fun clearResume(name: String) = Unit
+        override fun progress(name: String): ReadingProgress = progress
+        override fun saveProgress(
+            name: String,
+            chapter: Int,
+            offset: Int,
+            percent: Int,
+            title: String?,
+            durable: Boolean,
+        ): Boolean {
+            events.add("save:$chapter:$offset:$durable")
+            return true
+        }
+        override fun bookSeconds(name: String) = 0
+    }
+
+    private class FakeBookmarks : BookmarkStore {
+        override fun bookmarks(name: String): List<Bookmark> = emptyList()
+        override fun hasBookmark(name: String, chapter: Int, offset: Int) = false
+        override fun addBookmark(name: String, bookmark: Bookmark) = true
+        override fun removeBookmark(name: String, chapter: Int, offset: Int) = Unit
+        override fun clearBookmarks(name: String) = Unit
+    }
+
+    private class FakeSettings : ReaderSettings {
+        override val current = ReadingSettings(
+            fontSize = 18,
+            lineSpacing = 130,
+            theme = 0,
+            dpi = 0,
+            fontFace = 0,
+            cleanText = false,
+            brightness = -1,
+            tapToPage = true,
+            hapticsEnabled = true,
+            hapticStrength = 50,
+            autoSpeed = 80,
+            crownSensitivity = 50,
+            crownDirectionReversed = false,
+            touchSensitivity = 100,
+        )
+        override fun setAutoSpeed(value: Int) = Unit
+        override fun onboardingDone() = true
+        override fun finishOnboarding() = Unit
+    }
+}

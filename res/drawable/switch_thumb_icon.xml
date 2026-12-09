@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 开关状态图标：选中显示勾，未选中显示叉（随 MaterialSwitch 的 drawable state 切换）。 -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_checked="true" android:drawable="@drawable/ic_switch_check" />
+    <item android:drawable="@drawable/ic_switch_close" />
+</selector>

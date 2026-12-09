@@ -1,0 +1,159 @@
+package com.dsh.watchreader.data.preferences
+
+import com.dsh.watchreader.Bookmark
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PreferenceStoresTest {
+    private val fake = FakeSharedPreferences()
+    private val stores = ReaderStores.withAccess(PreferenceFiles.of(fake))
+
+    @Test
+    fun readsLegacyKeysWithoutMigration() {
+        val legacy = FakeSharedPreferences(
+            mapOf(
+                "font" to 18,
+                "line" to 150,
+                "ch:a.txt" to 3,
+                "of:a.txt" to 42,
+                "pc:a.txt" to 25,
+                "ct:a.txt" to "第三章",
+                "t:a.txt" to 123L,
+                "sec_total" to 300,
+                "sec:a.txt" to 120,
+                "d:2026-12-09" to 60,
+                "bm:a.txt" to "[{\"ch\":1,\"of\":2,\"pc\":3,\"ti\":\"t\",\"sn\":\"s\",\"at\":4}]",
+                "pin:a.txt" to true,
+            ),
+        )
+        val old = ReaderStores.withAccess(PreferenceFiles.of(legacy))
+        assertEquals(18, old.settings.read().fontSize)
+        assertEquals(150, old.settings.read().lineSpacing)
+        assertEquals(3, old.progress.read("a.txt").chapter)
+        assertEquals(42, old.progress.read("a.txt").offset)
+        assertEquals("第三章", old.progress.read("a.txt").title)
+        assertEquals(300, old.statistics.totalSeconds())
+        assertEquals(120, old.statistics.bookSeconds("a.txt"))
+        assertEquals(60, old.statistics.daySeconds("2026-12-09"))
+        assertEquals(1, old.bookmarks.list("a.txt").size)
+        assertTrue(old.shelf.pinned("a.txt"))
+    }
+
+    @Test
+    fun progressSaveWritesAllKeysInOneCommitAndIsReadable() {
+        assertTrue(stores.progress.save("a.txt", 2, 128, 33, "第二章", nowMs = 999L))
+        val progress = stores.progress.read("a.txt")
+        assertEquals(2, progress.chapter)
+        assertEquals(128, progress.offset)
+        assertEquals(33, progress.percent)
+        assertEquals("第二章", progress.title)
+        assertEquals(999L, progress.lastRead)
+        assertEquals(1, fake.commits)
+        assertEquals(0, fake.applies)
+    }
+
+    @Test
+    fun deferredProgressSaveUsesApplyAndStillWritesAllKeys() {
+        assertTrue(stores.progress.save("a.txt", 4, 88, 44, "第四章", nowMs = 1000L, durable = false))
+        val progress = stores.progress.read("a.txt")
+        assertEquals(4, progress.chapter)
+        assertEquals(88, progress.offset)
+        assertEquals(44, progress.percent)
+        assertEquals("第四章", progress.title)
+        assertEquals(1000L, progress.lastRead)
+        assertEquals(1, fake.applies)
+    }
+
+    @Test
+    fun failedProgressCommitDoesNotPartiallyUpdate() {
+        fake.values["ch:a.txt"] = 1
+        fake.values["of:a.txt"] = 10
+        fake.failNextCommit = true
+        assertFalse(stores.progress.save("a.txt", 5, 500, 50, "第五章"))
+        assertEquals(1, stores.progress.read("a.txt").chapter)
+        assertEquals(10, stores.progress.read("a.txt").offset)
+    }
+
+    @Test
+    fun statisticsWriteTotalBookAndDaysTogether() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val start = ZonedDateTime.of(2026, 12, 9, 23, 59, 30, 0, zone).toInstant().toEpochMilli()
+        val now = start + 90_000
+        assertTrue(stores.statistics.recordReading("a.txt", 90, start, nowMs = now, zone = zone))
+        assertEquals(90, stores.statistics.totalSeconds())
+        assertEquals(90, stores.statistics.bookSeconds("a.txt"))
+        assertEquals(30, stores.statistics.daySeconds("2026-12-09"))
+        assertEquals(60, stores.statistics.daySeconds("2026-12-10"))
+        assertEquals(1, fake.commits)
+    }
+
+    @Test
+    fun sameChunkIdIsNeverCountedTwice() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val now = ZonedDateTime.of(2026, 12, 9, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(stores.statistics.recordReading("a.txt", 30, now - 30_000, "chunk-1", now, zone))
+        assertTrue(stores.statistics.recordReading("a.txt", 30, now - 30_000, "chunk-1", now + 1_000, zone))
+        assertEquals(30, stores.statistics.totalSeconds())
+        assertEquals(30, stores.statistics.bookSeconds("a.txt"))
+        assertTrue(stores.statistics.isSettled("chunk-1"))
+    }
+
+    @Test
+    fun commitFailureLeavesNoPartialStatisticsAndCanRetry() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val now = ZonedDateTime.of(2026, 12, 9, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        fake.failNextCommit = true
+        assertFalse(stores.statistics.recordReading("a.txt", 30, now - 30_000, "chunk-2", now, zone))
+        assertEquals(0, stores.statistics.totalSeconds())
+        assertFalse(stores.statistics.isSettled("chunk-2"))
+        assertTrue(stores.statistics.recordReading("a.txt", 30, now - 30_000, "chunk-2", now + 1_000, zone))
+        assertEquals(30, stores.statistics.totalSeconds())
+    }
+
+    @Test
+    fun pendingChunkJournalRoundTripsAndRemovesById() {
+        val chunk = PendingReadingChunk("id-1", "a.txt", 12, 1000L)
+        assertTrue(stores.sessions.appendPending(chunk))
+        assertEquals(listOf(chunk), stores.sessions.pendingChunks())
+        assertTrue(stores.sessions.removePending("id-1"))
+        assertTrue(stores.sessions.pendingChunks().isEmpty())
+        assertNull(fake.values[ReadingPreferenceKeys.PENDING_CHUNKS])
+    }
+
+    @Test
+    fun sessionMarkerAndLastBookUseLegacyKeys() {
+        assertTrue(stores.sessions.start("a.txt"))
+        assertEquals("a.txt", stores.sessions.resumeBook())
+        assertTrue(stores.sessions.isActive())
+        assertTrue(stores.sessions.stop())
+        assertNull(stores.sessions.resumeBook())
+        assertEquals("a.txt", stores.sessions.lastBook())
+        assertEquals("a.txt", fake.values["lastbook"])
+        assertEquals(false, fake.values["reading"])
+    }
+
+    @Test
+    fun bookmarksKeepLegacyJsonShapeAndDeduplicateNearOffsets() {
+        fake.values["bm:a.txt"] = "[{\"ch\":1,\"of\":2,\"pc\":3,\"ti\":\"旧\",\"sn\":\"片段\",\"at\":4}]"
+        assertEquals(1, stores.bookmarks.list("a.txt").size)
+        assertFalse(stores.bookmarks.add("a.txt", Bookmark(1, 10, 4, "近", "近", 5)))
+        assertTrue(stores.bookmarks.add("a.txt", Bookmark(2, 100, 10, "新", "新片段", 6)))
+        assertEquals(2, stores.bookmarks.list("a.txt").size)
+        assertTrue(fake.values["bm:a.txt"] is String)
+        stores.bookmarks.remove("a.txt", 1, 2)
+        assertEquals(listOf(100), stores.bookmarks.list("a.txt").map { it.offset })
+    }
+
+    @Test
+    fun settingsMigrateAutoSpeedAndLegacyUiScale() {
+        val legacy = FakeSharedPreferences(mapOf("autospeed" to 3, "uiscale" to 150))
+        val old = ReaderStores.withAccess(PreferenceFiles.of(legacy))
+        assertEquals(140, old.settings.read().autoSpeed)
+        assertEquals(440, old.settings.read().dpi)
+    }
+}

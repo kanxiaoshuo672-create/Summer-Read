@@ -1,0 +1,225 @@
+package com.dsh.watchreader.navigation
+
+import android.widget.Toast
+import com.dsh.watchreader.AllBookmarksView
+import com.dsh.watchreader.BackupView
+import com.dsh.watchreader.Book
+import com.dsh.watchreader.BookMenuView
+import com.dsh.watchreader.BookmarkView
+import com.dsh.watchreader.ImportView
+import com.dsh.watchreader.LibraryView
+import com.dsh.watchreader.MainActivity
+import com.dsh.watchreader.OnboardingView
+import com.dsh.watchreader.ReaderMenuView
+import com.dsh.watchreader.ReaderView
+import com.dsh.watchreader.ReadingStatsView
+import com.dsh.watchreader.Screen
+import com.dsh.watchreader.SettingsView
+import com.dsh.watchreader.TocView
+import com.dsh.watchreader.TransferHubView
+import com.dsh.watchreader.Ui
+import com.dsh.watchreader.UploadView
+import com.dsh.watchreader.viewmodel.ImportViewModel
+import com.dsh.watchreader.viewmodel.ReaderHostViewModel
+import com.dsh.watchreader.viewmodel.ReaderHostViewModel.OpenState
+
+/**
+ * 页面导航与阅读器宿主协调。
+ *
+ * Activity 只保留生命周期、输入分发和系统服务；这里负责“下一步显示哪个 Screen”、
+ * 打开/关闭阅读器以及 Activity 重建后的页面恢复。
+ */
+internal class AppNavigator(
+    private val activity: MainActivity,
+    private val hostModel: ReaderHostViewModel,
+    private val importModel: ImportViewModel,
+    private val stateManager: ScreenStateManager,
+) {
+    private var readerView: ReaderView? = null
+
+    fun setScreen(next: Screen) {
+        val old = activity.screen
+        if (old === next) return
+        activity.dismissBookSearch()
+        if (old is ImportView) importModel.reset()
+        if (old is MainActivity.LoadingView && next !is ReaderView && next !is MainActivity.LoadingView && readerView == null) {
+            hostModel.closeBook()
+        }
+        if (old is UploadView && next !is UploadView) activity.stopServer()
+        activity.screen = next
+        val container = checkNotNull(activity.root)
+        if (old != null) {
+            old.visibility = android.view.View.GONE
+            container.removeView(old)
+            old.clearModels()
+        }
+        container.addView(next, android.widget.FrameLayout.LayoutParams(-1, -1))
+        next.visibility = android.view.View.VISIBLE
+        next.setBackgroundColor(Ui.palette(activity)[0])
+        next.requestLayout()
+        container.requestLayout()
+        container.invalidate()
+        next.onShown()
+        next.requestFocus()
+    }
+
+    fun showLibrary() {
+        setScreen(LibraryView(activity))
+        closeReading()
+    }
+
+    fun closeReading() {
+        releaseViews()
+        hostModel.closeBook()
+    }
+
+    /** Activity 销毁时只释放视图，不销毁由 ViewModel 持有的打开书籍（旋转屏）。 */
+    fun releaseViews() {
+        readerView?.clearModels()
+        readerView = null
+        stateManager.clearPendingPage()
+    }
+
+    fun openBook(name: String) = openBookAt(name, -1, 0)
+
+    fun openBookAt(name: String, chapter: Int, offset: Int) {
+        if (activity.screen !is MainActivity.LoadingView) setScreen(MainActivity.LoadingView(activity))
+        closeReading()
+        hostModel.openBook(name, chapter, offset)
+    }
+
+    fun restoreOrResume(snapshot: ScreenSnapshot?): Boolean {
+        if (snapshot != null && restoreScreen(snapshot)) return true
+        val resume = hostModel.resumeBook()
+        if (resume != null) openBook(resume) else showLibrary()
+        return false
+    }
+
+    fun handleBack(): Boolean {
+        if (activity.screen?.onBack() == true) return true
+        if (activity.screen !is LibraryView) {
+            showLibrary()
+            return true
+        }
+        return false
+    }
+
+    fun showOpenState(state: OpenState) {
+        if (activity.isFinishing || activity.isDestroyed || hostModel.openState.value !== state) return
+        when (state) {
+            OpenState.Idle -> Unit
+            is OpenState.Loading -> if (activity.screen !is MainActivity.LoadingView) {
+                setScreen(MainActivity.LoadingView(activity))
+            }
+            is OpenState.Ready -> {
+                if (readerView != null) return
+                val reader = ReaderView(activity, state.book, state.reader)
+                readerView = reader
+                val saved = stateManager.pendingSnapshot()
+                stateManager.clearPendingPage()
+                setScreen(saved?.let { restorePage(it, reader, state.book) } ?: reader)
+            }
+            is OpenState.Failed -> {
+                Toast.makeText(activity, state.message, Toast.LENGTH_LONG).show()
+                showLibrary()
+            }
+        }
+    }
+
+    /** 当前页面的最小可恢复状态。 */
+    fun currentSnapshot(): ScreenSnapshot? {
+        val page = activity.screen
+        val fromReader = readerView != null
+        var snapshot: ScreenSnapshot? = when (page) {
+            is LibraryView -> ScreenSnapshot("library")
+            is MainActivity.LoadingView -> null
+            is ReaderView -> ScreenSnapshot("reader")
+            is ReaderMenuView -> ScreenSnapshot("readerMenu", auto = page.autoOnReturn)
+            is TocView -> ScreenSnapshot("toc")
+            is BookmarkView -> ScreenSnapshot("bookmarks")
+            is AllBookmarksView -> ScreenSnapshot("allBookmarks")
+            is BookMenuView -> ScreenSnapshot("bookMenu", book = page.name)
+            is ReadingStatsView -> ScreenSnapshot("stats")
+            is SettingsView -> ScreenSnapshot("settings", settingsScroll = page.scrollRatio())
+            is BackupView -> ScreenSnapshot("backup")
+            is TransferHubView -> ScreenSnapshot("transfer")
+            is ImportView -> ScreenSnapshot("import")
+            is UploadView -> ScreenSnapshot("upload")
+            is OnboardingView -> if (hostModel.onboardingDone()) ScreenSnapshot("guide") else null
+            else -> null
+        }
+        if (snapshot == null && (page is MainActivity.LoadingView || page == null)) {
+            val request = when (val state = hostModel.openState.value) {
+                is OpenState.Loading -> state.request
+                is OpenState.Ready -> state.request
+                else -> null
+            }
+            if (request != null) {
+                snapshot = ScreenSnapshot(
+                    "loading",
+                    book = request.name,
+                    chapter = request.chapter,
+                    offset = request.offset,
+                )
+            }
+        }
+        return snapshot?.copy(fromReader = fromReader)
+    }
+
+    private fun restoreScreen(snapshot: ScreenSnapshot): Boolean {
+        when {
+            snapshot.route == "loading" -> {
+                if (hostModel.openState.value is OpenState.Idle) {
+                    val name = snapshot.book ?: return false
+                    openBookAt(name, snapshot.chapter, snapshot.offset)
+                }
+                return true
+            }
+            snapshot.fromReader -> {
+                if (hostModel.openState.value is OpenState.Idle) {
+                    val name = hostModel.resumeBook() ?: return false
+                    openBook(name)
+                    // openBook -> closeReading 会清空 pending，必须在打开之后再挂起。
+                    stateManager.holdPendingPage(snapshot)
+                } else {
+                    stateManager.holdPendingPage(snapshot)
+                }
+                return true
+            }
+            else -> {
+                val restored = restorePage(snapshot, null, null) ?: return false
+                setScreen(restored)
+                return true
+            }
+        }
+    }
+
+    fun restorePage(snapshot: ScreenSnapshot, reader: ReaderView?, book: Book? = null): Screen? {
+        val back = Runnable { if (reader != null) setScreen(reader) else showLibrary() }
+        fun settingsPage() = SettingsView(activity, back, snapshot.settingsScroll)
+        return when (snapshot.route) {
+            "library" -> LibraryView(activity)
+            "reader" -> reader
+            "readerMenu" -> ReaderMenuView(activity, checkNotNull(reader), checkNotNull(book), snapshot.auto)
+            "toc" -> {
+                checkNotNull(reader)
+                TocView(activity, book, reader.chapterIndex(), TocView.Callback { chapter ->
+                    reader.openChapter(chapter)
+                    setScreen(reader)
+                }, reader)
+            }
+            "bookmarks" -> BookmarkView(activity, checkNotNull(reader), checkNotNull(book), back)
+            "allBookmarks" -> AllBookmarksView(activity)
+            "bookMenu" -> snapshot.book?.let { name -> BookMenuView(activity, name) }
+            "stats" -> ReadingStatsView(activity)
+            "settings" -> settingsPage()
+            "backup" -> BackupView(activity, Runnable { setScreen(settingsPage()) })
+            "guide" -> OnboardingView(activity, Runnable { setScreen(settingsPage()) })
+            "transfer" -> TransferHubView(activity)
+            "import" -> ImportView(activity, TransferHubView(activity))
+            "upload" -> UploadView(activity, TransferHubView(activity))
+            else -> null
+        }
+    }
+
+}

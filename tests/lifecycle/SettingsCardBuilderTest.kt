@@ -1,0 +1,67 @@
+package com.dsh.watchreader.ui.settings
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SettingsCardBuilderTest {
+    @Test
+    fun buildsTheSameCardOrderAndGroupBoundariesAsTheView() {
+        val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
+        assertEquals(19, page.cards.size)
+        assertEquals(
+            listOf(
+                SettingsCardSpec.T_THEME, SettingsCardSpec.T_TAP, SettingsCardSpec.T_CLEAN,
+                SettingsCardSpec.T_HAPTIC, SettingsCardSpec.T_HAPTIC_STRENGTH, SettingsCardSpec.T_CROWN,
+                SettingsCardSpec.T_CROWN_REVERSE, SettingsCardSpec.T_TOUCH, SettingsCardSpec.T_FONT,
+                SettingsCardSpec.T_SIZE, SettingsCardSpec.T_BRIGHT, SettingsCardSpec.T_LINE,
+                SettingsCardSpec.T_PREVIEW, SettingsCardSpec.T_UI, SettingsCardSpec.T_MODES,
+                SettingsCardSpec.T_BACKUP, SettingsCardSpec.T_GUIDE, SettingsCardSpec.T_ABOUT,
+                SettingsCardSpec.T_BACK,
+            ),
+            page.cards.map { it.type },
+        )
+        assertTrue(page.cards[0].first)
+        assertTrue(page.cards[8].last)
+        assertTrue(page.cards[9].first)
+        assertTrue(page.cards[14].last)
+        assertTrue(page.cards[15].first)
+        assertTrue(page.cards[17].last)
+        assertTrue(page.cards[18].first)
+        assertTrue(page.cards[18].last)
+    }
+
+    @Test
+    fun stepAndModeControlsGetTheirExistingGeometry() {
+        val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
+        val size = page.cards.first { it.type == SettingsCardSpec.T_SIZE }
+        assertNotNull(size.minus)
+        assertNotNull(size.plus)
+        assertNull(size.test)
+        val haptic = page.cards.first { it.type == SettingsCardSpec.T_HAPTIC_STRENGTH }
+        assertNotNull(haptic.test)
+        val modes = page.cards.first { it.type == SettingsCardSpec.T_MODES }
+        assertEquals(4, modes.segments.size)
+        assertTrue(modes.segments.all { it.width > 0f && it.height > 0f })
+    }
+
+    @Test
+    fun narrowCardsStackTheirSwitchesAndStillFitTheContent() {
+        val page = SettingsCardBuilder.build(200, 300, 1f, switchWidth = 60f, previewHeight = 40f)
+        val tap = page.cards.first { it.type == SettingsCardSpec.T_TAP }
+        assertTrue("narrow round screen must stack the toggle", tap.stackedSwitch)
+        assertTrue(page.contentH > 300f)
+        assertTrue(page.prefLabelY < page.showLabelY)
+        assertTrue(page.showLabelY < page.dataLabelY)
+    }
+
+    @Test
+    fun cardWidthUsesTheSameOuterPaddingAsTheBuilder() {
+        val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
+        val width = SettingsCardBuilder.cardWidth(466, 1f)
+        assertEquals(width, page.cards[0].bounds.width, 0.01f)
+        assertEquals(46.6f, page.pad, 0.01f)
+    }
+}

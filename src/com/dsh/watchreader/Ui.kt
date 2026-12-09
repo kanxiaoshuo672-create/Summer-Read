@@ -1,0 +1,410 @@
+package com.dsh.watchreader
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
+import android.text.TextPaint
+import com.dsh.watchreader.data.preferences.SettingsDataStore
+import com.dsh.watchreader.repository.SettingsRepository
+import java.util.Locale
+
+/**
+ * M3 Expressive 设计令牌：颜色角色、形状与字阶。
+ *
+ * 颜色数组前 5 项保持旧下标（底/正文/次要/表面/主色），后面追加
+ * primary container、secondary/tertiary、surface container、outline、error 等角色，
+ * 现有页面不需要一次性重写就能吃到新色板。
+ */
+class Ui private constructor() {
+    companion object {
+        @JvmField val BODY_FACE: Typeface = Typeface.SANS_SERIF
+        @JvmField val LABEL_FACE: Typeface = Typeface.create(BODY_FACE, 500, false)
+        @JvmField val TITLE_FACE: Typeface = Typeface.create(BODY_FACE, 600, false)
+
+        // QR codes require stable contrast, independent of the selected theme.
+        const val QR_FOREGROUND = Color.BLACK
+        const val QR_BACKGROUND = Color.WHITE
+
+        internal const val DESIGN_WIDTH = 233f
+        internal const val FALLBACK_DIAMETER_PX = 466
+        internal const val LIBRARY_LONG_PRESS_MS = 600L
+        internal const val BOOKMARK_LONG_PRESS_MS = 520L
+        internal const val READER_LONG_PRESS_MS = 550L
+        internal const val CONFIRM_TIMEOUT_MS = 3200L
+
+        @JvmStatic
+        @JvmName("roundScreenRadius")
+        internal fun roundScreenRadius(width: Float, height: Float): Float {
+            return Math.min(width, height) / 2f
+        }
+
+        @JvmStatic
+        @JvmName("roundScreenHalfChord")
+        internal fun roundScreenHalfChord(width: Float, height: Float, y: Float): Float {
+            val radius = roundScreenRadius(width, height)
+            if (radius <= 0f) return 0f
+            val dy = Math.max(-radius, Math.min(radius, y - height / 2f))
+            return Math.sqrt(Math.max(0f, radius * radius - dy * dy).toDouble()).toFloat()
+        }
+
+        @JvmStatic
+        @JvmName("roundScreenInset")
+        internal fun roundScreenInset(width: Float, height: Float, y: Float, padding: Float): Float {
+            return width / 2f - roundScreenHalfChord(width, height, y) + padding
+        }
+
+        @JvmStatic
+        @JvmName("readingFace")
+        internal fun readingFace(c: Context): Typeface {
+            return when (SettingsRepository.get(c).current.fontFace) {
+                0 -> Typeface.DEFAULT
+                2 -> Typeface.SERIF
+                else -> BODY_FACE
+            }
+        }
+
+        // 颜色角色下标
+        const val C_BG = 0
+        const val C_ON_SURFACE = 1
+        const val C_ON_SURFACE_VARIANT = 2
+        const val C_SURFACE = 3
+        const val C_PRIMARY = 4
+        const val C_ON_PRIMARY = 5
+        const val C_PRIMARY_CONTAINER = 6
+        const val C_ON_PRIMARY_CONTAINER = 7
+        const val C_SECONDARY = 8
+        const val C_SECONDARY_CONTAINER = 9
+        const val C_ON_SECONDARY_CONTAINER = 10
+        const val C_TERTIARY = 11
+        const val C_TERTIARY_CONTAINER = 12
+        const val C_ON_TERTIARY_CONTAINER = 13
+        const val C_SURFACE_LOW = 14
+        const val C_SURFACE_HIGH = 15
+        const val C_OUTLINE = 16
+        const val C_ERROR = 17
+        const val C_ON_ERROR = 18
+        const val C_SCRIM = 19
+
+        /** 尺寸单位：以 233dp 宽（466px 圆屏）为基准，按屏幕实际宽度归一。 */
+        @JvmStatic
+        fun unit(c: Context): Float {
+            val m = c.resources.displayMetrics
+            val width = Math.min(m.widthPixels, m.heightPixels)
+            val base = (if (width <= 0) FALLBACK_DIAMETER_PX else width) / DESIGN_WIDTH
+            val scale = SettingsRepository.get(c).current.dpi / SettingsDataStore.DPI_BASE.toFloat()
+            return Math.max(1.2f, Math.min(4.5f, base * scale))
+        }
+
+        @JvmStatic
+        fun dp(c: Context, v: Float): Float = v * unit(c)
+
+        @JvmStatic
+        fun dpi(c: Context, v: Float): Int = Math.round(dp(c, v))
+
+        @JvmStatic
+        fun sp(c: Context, v: Float): Float = v * unit(c)
+
+        @JvmStatic
+        fun isDark(theme: Int): Boolean = theme <= 1
+
+        @JvmStatic
+        fun palette(c: Context): IntArray = theme(SettingsRepository.get(c).current.theme)
+
+        @JvmStatic
+        fun cardRadius(c: Context): Float = R_CARD * unit(c)
+
+        @JvmStatic
+        fun xlRadius(c: Context): Float = R_XL * unit(c)
+
+        @JvmStatic
+        fun sheetRadius(c: Context): Float = R_SHEET * unit(c)
+
+        /** Named surface roles, without ad-hoc tint overlays or gradients. */
+        @Suppress("UNUSED_PARAMETER")
+        @JvmStatic
+        fun cardColor(c: Context?, t: IntArray): Int = t[C_SURFACE]
+
+        @Suppress("UNUSED_PARAMETER")
+        @JvmStatic
+        fun cardHighColor(c: Context?, t: IntArray): Int = t[C_SURFACE_HIGH]
+
+        /** Connected settings/list surface. Caller chooses the fill color. */
+        @JvmStatic
+        fun drawSurface(ctx: Context, canvas: Canvas, r: RectF, paint: Paint, first: Boolean, last: Boolean) {
+            val outer = cardRadius(ctx)
+            val inner = 4 * unit(ctx)
+            val a = if (first) outer else inner
+            val b = if (last) outer else inner
+            val path = Path()
+            path.addRoundRect(r, floatArrayOf(a, a, a, a, b, b, b, b), Path.Direction.CW)
+            canvas.drawPath(path, paint)
+        }
+
+        @JvmStatic
+        fun buttonRadius(c: Context, h: Float): Float = h / 2f
+
+        @JvmStatic
+        fun tabRadius(c: Context, h: Float): Float = h / 2f
+
+        @JvmStatic
+        fun switchWidth(c: Context): Float = 52 * unit(c)
+
+        @JvmStatic
+        fun switchHeight(c: Context): Float = 32 * unit(c)
+
+        @JvmStatic
+        fun headlineSize(c: Context): Float = sp(c, T_HEADLINE)
+
+        @JvmStatic
+        fun sectionColor(c: Context, t: IntArray): Int = t[C_PRIMARY]
+
+        @JvmStatic
+        fun withAlpha(color: Int, alpha: Int): Int {
+            return (color and 0x00FFFFFF) or ((alpha and 0xFF) shl 24)
+        }
+
+        /**
+         * 0 极光黑（M3E 深紫）1 深灰（M3E 蓝）2 米黄（M3E 暖橙）3 白底（M3E 紫）
+         * 角色顺序见 C_* 常量。
+         */
+        @JvmStatic
+        fun theme(t: Int): IntArray = when (t) {
+            1 -> intArrayOf(
+                0xFF111318.toInt(), 0xFFD4D2CA.toInt(), 0xFFB5B6BE.toInt(), 0xFF1B1B20.toInt(), 0xFF94B5EC.toInt(),
+                0xFF003063.toInt(), 0xFF244A7A.toInt(), 0xFFD6E3FF.toInt(), 0xFFBFC6DC.toInt(), 0xFF3A4055.toInt(),
+                0xFFDBE2F9.toInt(), 0xFF8FD5C9.toInt(), 0xFF1F4B45.toInt(), 0xFFB0F0E4.toInt(), 0xFF111518.toInt(),
+                0xFF252A30.toInt(), 0xFF8C9199.toInt(), 0xFFFFB4AB.toInt(), 0xFF690005.toInt(), 0x99000000.toInt(),
+            )
+            2 -> intArrayOf(
+                0xFFFFF8F2.toInt(), 0xFF211A14.toInt(), 0xFF5C4A3E.toInt(), 0xFFF4E9DC.toInt(), 0xFF8A4F00.toInt(),
+                0xFFFFFFFF.toInt(), 0xFFFFDDBB.toInt(), 0xFF2C1600.toInt(), 0xFF735A3F.toInt(), 0xFFF6DFC4.toInt(),
+                0xFF291806.toInt(), 0xFF006B60.toInt(), 0xFF9EF2E4.toInt(), 0xFF00201C.toInt(), 0xFFFFF8F2.toInt(),
+                0xFFEADFD2.toInt(), 0xFF897468.toInt(), 0xFFBA1A1A.toInt(), 0xFFFFFFFF.toInt(), 0x99000000.toInt(),
+            )
+            3 -> intArrayOf(
+                0xFFFEF7FF.toInt(), 0xFF1D1B20.toInt(), 0xFF49454F.toInt(), 0xFFF3EDF7.toInt(), 0xFF6750A4.toInt(),
+                0xFFFFFFFF.toInt(), 0xFFEADDFF.toInt(), 0xFF21005D.toInt(), 0xFF625B71.toInt(), 0xFFE8DEF8.toInt(),
+                0xFF1D192B.toInt(), 0xFF7D5260.toInt(), 0xFFFFD8E4.toInt(), 0xFF31111D.toInt(), 0xFFFEF7FF.toInt(),
+                0xFFECE6F0.toInt(), 0xFF79747E.toInt(), 0xFFB3261E.toInt(), 0xFFFFFFFF.toInt(), 0x99000000.toInt(),
+            )
+            // 青瓷：参考状态卡片/开关的浅灰底、白卡、青绿主色
+            4 -> intArrayOf(
+                0xFFF5FAF8.toInt(), 0xFF171D1B.toInt(), 0xFF3F4946.toInt(), 0xFFE9EFEC.toInt(), 0xFF006B60.toInt(),
+                0xFFFFFFFF.toInt(), 0xFF9CF0E2.toInt(), 0xFF00201C.toInt(), 0xFF4A635F.toInt(), 0xFFD0E8E3.toInt(),
+                0xFF10201D.toInt(), 0xFF3D6373.toInt(), 0xFFC0E8F5.toInt(), 0xFF001F28.toInt(), 0xFFF2F7F5.toInt(),
+                0xFFE3EAE6.toInt(), 0xFF6F7975.toInt(), 0xFFBA1A1A.toInt(), 0xFFFFFFFF.toInt(), 0x99000000.toInt(),
+            )
+            else -> intArrayOf(
+                0xFF101016.toInt(), 0xFFD8D2C9.toInt(), 0xFFB9B3BF.toInt(), 0xFF1B1B22.toInt(), 0xFFBFAEE8.toInt(),
+                0xFF381E72.toInt(), 0xFF4F378B.toInt(), 0xFFEADDFF.toInt(), 0xFFCCC2DC.toInt(), 0xFF4A4458.toInt(),
+                0xFFE8DEF8.toInt(), 0xFFEFB8C8.toInt(), 0xFF633B48.toInt(), 0xFFFFD9E2.toInt(), 0xFF14111A.toInt(),
+                0xFF26222F.toInt(), 0xFF938F99.toInt(), 0xFFFFB4AB.toInt(), 0xFF690005.toInt(), 0x99000000.toInt(),
+            )
+        }
+
+        // M3E 字阶：小屏上仍保证标题/数字有表现力
+        const val T_DISPLAY = 32f
+        const val T_HEADLINE = 24f
+        const val T_TITLE = 20f
+        const val T_CARD = 16f
+        const val T_BODY = 14f
+        const val T_LABEL = 12f
+        const val T_SMALL = 11f
+        const val T_CAPTION = 10f
+
+        // M3E 形状令牌
+        const val R_XL = 28f
+        const val R_CARD = 20f
+        const val R_SHEET = 28f
+        const val R_MEDIUM = 16f
+        const val R_SMALL = 10f
+        const val R_TINY = 8f
+        const val R_PILL = 100f
+
+        @JvmStatic
+        fun themeName(t: Int): String = when (t) {
+            1 -> "深灰"
+            2 -> "米黄"
+            3 -> "白底"
+            4 -> "青瓷"
+            else -> "极光黑"
+        }
+
+        private val SCROLL_FADE = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        /** 顶部/底部滚动边缘渐隐（透明度遮罩，不是实时模糊），随滚动距离渐入。 */
+        @JvmStatic
+        fun drawScrollBlur(
+            c: Canvas?, left: Float, top: Float, right: Float, bottom: Float,
+            bg: Int, scroll: Float, maxScroll: Float, edge: Float,
+        ) {
+            if (edge <= 0 || bottom <= top) return
+            val topA = if (scroll <= 0) 0f else Math.min(1f, scroll / edge)
+            val bottomA = if (maxScroll <= 0 || scroll >= maxScroll - 0.5f) 0f else Math.min(1f, (maxScroll - scroll) / edge)
+            if (topA > 0.01f) {
+                val a = (255 * topA).toInt()
+                SCROLL_FADE.setShader(LinearGradient(
+                    0f, top, 0f, top + edge,
+                    intArrayOf(withAlpha(bg, a), withAlpha(bg, (a * 0.55f).toInt()), withAlpha(bg, 0)),
+                    floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP,
+                ))
+                c!!.drawRect(left, top, right, Math.min(bottom, top + edge), SCROLL_FADE)
+                SCROLL_FADE.setShader(null)
+            }
+            if (bottomA > 0.01f) {
+                val a = (255 * bottomA).toInt()
+                SCROLL_FADE.setShader(LinearGradient(
+                    0f, bottom - edge, 0f, bottom,
+                    intArrayOf(withAlpha(bg, 0), withAlpha(bg, (a * 0.55f).toInt()), withAlpha(bg, a)),
+                    floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP,
+                ))
+                c!!.drawRect(left, bottom - edge, right, bottom, SCROLL_FADE)
+                SCROLL_FADE.setShader(null)
+            }
+        }
+
+        @JvmStatic
+        fun scrollBlurEdge(c: Context): Float = 18f * unit(c)
+
+        /** 统一卡片文本省略：超宽时截断并追加省略号，绝不越出给定宽度。 */
+        @JvmStatic
+        fun ellipsis(p: TextPaint?, text: CharSequence?, maxWidth: Float): String {
+            if (text == null) return ""
+            val s = text.toString()
+            if (s.isEmpty() || maxWidth <= 0) return ""
+            if (p!!.measureText(s) <= maxWidth) return s
+            val e = "…"
+            if (p.measureText(e) > maxWidth) return ""
+            var n = s.length
+            while (n > 0 && p.measureText(s.substring(0, n) + e) > maxWidth) {
+                n = Character.offsetByCodePoints(s, n, -1)
+            }
+            return if (n <= 0) e else s.substring(0, n) + e
+        }
+
+        /** 字数文案：满 1 万用「万字」，满 1 亿用「亿字」，不足 1 万保留「字」。 */
+        @JvmStatic
+        fun wordCountLabel(count: Long): String {
+            if (count <= 0) return "0 字"
+            if (count >= 100_000_000L) return trimDecimal(count / 100_000_000.0, 2) + " 亿字"
+            if (count >= 10_000L) return trimDecimal(count / 10_000.0, 1) + " 万字"
+            return String.format(Locale.ROOT, "%,d 字", count)
+        }
+
+        private fun trimDecimal(value: Double, digits: Int): String {
+            val text = String.format(Locale.ROOT, "%.${digits}f", value)
+            return if ('.' in text) text.trimEnd('0').trimEnd('.') else text
+        }
+
+        /** M3E 开关，开启时在滑块内绘制对勾。 */
+        @JvmStatic
+        fun drawSwitch(ctx: Context, c: Canvas, r: RectF, p: Paint, on: Boolean) {
+            val t = palette(ctx)
+            val h = r.height()
+            val cx = if (on) r.right - h / 2f else r.left + h / 2f
+            p.style = Paint.Style.FILL
+            p.color = t[if (on) C_PRIMARY else C_SURFACE_HIGH]
+            c.drawRoundRect(r, h / 2f, h / 2f, p)
+            if (!on) {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = h / 16f
+                p.color = t[C_OUTLINE]
+                val inset = h / 32f
+                c.drawRoundRect(
+                    r.left + inset, r.top + inset, r.right - inset, r.bottom - inset,
+                    h / 2f, h / 2f, p,
+                )
+                p.style = Paint.Style.FILL
+            }
+            val radius = h * if (on) 0.375f else 0.25f
+            p.color = t[if (on) C_ON_PRIMARY else C_OUTLINE]
+            c.drawCircle(cx, r.centerY(), radius, p)
+            if (on) {
+                p.color = t[C_PRIMARY]
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = h / 16f
+                p.strokeCap = Paint.Cap.ROUND
+                val mark = Path()
+                mark.moveTo(cx - radius * 0.42f, r.centerY())
+                mark.lineTo(cx - radius * 0.10f, r.centerY() + radius * 0.30f)
+                mark.lineTo(cx + radius * 0.45f, r.centerY() - radius * 0.32f)
+                c.drawPath(mark, p)
+            }
+            p.style = Paint.Style.FILL
+            p.strokeCap = Paint.Cap.BUTT
+        }
+
+        /**
+         * 规范化进度条：
+         * 采用清晰、整洁的圆角胶囊进度条，端点平滑圆润，未读轨道为低饱和底色。
+         */
+        @Suppress("UNUSED_PARAMETER")
+        @JvmStatic
+        fun drawProgressBar(
+            ctx: Context?, c: Canvas?, left: Float, top: Float, right: Float, bottom: Float,
+            fraction: Float, trackColor: Int, progressColor: Int,
+        ) {
+            if (right <= left || bottom <= top) return
+            val progress = Math.max(0f, Math.min(1f, fraction))
+            val h = bottom - top
+            val r = h / 2f
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+            // 1. 绘制底轨
+            p.style = Paint.Style.FILL
+            p.color = trackColor
+            c!!.drawRoundRect(RectF(left, top, right, bottom), r, r, p)
+
+            if (progress <= 0.001f) return
+
+            // 2. 绘制进度
+            val fillW = (right - left) * progress
+            val fillRight = left + fillW
+            p.color = progressColor
+            c.drawRoundRect(RectF(left, top, fillRight, bottom), r, r, p)
+        }
+
+        /**
+         * 优化的 M3E 分割线：
+         * M3E 风格下，分割线采用更具质感与呼吸感的设计：
+         * - 两端做优雅的渐隐消融（Gradient Fade），避免硬生生切到卡片边缘
+         * - 中心点缀柔和的微珠标点或纤细虚实，增强 Material 3 表现力层级
+         */
+        @JvmStatic
+        fun drawDivider(ctx: Context?, c: Canvas?, left: Float, y: Float, right: Float, color: Int) {
+            if (right <= left) return
+            val d = unit(ctx!!)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+            val strokeH = Math.max(1f, 0.8f * d)
+            val fadeLen = Math.min((right - left) * 0.22f, 18 * d)
+            val alpha = color ushr 24
+            val baseAlpha = if (alpha == 0) 255 else alpha
+            val cEdge = withAlpha(color, (baseAlpha * 0.08f).toInt())
+            val cMid = withAlpha(color, baseAlpha)
+
+            p.setShader(LinearGradient(
+                left, y, right, y,
+                intArrayOf(cEdge, cMid, cMid, cEdge),
+                floatArrayOf(0f, fadeLen / (right - left), 1f - fadeLen / (right - left), 1f),
+                Shader.TileMode.CLAMP,
+            ))
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = strokeH
+            c!!.drawLine(left, y, right, y, p)
+            p.setShader(null)
+
+            // 中心表现力微珠点缀（微型轻质点），提升材质层次
+            p.style = Paint.Style.FILL
+            p.color = cMid
+            val dotR = Math.max(1.2f, 1.1f * d)
+            c.drawCircle((left + right) / 2f, y, dotR, p)
+        }
+    }
+}
