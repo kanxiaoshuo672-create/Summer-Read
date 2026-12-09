@@ -15,6 +15,7 @@ import android.view.View
 import android.widget.FrameLayout
 import com.google.android.material.button.MaterialButton
 import com.dsh.watchreader.repository.ShelfBook
+import com.dsh.watchreader.ui.library.ShelfMetrics
 import com.dsh.watchreader.viewmodel.LibraryViewModel
 import com.dsh.watchreader.viewmodel.title
 import github.summer_moon.dsh.R
@@ -368,11 +369,8 @@ open class LibraryView(a: MainActivity) : Screen(a) {
         c.restore()
     }
 
-    private fun indexAt(y: Float): Int {
-        if (y < listTop || y > listBottom) return -1
-        val index = ((y - listTop + scroll) / rowH).toInt()
-        return if (index in books.indices) index else -1
-    }
+    private fun indexAt(y: Float): Int =
+        ShelfMetrics.indexAt(y, listTop, listBottom, rowH, scroll, books.size)
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
@@ -543,16 +541,12 @@ open class LibraryView(a: MainActivity) : Screen(a) {
         invalidate()
     }
 
-    private fun maxScroll(): Int {
-        if (books.isEmpty()) return 0
-        val end = listTop + books.size * rowH
-        val centerLast = end - rowH / 2f - height / 2f
-        return maxOf(0, maxOf(centerLast, end - listBottom).roundToInt())
-    }
+    private fun maxScroll(): Int =
+        ShelfMetrics.maxScroll(books.size, rowH, listTop, listBottom, height)
 
     private fun clampScroll() {
         if (height <= 0 || listBottom <= listTop) return
-        scroll = scroll.coerceIn(0, maxScroll())
+        scroll = ShelfMetrics.clamp(scroll, books.size, rowH, listTop, listBottom, height)
         saveScrollAnchor()
     }
 

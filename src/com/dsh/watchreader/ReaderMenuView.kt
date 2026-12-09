@@ -12,6 +12,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
 import com.dsh.watchreader.viewmodel.BookWordCountViewModel
+import com.dsh.watchreader.ui.reader.ReaderMenuLayout
+import com.dsh.watchreader.ui.reader.ReaderMenuSection
 import com.dsh.watchreader.viewmodel.SettingsViewModel
 import github.summer_moon.dsh.R
 import kotlin.math.abs
@@ -26,13 +28,13 @@ open class ReaderMenuView(
     initialAuto: Boolean,
 ) : Screen(a) {
     private companion object {
-        const val SPEED = 2
-        const val SETTINGS = 4
-        const val LIBRARY = 8
-        const val CROWN = 10
-        const val ORIGIN = 11
-        const val FONT_SIZE = 12
-        const val SEARCH = 13
+        const val SPEED = ReaderMenuSection.SPEED
+        const val SETTINGS = ReaderMenuSection.SETTINGS
+        const val LIBRARY = ReaderMenuSection.LIBRARY
+        const val CROWN = ReaderMenuSection.CROWN
+        const val ORIGIN = ReaderMenuSection.ORIGIN
+        const val FONT_SIZE = ReaderMenuSection.FONT
+        const val SEARCH = ReaderMenuSection.SEARCH
     }
 
     private var autoOn = initialAuto
@@ -61,11 +63,12 @@ open class ReaderMenuView(
     private val accent = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    private val rects = Array(SEARCH + 1) { RectF() }
-    private val hero = RectF()
-    private val speed = Stepper()
-    private val crown = Stepper()
-    private val font = Stepper()
+    private val layout = ReaderMenuLayout()
+    private val rects get() = layout.rects
+    private val hero get() = layout.hero
+    private val speed get() = layout.speed
+    private val crown get() = layout.crown
+    private val font get() = layout.font
     private val actionButtons = mapOf(
         SETTINGS to addMaterialAction(
             SETTINGS, "${a.getString(R.string.settings)}与外观", Ui.C_SURFACE_LOW, Ui.C_ON_SURFACE,
@@ -75,10 +78,7 @@ open class ReaderMenuView(
         ),
     )
 
-    private class Stepper(val minus: RectF = RectF(), val plus: RectF = RectF())
-
     private var headerTop = 0f
-    private var contentHeight = 0f
     private var scroll = 0
     private var downX = 0f
     private var downY = 0f
@@ -110,7 +110,7 @@ open class ReaderMenuView(
         if (w <= 0 || h <= 0) return
         val d = Ui.unit(act)
         headerTop = 42 * d
-        layoutM3(d)
+        layout.layout(w, h, d, reader.hasBookmarkOrigin())
         scroll = scroll.coerceIn(0, maxScroll())
     }
 
@@ -140,51 +140,7 @@ open class ReaderMenuView(
         }
     }
 
-    private fun layoutM3(d: Float) {
-        val gap = 8 * d
-        val left = 16 * d
-        val right = width - left
-        hero.set(left, 48 * d, right, 124 * d)
-        var y = hero.bottom + 7 * d
-        if (reader.hasBookmarkOrigin()) y = addRow(ORIGIN, left, right, y, 44 * d, gap)
-
-        y = addRow(9, left, right, y, 46 * d, gap)
-        val half = (right - left - gap) / 2f
-        rects[6].set(left, y, left + half, y + 44 * d)
-        y = addRow(7, left + half + gap, right, y, 44 * d, gap)
-        rects[0].set(left, y, left + half, y + 54 * d)
-        y = addRow(5, left + half + gap, right, y, 54 * d, gap)
-        y = addRow(SEARCH, left, right, y, 44 * d, 10 * d)
-
-        y = addRow(1, left, right, y, 48 * d, 7 * d)
-        y = addRow(SPEED, left, right, y, 52 * d, 10 * d)
-        y = addRow(FONT_SIZE, left, right, y, 52 * d, 7 * d)
-        y = addRow(SETTINGS, left, right, y, 44 * d, 7 * d)
-        y = addRow(CROWN, left, right, y, 52 * d, 7 * d)
-        layoutSteppers(d)
-        y = addRow(LIBRARY, left, right, y, 42 * d, 0f)
-        contentHeight = y + max(24 * d, height * .14f)
-    }
-
-    private fun layoutSteppers(d: Float) {
-        val size = 30 * d
-        for (type in listOf(SPEED, FONT_SIZE, CROWN)) {
-            val bounds = rects[type]
-            val stepper = stepper(type)
-            val right = bounds.right - 12 * d
-            val top = bounds.centerY() - size / 2f
-            stepper.plus.set(right - size, top, right, top + size)
-            val minusRight = stepper.plus.left - 4 * d
-            stepper.minus.set(minusRight - size, top, minusRight, top + size)
-        }
-    }
-
-    private fun addRow(index: Int, left: Float, right: Float, y: Float, h: Float, gap: Float): Float {
-        rects[index].set(left, y, right, y + h)
-        return y + h + gap
-    }
-
-    private fun maxScroll() = max(0f, contentHeight - height + 10 * Ui.unit(act)).toInt()
+    private fun maxScroll(): Int = layout.maxScroll(height, Ui.unit(act))
 
     protected override fun onDraw(c: Canvas) {
         val colors = Ui.palette(act)
@@ -298,7 +254,7 @@ open class ReaderMenuView(
         valuePaint.textSize = Ui.sp(act, 11f)
     }
 
-    private fun drawStepperButtons(c: Canvas, stepper: Stepper, background: Int, foreground: Int) {
+    private fun drawStepperButtons(c: Canvas, stepper: ReaderMenuLayout.Stepper, background: Int, foreground: Int) {
         val minus = shifted(stepper.minus)
         val plus = shifted(stepper.plus)
         val radius = Ui.buttonRadius(act, minus.height())
@@ -332,15 +288,11 @@ open class ReaderMenuView(
             r.centerY() + row.textSize * .35f, row)
     }
 
-    private fun shifted(r: RectF) = RectF(r.left, r.top - scroll, r.right, r.bottom - scroll)
+    private fun shifted(r: RectF): RectF = layout.shifted(r, scroll)
 
-    private fun isStepper(type: Int) = type == SPEED || type == FONT_SIZE || type == CROWN
+    private fun isStepper(type: Int) = layout.isStepper(type)
 
-    private fun stepper(type: Int) = when (type) {
-        SPEED -> speed
-        FONT_SIZE -> font
-        else -> crown
-    }
+    private fun stepper(type: Int) = layout.stepper(type)
 
     private fun stepperValue(type: Int) = when (type) {
         SPEED -> "${settingsModel.current.autoSpeed} px/s"
@@ -348,19 +300,11 @@ open class ReaderMenuView(
         else -> "${settingsModel.current.crownSensitivity}%"
     }
 
-    private fun indexAt(x: Float, y: Float): Int {
-        if (y < headerTop || y >= height) return -1
-        return rects.indexOfFirst { it.contains(x, y + scroll) }
-    }
+    private fun indexAt(x: Float, y: Float): Int =
+        layout.indexAt(x, y, scroll, headerTop, height)
 
-    private fun stepperAt(type: Int, x: Float, y: Float): Int {
-        val stepper = stepper(type)
-        return when {
-            stepper.minus.contains(x, y + scroll) -> -1
-            stepper.plus.contains(x, y + scroll) -> 1
-            else -> 0
-        }
-    }
+    private fun stepperAt(type: Int, x: Float, y: Float): Int =
+        layout.stepperAt(type, x, y, scroll)
 
     private fun startTouch(e: MotionEvent) {
         downX = e.x
