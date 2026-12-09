@@ -28,6 +28,12 @@
 系统服务协调。完整依赖图、事务策略和测试说明见
 [docs/8.7-B-architecture.md](docs/8.7-B-architecture.md)。
 
+8.8-A 起，书籍资源由 `reading/BookLease` 统一持有：章节读取与关闭串行化，关闭任务
+放在进程级清理作用域，ViewModel 销毁不会提前取消必要的资源清理；页面与对话框使用
+`lifecycle/LifecycleScope` 管理附着期间的收集；传书服务改为有界线程池、连接上限和
+整请求总时限。审计结论、并发参数和测试结果见
+[docs/8.8-A-stability.md](docs/8.8-A-stability.md)。
+
 ## 构建
 
 需要完整的 JDK 17 或更新版本、Android SDK Platform 36 和 Build-Tools 35.0.0。Gradle Wrapper 会下载 Gradle 和应用依赖。构建脚本依次读取 `DSH_SDK`、`ANDROID_HOME` 和 `ANDROID_SDK_ROOT`，也可在 Gradle 的 `local.properties` 中设置 `sdk.dir`。手机 ARM Linux 环境可以通过 `DSH_AAPT2` 指定兼容的 `aapt2`，该可执行文件需命名为 `aapt2`。
