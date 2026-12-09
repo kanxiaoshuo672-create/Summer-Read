@@ -26,6 +26,7 @@ import com.dsh.watchreader.navigation.ScreenStateManager
 import com.dsh.watchreader.repository.ReaderRepository
 import com.dsh.watchreader.repository.SettingsRepository
 import com.dsh.watchreader.backup.ReadingRestoreResult
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.viewmodel.BackupViewModel
 import com.dsh.watchreader.viewmodel.LibraryViewModel
 import com.dsh.watchreader.viewmodel.BookmarksViewModel
@@ -37,6 +38,8 @@ import com.dsh.watchreader.viewmodel.ImportViewModel
 import com.dsh.watchreader.viewmodel.ReaderHostViewModel
 import com.dsh.watchreader.viewmodel.ReaderHostViewModel.OpenState
 import com.dsh.watchreader.viewmodel.model
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -65,7 +68,17 @@ open class MainActivity : ComponentActivity() {
     internal fun statsModel() = model { ReadingStatsViewModel(repository.catalog, repository.stats) }
     internal fun bookDetailsModel(name: String) = model { BookDetailsViewModel(repository.catalog, name) }
     internal fun bookSearchModel(name: String) = model { BookSearchViewModel(repository.catalog, name) }
-    private val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /**
+     * Activity 级 UI 作用域：只承载 openState 收集这类主线程任务，onDestroy 统一取消。
+     * 单个子任务失败由 SupervisorJob 隔离，异常写入统一日志，不会静默消失。
+     */
+    private val viewScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, error ->
+            if (error !is CancellationException) {
+                AppLog.e("Activity", "ui scope failed ${AppLog.errorClass(error)}", error)
+            }
+        },
+    )
     private val screenState = ScreenStateManager()
     private val navigator by lazy {
         AppNavigator(this, hostModel, importModel, screenState)
@@ -114,6 +127,8 @@ open class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        // 防御重复 onStart：先取消上一份收集，避免两个 openState 收集同时创建 ReaderView。
+        renderOpening?.cancel()
         renderOpening = viewScope.launch { hostModel.openState.collect(::showOpenState) }
     }
 
@@ -172,7 +187,8 @@ open class MainActivity : ComponentActivity() {
             val brightness = settings.current.brightness
             params.screenBrightness = if (brightness < 0) -1f else maxOf(0.1f, brightness / 100f)
             window.attributes = params
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.d("Activity", "apply brightness failed ${AppLog.errorClass(error)}")
         }
     }
 
@@ -272,6 +288,7 @@ open class MainActivity : ComponentActivity() {
             }
         })
         if (!transfer.start()) {
+            AppLog.w("Activity", "transfer server failed to start")
             server = null
             return null
         }
@@ -299,8 +316,10 @@ open class MainActivity : ComponentActivity() {
     open fun stopServer() {
         transferWifiLock?.let { if (it.isHeld) it.release() }
         transferWifiLock = null
-        server?.stop()
+        val stopped = server
         server = null
+        stopped?.stop()
+        if (stopped != null) AppLog.d("Activity", "transfer server stopped")
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -314,6 +333,12 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        // 配置变更、正常退出和进程终止都会走到这里；Activity 级作用域和视图必须释放。
+        // 打开中的 Book 由 ViewModel 持有：配置变更时 ViewModel 存活，书籍不会被误关；
+        // 正常退出时 ComponentActivity 随后清空 ViewModelStore，由 ReadingViewModel.onCleared
+        // 把 BookLease 的关闭任务交给进程级清理作用域。传书服务绑定 Activity 实例，重建后
+        // 由 UploadView 重新 ensureServer()，旧服务在这里完整停止。
+        val changing = isChangingConfigurations
         viewScope.cancel()
         dismissBookSearch()
         stopServer()
@@ -323,6 +348,7 @@ open class MainActivity : ComponentActivity() {
         root?.removeAllViews()
         old?.clearModels()
         root = null
+        AppLog.d("Activity", "destroyed changingConfigurations=$changing")
         super.onDestroy()
     }
 

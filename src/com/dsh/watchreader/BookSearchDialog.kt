@@ -22,14 +22,12 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
 import com.google.android.material.textfield.TextInputEditText
+import com.dsh.watchreader.diagnostics.AppLog
+import com.dsh.watchreader.lifecycle.LifecycleScope
 import com.dsh.watchreader.viewmodel.BookSearchViewModel
 import com.dsh.watchreader.viewmodel.ReaderModelStore
 import com.dsh.watchreader.viewmodel.model
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 /** Full-screen book search uses the library search palette and round-screen insets. */
@@ -44,7 +42,8 @@ class BookSearchDialog private constructor(
     private val dialog = Dialog(act, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val owner = ReaderModelStore()
     private val model = owner.model { BookSearchViewModel(act.repository.catalog, source.file().name) }
-    private val renderScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val render = LifecycleScope("book-search")
+    private val closed = AtomicBoolean(false)
     private val input: TextInputEditText
     private val status = label(model.state.value.message, 10.5f, colors[Ui.C_ON_SURFACE_VARIANT])
     private val results = ResultAdapter()
@@ -122,19 +121,22 @@ class BookSearchDialog private constructor(
         input.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) = model.search(s?.toString().orEmpty(), debounce = true)
+            override fun afterTextChanged(s: Editable?) {
+                if (closed.get()) return
+                model.search(s?.toString().orEmpty(), debounce = true)
+            }
         })
-        renderScope.launch {
-            model.state.collect {
-                status.text = it.message
-                results.replace(it.results)
+        dialog.setOnShowListener {
+            if (closed.get()) return@setOnShowListener
+            render.start()
+            render.launch {
+                model.state.collect {
+                    status.text = it.message
+                    results.replace(it.results)
+                }
             }
         }
-        dialog.setOnDismissListener {
-            renderScope.cancel()
-            owner.clear()
-            act.onBookSearchDismissed(dialog)
-        }
+        dialog.setOnDismissListener { close() }
         dialog.setContentView(root)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(colors[Ui.C_BG]))
@@ -143,9 +145,18 @@ class BookSearchDialog private constructor(
     }
 
     private fun submitSearch() {
+        if (closed.get()) return
         val manager = act.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         manager?.hideSoftInputFromWindow(input.windowToken, 0)
         model.search(input.text.toString(), debounce = false)
+    }
+
+    /** 所有关闭路径（返回键、点结果、Activity 销毁）都汇合到这里。 */
+    private fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        render.cancel()
+        owner.clear()
+        act.onBookSearchDismissed(dialog)
     }
 
     private inner class ResultAdapter : BaseAdapter() {
@@ -204,8 +215,14 @@ class BookSearchDialog private constructor(
         @JvmStatic
         fun show(act: MainActivity, reader: ReaderView, book: Book) {
             val search = BookSearchDialog(act, reader, book)
-            act.showBookSearch(search.dialog)
-            search.dialog.window?.setLayout(MATCH_PARENT, MATCH_PARENT)
+            try {
+                act.showBookSearch(search.dialog)
+                search.dialog.window?.setLayout(MATCH_PARENT, MATCH_PARENT)
+            } catch (error: Throwable) {
+                AppLog.w("BookSearch", "show failed ${AppLog.errorClass(error)}")
+                search.close()
+                throw error
+            }
         }
     }
 }

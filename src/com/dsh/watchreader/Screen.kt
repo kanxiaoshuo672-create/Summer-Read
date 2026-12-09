@@ -6,14 +6,10 @@ import android.view.MotionEvent
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import androidx.lifecycle.ViewModel
+import com.dsh.watchreader.lifecycle.LifecycleScope
 import com.dsh.watchreader.viewmodel.ReaderModelStore
 import com.dsh.watchreader.viewmodel.model
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /** 支持自绘与子控件的界面基类；M3E 入场使用轻微弹性缩放。 */
@@ -22,7 +18,12 @@ abstract class Screen(a: MainActivity) : FrameLayout(a) {
     protected var act: MainActivity = a
 
     private val models = ReaderModelStore()
-    private lateinit var viewScope: CoroutineScope
+
+    /**
+     * 只在 View 附着窗口期间存活。重复 attach 会先取消旧作用域，
+     * detach 会取消所有 StateFlow 收集；重新 attach 时子类重新注册收集。
+     */
+    private val attachment = LifecycleScope("screen")
 
     internal inline fun <reified T : ViewModel> screenModel(noinline create: () -> T): T =
         modelOwner().model(create)
@@ -36,7 +37,7 @@ abstract class Screen(a: MainActivity) : FrameLayout(a) {
     }
 
     protected fun launchWhileAttached(action: suspend () -> Unit) {
-        viewScope.launch { action() }
+        attachment.launch(action)
     }
 
     private var enterScale = 1f
@@ -58,7 +59,8 @@ abstract class Screen(a: MainActivity) : FrameLayout(a) {
 
     protected override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        // start() 会取消任何上一次未 detach 的作用域，避免重复 attach 跑两份收集。
+        attachment.start()
         requestFocus()
         startEnter()
     }
@@ -92,7 +94,7 @@ abstract class Screen(a: MainActivity) : FrameLayout(a) {
     }
 
     protected override fun onDetachedFromWindow() {
-        viewScope.cancel()
+        attachment.cancel()
         enterAnimator?.cancel()
         animate().cancel()
         enterScale = 1f

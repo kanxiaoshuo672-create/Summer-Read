@@ -1,5 +1,6 @@
 package com.dsh.watchreader.backup
 
+import com.dsh.watchreader.diagnostics.AppLog
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
@@ -213,7 +214,8 @@ internal class ReadingBackupManager(
         } finally {
             book.close()
         }
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.d("Backup", "chapter count unavailable ${AppLog.errorClass(error)}")
         null
     }
 

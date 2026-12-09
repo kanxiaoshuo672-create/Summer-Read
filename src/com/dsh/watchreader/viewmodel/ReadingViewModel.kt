@@ -4,23 +4,22 @@ import android.text.TextPaint
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.data.preferences.SettingsDataStore
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.engine.ReaderChapterLayout
 import com.dsh.watchreader.engine.ReadingEngine
 import com.dsh.watchreader.repository.BookmarkStore
+import com.dsh.watchreader.repository.ReaderSettings
 import com.dsh.watchreader.repository.ReadingStateStore
-import com.dsh.watchreader.repository.SettingsRepository
+import com.dsh.watchreader.reading.BookLease
 import com.dsh.watchreader.reading.ReaderSessionCoordinator
 import com.dsh.watchreader.reading.ReadingSessionCheckpoint
 import com.dsh.watchreader.reading.ReadingSessionRegistry
@@ -32,7 +31,7 @@ import kotlinx.coroutines.isActive
 internal class ReadingViewModel(
     private val reading: ReadingStateStore,
     private val bookmarks: BookmarkStore,
-    private val settings: SettingsRepository,
+    private val settings: ReaderSettings,
     private val book: Book,
     initialChapter: Int,
     initialOffset: Int,
@@ -61,7 +60,7 @@ internal class ReadingViewModel(
             rememberOffset(offset)
         }
     }
-    private val bookAccess = Mutex()
+    private val lease = BookLease(book)
     private var layoutJob: Job? = null
     private var cachedLayout: CachedLayout? = null
     private var measuredChapter = -1
@@ -122,17 +121,22 @@ internal class ReadingViewModel(
         val headingSnapshots = Array(headings.size) { i -> TextPaint(headings[i]).also { it.set(headings[i]) } }
         layoutJob = viewModelScope.launch {
             val result = try {
-                bookAccess.withLock {
-                    val chapter = runInterruptible(Dispatchers.IO) { ReadingEngine.readChapter(book, index, width, height) }
+                // Reading and closing share the lease lock: close waits for an in-flight
+                // ZIP/XHTML read, and a read cannot start once release() has been called.
+                lease.withBook { ownedBook ->
+                    val chapter = runInterruptible(Dispatchers.IO) {
+                        ReadingEngine.readChapter(ownedBook, index, width, height)
+                    }
                     withContext(Dispatchers.Default) {
-                        ReadingEngine.layout(book, chapter, index, width, height, unit, highlight,
+                        ReadingEngine.layout(ownedBook, chapter, index, width, height, unit, highlight,
                             bodySnapshot, headingSnapshots, lineSpacing, clean,
                             hit?.offset ?: 0, hit?.length ?: 0) { ensureActive() }
                     }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.w(TAG, "layout failed chapter=$index ${AppLog.errorClass(error)}")
                 null
             }
             ensureActive()
@@ -195,12 +199,22 @@ internal class ReadingViewModel(
     }
 
     fun startSession() {
-        if (!session.start()) return
+        if (!session.start()) {
+            AppLog.w(TAG, "session start failed")
+            return
+        }
         if (checkpointJob?.isActive == true) return
         checkpointJob = viewModelScope.launch(Dispatchers.IO) {
+            var failureLogged = false
             while (isActive) {
                 delay(SESSION_CHECKPOINT_MS)
-                session.checkpointReadingSession()
+                val settled = session.checkpointReadingSession()
+                if (!settled && !failureLogged) {
+                    AppLog.w(TAG, "checkpoint failed; will retry on next tick")
+                    failureLogged = true
+                } else if (settled) {
+                    failureLogged = false
+                }
             }
         }
     }
@@ -241,23 +255,38 @@ internal class ReadingViewModel(
         search = SearchHighlight(chapter, offset, length)
     }
 
+    /**
+     * 把书籍关闭任务从 ViewModel 生命周期中拿出来：viewModelScope 在这里已经/即将
+     * 被取消，close 必须继续执行并等待正在读取的 ZIP 退出锁。幂等由 BookLease 保证。
+     */
+    internal fun releaseBook(): Job {
+        cancelLayout()
+        return lease.release()
+    }
+
     override fun onCleared() {
         cancelLayout()
         cachedLayout = null
         try {
             // A bookmark/chapter jump that never finished laying out still saves its target.
-            if (jumpPending) save(current.offset)
+            // Durable save runs before the lease is released, so a subsequent close cannot
+            // drop the final reading position.
+            if (jumpPending) saveDurable(current.offset)
             checkpointJob?.cancel()
             checkpointJob = null
             session.end()
+        } catch (error: Exception) {
+            if (error !is CancellationException) {
+                AppLog.w(TAG, "cleanup before book close failed ${AppLog.errorClass(error)}")
+            }
         } finally {
             ReadingSessionRegistry.unregisterOpen()
-            // Cleanup must outlive viewModelScope and wait for an in-flight ZIP read to leave the lock.
-            CoroutineScope(Dispatchers.IO).launch { bookAccess.withLock { book.close() } }
+            releaseBook()
         }
     }
 
     private companion object {
+        const val TAG = "Reading"
         const val SESSION_CHECKPOINT_MS = 30_000L
     }
 }

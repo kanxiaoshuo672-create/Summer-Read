@@ -1,5 +1,6 @@
 package com.dsh.watchreader.data
 
+import com.dsh.watchreader.diagnostics.AppLog
 import java.io.File
 
 /**
@@ -22,7 +23,8 @@ object BookFileCoordinator {
             if (temp.renameTo(target)) Result.Saved
             else if (!overwrite && target.exists()) Result.Conflict
             else Result.Failed
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.w("BookFiles", "publish failed ${AppLog.errorClass(error)}")
             Result.Failed
         }
     }

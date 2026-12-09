@@ -11,8 +11,10 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.Locale
 import java.util.regex.Pattern
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.epub.EpubArchive
 import com.dsh.watchreader.epub.EpubCssCache
 import com.dsh.watchreader.epub.CssDeclaration
@@ -33,6 +35,7 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     private class ManifestItem(val href: String, val mediaType: String, val properties: String)
 
     private val archive = EpubArchive(file)
+    private val closed = AtomicBoolean(false)
     private val spine = mutableListOf<SpineItem>()
     private val manifest = linkedMapOf<String, ManifestItem>()
     private val tocTitles = hashMapOf<String, String>()
@@ -51,22 +54,21 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     )
 
     init {
-        if (archive.has("META-INF/encryption.xml")) {
-            close()
-            throw IOException("这本 EPUB 有 DRM，暂不支持")
-        }
+        try {
+            if (archive.has("META-INF/encryption.xml")) {
+                throw IOException("这本 EPUB 有 DRM，暂不支持")
+            }
 
-        val opfPath = findOpfPath()
-        if (opfPath == null) {
+            val opfPath = findOpfPath()
+            if (opfPath == null) throw IOException("不是有效的 EPUB：缺 OPF")
+            parseOpf(opfPath, EpubPathResolver.directory(opfPath))
+            parseToc()
+            loadWeights()
+            if (spine.isEmpty()) throw IOException("这本 EPUB 没有正文")
+        } catch (error: Throwable) {
+            // 构造阶段任何失败都必须关闭已经打开的 ZipFile，否则书架扫描会长期占用文件句柄。
             close()
-            throw IOException("不是有效的 EPUB：缺 OPF")
-        }
-        parseOpf(opfPath, EpubPathResolver.directory(opfPath))
-        parseToc()
-        loadWeights()
-        if (spine.isEmpty()) {
-            close()
-            throw IOException("这本 EPUB 没有正文")
+            throw error
         }
     }
 
@@ -254,8 +256,9 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
                 archive.openStream(item.href)?.use { parseXhtml(it, EpubPathResolver.directory(item.href), chapter) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
                 checkChapterInterrupted()
+                AppLog.w("EpubBook", "chapter parse failed index=$clamped ${AppLog.errorClass(error)}")
             }
         }
         checkChapterInterrupted()
@@ -540,13 +543,17 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     }
 
     override fun close() {
+        if (!closed.compareAndSet(false, true)) return
         try {
             archive.close()
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            // 释放失败必须可诊断；关闭仍视为完成，避免重复 close 卡住清理链。
+            AppLog.w("EpubBook", "archive close failed ${AppLog.errorClass(error)}")
+        } finally {
+            cached = null
+            cachedIndex = -1
+            cssCache.clear()
         }
-        cached = null
-        cachedIndex = -1
-        cssCache.clear()
     }
 
     private companion object {

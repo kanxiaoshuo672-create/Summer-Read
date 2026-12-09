@@ -3,6 +3,7 @@ package com.dsh.watchreader.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dsh.watchreader.BookSearch
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.repository.BookSearchStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +44,8 @@ internal class BookSearchViewModel(private val repository: BookSearchStore, priv
                 mutableState.value = State(message, results)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (error: Exception) {
+                AppLog.w("BookSearch", "search failed ${AppLog.errorClass(error)}")
                 mutableState.value = State("搜索失败，请重试")
             }
         }

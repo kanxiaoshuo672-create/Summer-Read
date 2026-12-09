@@ -755,7 +755,10 @@ public class ReaderView extends Screen {
         model.endSession();
         model.cancelLayout();
         layoutPending = false;
+        // 长按、自动滚屏等回调都挂在这个 Handler 上；脱离窗口后不能留下待执行任务。
+        handler.removeCallbacksAndMessages(null);
         if (fadeAnim != null) fadeAnim.cancel();
+        fadeAnim = null;
         fadeAlpha = 1f;
         super.onDetachedFromWindow();
     }
