@@ -10,6 +10,8 @@ import android.text.TextPaint
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.Toast
+import com.dsh.watchreader.data.preferences.readingFontName
+import com.dsh.watchreader.ui.settings.SettingsCardLayout
 import com.dsh.watchreader.viewmodel.SettingsViewModel
 import com.dsh.watchreader.viewmodel.SettingsViewModel.Step
 import com.dsh.watchreader.viewmodel.SettingsViewModel.Toggle
@@ -18,6 +20,8 @@ import kotlin.math.abs
 
 /** Connected settings groups, with controls below labels on narrow watch displays. */
 class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
+    private fun SettingsCardLayout.Bounds.toRectF() = RectF(left, top, right, bottom)
+
     private class Card(val type: Int) {
         val rect = RectF()
         var minus: RectF? = null
@@ -114,13 +118,11 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
         else -> false
     }
 
-    private fun segmentColumns(cardW: Float, d: Float): Int {
-        // Allow for the selected checkmark, label and horizontal button padding.
-        return if (cardW - 28 * d >= 2 * 64 * d + 8 * d) 2 else 1
-    }
+    private fun segmentColumns(cardW: Float, d: Float): Int =
+        SettingsCardLayout.segmentColumns(cardW, d)
 
     private fun needsStackedSwitch(cardW: Float, d: Float) =
-        cardW - 28 * d - Ui.switchWidth(act) - 10 * d < 76 * d
+        SettingsCardLayout.needsStackedSwitch(cardW, d, Ui.switchWidth(act))
 
     private fun addGroupRow(
         type: Int, top: Float, cardH: Float, cardW: Float, d: Float,
@@ -133,24 +135,16 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
         val left = pad + 14 * d
         val right = pad + cardW - 14 * d
         if (isStep(type)) {
-            val middle = (left + right) / 2f
-            if (type == T_HAPTIC_STRENGTH) {
-                item.test = RectF(left, top + 58 * d, right, top + 92 * d)
-                item.minus = RectF(left, top + 98 * d, middle - 3 * d, top + 140 * d)
-                item.plus = RectF(middle + 3 * d, top + 98 * d, right, top + 140 * d)
-            } else {
-                item.minus = RectF(left, top + 62 * d, middle - 3 * d, top + 104 * d)
-                item.plus = RectF(middle + 3 * d, top + 62 * d, right, top + 104 * d)
-            }
+            val bounds = SettingsCardLayout.stepBounds(
+                left, right, top, d, withTest = type == T_HAPTIC_STRENGTH,
+            )
+            item.minus = bounds.minus.toRectF()
+            item.plus = bounds.plus.toRectF()
+            item.test = bounds.test?.toRectF()
         } else if (type == T_MODES) {
-            val gap = 6 * d
-            val columns = segmentColumns(cardW, d)
-            val segmentWidth = (right - left - (columns - 1) * gap) / columns
-            item.segments = List(MODE_LABELS.size) { index ->
-                val x = left + (index % columns) * (segmentWidth + gap)
-                val y = top + (62 + (index / columns) * 48) * d
-                RectF(x, y, x + segmentWidth, y + 42 * d)
-            }
+            item.segments = SettingsCardLayout.modeSegments(
+                left, right, top, d, MODE_LABELS.size, segmentColumns(cardW, d),
+            ).map { it.toRectF() }
         }
         item.stackedSwitch = isToggle(type) && needsStackedSwitch(cardW, d)
         cards.add(item)
@@ -344,7 +338,7 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
             T_CROWN -> act.getString(R.string.crown_sensitivity) to "${current.crownSensitivity}%"
             T_CROWN_REVERSE -> "反转表冠方向" to if (current.crownDirectionReversed) "已开启" else "已关闭"
             T_TOUCH -> act.getString(R.string.touch_sensitivity) to "${current.touchSensitivity}%"
-            T_FONT -> act.getString(R.string.font) to Prefs.fontName(current.fontFace)
+            T_FONT -> act.getString(R.string.font) to readingFontName(current.fontFace)
             T_SIZE -> act.getString(R.string.font_size) to "${current.fontSize} pt"
             T_BRIGHT -> act.getString(R.string.brightness) to
                 if (current.brightness < 0) "跟随系统" else "${current.brightness}%"

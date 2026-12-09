@@ -22,6 +22,7 @@ android {
         targetSdk = sdk.getAttributeNS(androidNamespace, "targetSdkVersion").toInt()
         versionCode = app.getAttributeNS(androidNamespace, "versionCode").toInt()
         versionName = app.getAttributeNS(androidNamespace, "versionName")
+        testInstrumentationRunner = "com.dsh.watchreader.DeviceSmokeRunner"
     }
 
     flavorDimensions += "icon"
@@ -41,6 +42,9 @@ android {
             val overlay = providers.environmentVariable("DSH_HUA_RES").orNull
                 ?: "${System.getProperty("user.home")}/.local/share/summer-read/hua/res"
             res.setSrcDirs(listOf(overlay))
+        }
+        getByName("androidTest") {
+            java.setSrcDirs(listOf("tests/androidTest"))
         }
     }
     compileOptions {

@@ -22,6 +22,7 @@ import com.dsh.watchreader.epub.CssRule
 import com.dsh.watchreader.epub.EpubCssParser
 import com.dsh.watchreader.epub.EpubXml
 import com.dsh.watchreader.epub.trimAscii
+import com.dsh.watchreader.epub.EpubNavigation
 import com.dsh.watchreader.epub.EpubPathResolver
 
 /** EPUB2/3：container → OPF → spine/NCX/nav → XHTML 转块。 */
@@ -165,52 +166,22 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     private fun parseNcx(path: String) {
         val bytes = archive.read(path) ?: return
         try {
-                val parser = EpubXml.parser()
-            parser.setInput(java.io.ByteArrayInputStream(bytes), null)
-            var text: String? = null
-            var event = parser.next()
-            while (event != XmlPullParser.END_DOCUMENT) {
-                if (event == XmlPullParser.START_TAG) {
-                    when (EpubXml.local(parser.name)) {
-                        "text" -> text = EpubXml.safeText(parser)
-                        "content" -> {
-                            val src = parser.getAttributeValue(null, "src")
-                            if (src != null && text != null) {
-                                val key = EpubPathResolver.resolve(EpubPathResolver.directory(path), src)
-                                if (key !in tocTitles) tocTitles[key] = text.trimAscii()
-                            }
-                        }
-                    }
-                }
-                event = parser.next()
+            for ((key, value) in EpubNavigation.parseNcx(java.io.ByteArrayInputStream(bytes), path)) {
+                if (key !in tocTitles) tocTitles[key] = value
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.d("EpubBook", "ncx unavailable ${AppLog.errorClass(error)}")
         }
     }
 
     private fun parseNav(path: String) {
         val bytes = archive.read(path) ?: return
         try {
-                val parser = EpubXml.parser()
-            parser.setInput(java.io.ByteArrayInputStream(bytes), null)
-            var href: String? = null
-            val buffer = StringBuilder()
-            var event = parser.next()
-            while (event != XmlPullParser.END_DOCUMENT) {
-                if (event == XmlPullParser.START_TAG && EpubXml.local(parser.name) == "a") {
-                    href = parser.getAttributeValue(null, "href")
-                    buffer.setLength(0)
-                } else if (event == XmlPullParser.TEXT && href != null) {
-                    buffer.append(parser.text)
-                } else if (event == XmlPullParser.END_TAG && EpubXml.local(parser.name) == "a" && href != null) {
-                    val key = EpubPathResolver.resolve(EpubPathResolver.directory(path), href)
-                    val text = buffer.toString().trimAscii()
-                    if (text.isNotEmpty() && key !in tocTitles) tocTitles[key] = text
-                    href = null
-                }
-                event = parser.next()
+            for ((key, value) in EpubNavigation.parseNav(java.io.ByteArrayInputStream(bytes), path)) {
+                if (key !in tocTitles) tocTitles[key] = value
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.d("EpubBook", "nav unavailable ${AppLog.errorClass(error)}")
         }
     }
 

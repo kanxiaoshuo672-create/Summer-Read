@@ -2,6 +2,7 @@ package com.dsh.watchreader.backup
 
 import android.content.Context
 import com.dsh.watchreader.Limits
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.data.preferences.PreferenceAccess
 import com.dsh.watchreader.data.preferences.PreferenceFiles
 import com.dsh.watchreader.data.preferences.ReadingPreferenceKeys
@@ -172,7 +173,8 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
 
         val ok = try {
             store.commit(removals, puts)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.w("Backup", "restore commit failed ${AppLog.errorClass(error)}")
             false
         }
         if (!ok) lastRollbackFailed = !rollback(before)
@@ -184,7 +186,8 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
         val removals = current.keys.filterTo(LinkedHashSet(), ReadingKeys::isReadingKey)
         val puts = before.filterKeys(ReadingKeys::isReadingKey)
         store.commit(removals, puts)
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+        AppLog.w("Backup", "restore rollback failed ${AppLog.errorClass(error)}")
         false
     }
 

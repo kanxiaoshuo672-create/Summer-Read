@@ -109,7 +109,8 @@ internal class ReadingBackupManager(
     private fun applyPlan(plan: ReadingRestorePlan): ReadingRestoreResult {
         val ok = try {
             repository.apply(plan)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.w("Backup", "restore apply failed ${AppLog.errorClass(error)}")
             false
         }
         return if (ok) {
@@ -132,6 +133,7 @@ internal class ReadingBackupManager(
                 pending = p.pendingCount,
                 books = p.bookCount,
                 days = p.dayCount,
+                rollbackFailed = repository.lastRollbackFailed,
             )
         } else {
             val message = if (repository.lastRollbackFailed) {
@@ -149,6 +151,7 @@ internal class ReadingBackupManager(
                 pending = plan.pending.size,
                 books = plan.books.size,
                 days = plan.days.size,
+                rollbackFailed = repository.lastRollbackFailed,
             )
         }
     }
@@ -289,7 +292,8 @@ internal class ReadingBackupManager(
             app.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst() && !cursor.isNull(0)) declared = cursor.getLong(0)
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.d("Backup", "backup size query unavailable ${AppLog.errorClass(error)}")
         }
         if (declared > Limits.MAX_READING_BACKUP_BYTES) throw ReadingBackupException("备份文件过大")
 
@@ -338,7 +342,8 @@ internal class ReadingBackupManager(
                 } finally {
                     try {
                         output.close()
-                    } catch (_: Exception) {
+                    } catch (error: Exception) {
+                        AppLog.w("Backup", "download stream close failed ${AppLog.errorClass(error)}")
                     }
                 }
                 values.clear()
@@ -346,7 +351,8 @@ internal class ReadingBackupManager(
                 app.contentResolver.update(uri, values, null, null)
                 return "Download/SummerRead/$name"
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.w("Backup", "media store export unavailable ${AppLog.errorClass(error)}")
         }
         val directory = File(app.getExternalFilesDir(null), "backup")
         if (!directory.exists() && !directory.mkdirs()) throw ReadingBackupException("无法创建备份目录")

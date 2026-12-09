@@ -155,6 +155,13 @@ class BookSearchDialog private constructor(
     private fun close() {
         if (!closed.compareAndSet(false, true)) return
         render.cancel()
+        if (dialog.isShowing) {
+            try {
+                dialog.dismiss()
+            } catch (error: Exception) {
+                AppLog.w("BookSearch", "dismiss failed ${AppLog.errorClass(error)}")
+            }
+        }
         owner.clear()
         act.onBookSearchDismissed(dialog)
     }

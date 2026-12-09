@@ -136,7 +136,7 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
         val innerLeft = left + 8 * d
         val innerRight = right - 8 * d
         val columnWidth = (innerRight - innerLeft) / 3
-        val values = arrayOf(Prefs.durationShort(todaySeconds), Prefs.durationShort(weekTotal), Prefs.durationShort(totalSeconds))
+        val values = arrayOf(ReadingDuration.short(todaySeconds), ReadingDuration.short(weekTotal), ReadingDuration.short(totalSeconds))
         for ((index, label) in METRIC_LABELS.withIndex()) {
             val cx = innerLeft + columnWidth * (index + 0.5f)
             metricLabel.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -237,7 +237,7 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
             canvas.drawText(Ui.ellipsis(item, row.name, nameWidth), contentLeft, y + 17 * d, item)
             small.color = colors[Ui.C_ON_SURFACE_VARIANT]
             small.textSize = Ui.sp(act, 10f)
-            canvas.drawText(Prefs.duration(row.seconds), contentLeft, y + 32 * d, small)
+            canvas.drawText(ReadingDuration.duration(row.seconds), contentLeft, y + 32 * d, small)
 
             val track = Ui.withAlpha(colors[Ui.C_OUTLINE], 70)
             Ui.drawProgressBar(act, canvas, contentLeft, y + 36 * d, w - contentLeft, y + 41 * d, row.progress.percent / 100f, track, colors[Ui.C_PRIMARY])

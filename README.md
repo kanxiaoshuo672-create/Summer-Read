@@ -34,6 +34,15 @@
 整请求总时限。审计结论、并发参数和测试结果见
 [docs/8.8-A-stability.md](docs/8.8-A-stability.md)。
 
+8.8-B 继续做渐进拆分：上传体解析移到 `TransferUploadBody`，EPUB 目录解析移到
+`epub/EpubNavigation`，书架/设置页的纯几何分别移到 `ui/library/LibraryLayout` 与
+`ui/settings/SettingsCardLayout`；HTTP 解析、上传边界、关闭失败兜底和备份回滚提示同步
+收紧。`Prefs` 仅保留为兼容门面。架构见
+[docs/8.8-B-architecture.md](docs/8.8-B-architecture.md)，稳定性与测试见
+[docs/8.8-B-stability.md](docs/8.8-B-stability.md) 和
+[docs/8.8-B-test-report.md](docs/8.8-B-test-report.md)，数据兼容见
+[docs/8.8-B-compatibility.md](docs/8.8-B-compatibility.md)。
+
 ## 构建
 
 需要完整的 JDK 17 或更新版本、Android SDK Platform 36 和 Build-Tools 35.0.0。Gradle Wrapper 会下载 Gradle 和应用依赖。构建脚本依次读取 `DSH_SDK`、`ANDROID_HOME` 和 `ANDROID_SDK_ROOT`，也可在 Gradle 的 `local.properties` 中设置 `sdk.dir`。手机 ARM Linux 环境可以通过 `DSH_AAPT2` 指定兼容的 `aapt2`，该可执行文件需命名为 `aapt2`。
@@ -44,7 +53,9 @@
 adb install -r "$(./build.sh --print-apk)"
 ```
 
-第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
+第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（8.8-B 基线 145 项）；
+Android 仪器冒烟：`./gradlew assembleStandardDebugAndroidTest`，设备上用
+`am instrument` 运行 `DeviceSmokeRunner`（当前环境无设备，未执行）。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
 `./build.sh --all` 会依次构建并签名 standard 与 hua 两个正式包，产物为 `summerread-<版本>.apk` 和 `summerread-<版本>-hua.apk`。
 
 签名用 `signing/release.jks`（正式签名，有效期至 2054 年），口令保存在 `signing/release.pass`；

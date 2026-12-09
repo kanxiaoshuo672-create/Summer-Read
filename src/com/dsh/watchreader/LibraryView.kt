@@ -15,6 +15,7 @@ import android.view.View
 import android.widget.FrameLayout
 import com.google.android.material.button.MaterialButton
 import com.dsh.watchreader.repository.ShelfBook
+import com.dsh.watchreader.ui.library.LibraryLayout
 import com.dsh.watchreader.ui.library.ShelfMetrics
 import com.dsh.watchreader.viewmodel.LibraryViewModel
 import com.dsh.watchreader.viewmodel.title
@@ -169,7 +170,7 @@ open class LibraryView(a: MainActivity) : Screen(a) {
         val summaryY = baseline(small, 38 * d)
         val left = maxOf(contentInset(d), roundInset(headingY + title.fontMetrics.top, d))
         val summary = if (searchQuery.isEmpty()) {
-            "${books.size} 本 · 累计 ${Prefs.durationShort(model.state.value.totalSeconds)}"
+            "${books.size} 本 · 累计 ${ReadingDuration.short(model.state.value.totalSeconds)}"
         } else {
             "${books.size}/${all.size} 本 · 搜索：$searchQuery"
         }
@@ -305,22 +306,25 @@ open class LibraryView(a: MainActivity) : Screen(a) {
 
     private fun actionRects(index: Int, pin: RectF, delete: RectF) {
         val d = Ui.unit(act)
-        val rowTop = listTop - scroll + index * rowH
-        val middle = width / 2f
         action.textSize = Ui.sp(act, 9.5f)
         action.typeface = Ui.LABEL_FACE
-        val y1 = rowTop + rowH - 4 * d
-        val y0 = maxOf(rowTop + 48 * d, y1 - 34 * d)
-        val baseline = baseline(action, (y0 + y1) / 2f)
-        val metrics = action.fontMetrics
-        val left = bandInset(baseline + metrics.top, baseline + metrics.bottom, d)
-        if (middle - 2 * d - left < action.measureText("确认删除")) {
+        val bounds = LibraryLayout.actionBounds(
+            width = width,
+            d = d,
+            rowTop = listTop - scroll + index * rowH,
+            rowHeight = rowH,
+            textAscent = action.fontMetrics.top,
+            textDescent = action.fontMetrics.bottom,
+            deleteLabelWidth = action.measureText("确认删除"),
+            insetAt = { top, bottom -> bandInset(top, bottom, d) },
+        )
+        if (bounds == null) {
             pin.setEmpty()
             delete.setEmpty()
             return
         }
-        pin.set(left, y0, middle - 2 * d, y1)
-        delete.set(middle + 2 * d, y0, width - left, y1)
+        pin.set(bounds.pinLeft, bounds.pinTop, bounds.pinRight, bounds.pinBottom)
+        delete.set(bounds.deleteLeft, bounds.deleteTop, bounds.deleteRight, bounds.deleteBottom)
     }
 
     private fun drawEmpty(c: Canvas, t: IntArray, d: Float) {
@@ -339,32 +343,32 @@ open class LibraryView(a: MainActivity) : Screen(a) {
     }
 
     private fun drawTabs(c: Canvas, t: IntArray, d: Float) {
-        val y = 49 * d
-        val h = 28 * d
-        val gap = 4 * d
-        tabLeft = contentInset(d)
-        tabRight = width - tabLeft
-        val available = tabRight - tabLeft
         small.textSize = Ui.sp(act, 10.5f)
         small.typeface = Ui.LABEL_FACE
-        val minCell = TABS.indices.maxOf { small.measureText(tabLabel(it)) + 8 * d }
-        val cell = maxOf(minCell, (available - TABS.lastIndex * gap) / TABS.size)
-        tabMax = maxOf(0f, cell * TABS.size + gap * TABS.lastIndex - available)
+        val strip = LibraryLayout.tabStrip(
+            width = width,
+            d = d,
+            leftInset = contentInset(d),
+            labelWidths = TABS.indices.map { small.measureText(tabLabel(it)) },
+            scroll = tabScroll,
+        )
+        tabLeft = strip.left
+        tabRight = strip.right
+        tabMax = strip.maxScroll
         tabScroll = minOf(tabScroll, tabMax)
-        var x = tabLeft - tabScroll
         c.save()
-        c.clipRect(tabLeft, y, tabRight, y + h)
+        c.clipRect(tabLeft, strip.top, tabRight, strip.top + strip.height)
         for ((index, rect) in tabRects.withIndex()) {
             val label = tabLabel(index)
-            rect.set(x, y, x + cell, y + h)
+            val x = strip.x(index, tabScroll)
+            rect.set(x, strip.top, x + strip.cell, strip.top + strip.height)
             val selected = index == 0
             chip.color = t[if (selected) Ui.C_PRIMARY_CONTAINER else Ui.C_SURFACE_HIGH]
-            val radius = Ui.tabRadius(act, h)
+            val radius = Ui.tabRadius(act, strip.height)
             c.drawRoundRect(rect, radius, radius, chip)
             small.typeface = if (selected) Ui.LABEL_FACE else Ui.BODY_FACE
             small.color = t[if (selected) Ui.C_ON_PRIMARY_CONTAINER else Ui.C_ON_SURFACE]
             c.drawText(label, rect.centerX() - small.measureText(label) / 2f, baseline(small, rect.centerY()), small)
-            x += cell + gap
         }
         c.restore()
     }

@@ -10,10 +10,14 @@ import java.util.regex.Pattern
 
 internal object TransferHttpCodec {
     private const val MAX_HEAD_BYTES = 64 * 1024
+    private const val MAX_HEADERS = 100
+    private const val MAX_TARGET_CHARS = 8 * 1024
+    private const val MAX_QUERY_PAIRS = 256
+    private const val MAX_METHOD_CHARS = 16
 
     // Match Java String.split's treatment of trailing empty fields.
     private val headerLines = Pattern.compile("\r\n")
-    private val requestLineFields = Pattern.compile(" ")
+    private val requestLineFields = Pattern.compile(" +")
     private val queryPairs = Pattern.compile("&")
 
     class Request(
@@ -46,28 +50,67 @@ internal object TransferHttpCodec {
         val lines = headerLines.split(String(head.toByteArray(), Charsets.UTF_8))
         if (lines.isEmpty()) return null
         val firstLine = requestLineFields.split(lines[0])
-        if (firstLine.size < 2) return null
-        val method = firstLine[0].uppercase(Locale.US)
+        // Only origin-form HTTP/1.x requests are accepted. This rejects absolute
+        // URI targets and HTTP/0.9 request lines before any routing happens.
+        if (firstLine.size != 3) return null
+        val method = firstLine[0]
         val target = firstLine[1]
+        val version = firstLine[2]
+        if (method.isEmpty() || method.length > MAX_METHOD_CHARS ||
+            !method.all { it in 'A'..'Z' || it == '-' }
+        ) {
+            return null
+        }
+        if (version != "HTTP/1.0" && version != "HTTP/1.1") return null
+        if (target.isEmpty() || target.length > MAX_TARGET_CHARS || !target.startsWith('/') ||
+            target.any { it < ' ' || it == '\u007f' }
+        ) {
+            return null
+        }
         val question = target.indexOf('?')
         val path = if (question >= 0) target.substring(0, question) else target
-        val query = parseQuery(if (question >= 0) target.substring(question + 1) else "")
+        val query = parseQuery(if (question >= 0) target.substring(question + 1) else "") ?: return null
         val headers = HashMap<String, String>()
         for (i in 1 until lines.size) {
+            if (lines[i].isEmpty()) continue
+            if (headers.size >= MAX_HEADERS) return null
             val line = lines[i]
             val colon = line.indexOf(':')
-            if (colon > 0) {
-                val key = line.substring(0, colon).trim { it <= ' ' }.lowercase(Locale.US)
-                headers[key] = line.substring(colon + 1).trim { it <= ' ' }
+            // Reject obsolete line folding and malformed headers instead of silently
+            // ignoring them; a proxy and this server must agree on the request shape.
+            if (colon <= 0 || line[0] == ' ' || line[0] == '\t') return null
+            val key = line.substring(0, colon).trim { it <= ' ' }.lowercase(Locale.US)
+            val value = line.substring(colon + 1).trim { it <= ' ' }
+            if (key.isEmpty() || key.any { it <= ' ' || it == ':' } ||
+                value.any { (it < ' ' && it != '\t') || it == '\u007f' }
+            ) {
+                return null
             }
+            if (headers.put(key, value) != null &&
+                (key == "content-length" || key == "transfer-encoding" || key == "host")
+            ) {
+                return null
+            }
+        }
+        val contentLength = headers["content-length"]
+        val transferEncoding = headers["transfer-encoding"]
+        if (contentLength != null && transferEncoding != null) return null
+        if (transferEncoding != null && !transferEncoding.equals("chunked", ignoreCase = true)) {
+            return null
+        }
+        if (contentLength != null) {
+            val raw = contentLength.trim()
+            if (raw.isEmpty() || !raw.all { it in '0'..'9' }) return null
+            if (raw.toLongOrNull() == null) return null
         }
         return Request(method, path, query, headers)
     }
 
-    private fun parseQuery(raw: String): Map<String, String> {
+    private fun parseQuery(raw: String): Map<String, String>? {
         val query = LinkedHashMap<String, String>()
         if (raw.isEmpty()) return query
         for (pair in queryPairs.split(raw)) {
+            if (query.size >= MAX_QUERY_PAIRS) return null
             val equals = pair.indexOf('=')
             val key = if (equals >= 0) pair.substring(0, equals) else pair
             val value = if (equals >= 0) pair.substring(equals + 1) else ""

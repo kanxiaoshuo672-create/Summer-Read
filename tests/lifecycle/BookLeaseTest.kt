@@ -23,7 +23,10 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 class BookLeaseTest {
-    private class FakeBook(private val failClose: Boolean = false) : Book {
+    private class FakeBook(
+        private val failClose: Boolean = false,
+        private var transientFailures: Int = 0,
+    ) : Book {
         val closeCount = AtomicInteger()
         val closed = AtomicBoolean()
         override fun title() = "测试"
@@ -38,6 +41,10 @@ class BookLeaseTest {
         override fun charCount() = 0L
         override fun close() {
             closeCount.incrementAndGet()
+            if (transientFailures > 0) {
+                transientFailures--
+                throw IOException("simulated transient close failure")
+            }
             closed.set(true)
             if (failClose) throw IOException("simulated close failure")
         }
@@ -98,6 +105,31 @@ class BookLeaseTest {
             // expected
         }
         assertEquals(1, book.closeCount.get())
+    }
+
+    @Test
+    fun closeRetriesTransientFailureAndStillCloses() = runBlocking {
+        val book = FakeBook(transientFailures = 1)
+        val lease = BookLease(book)
+        lease.release()
+        withTimeout(5_000) { lease.awaitClosed() }
+
+        assertEquals("close must be retried once", 2, book.closeCount.get())
+        assertTrue(book.closed.get())
+    }
+
+    @Test
+    fun schedulerFailureFallsBackToEmergencyClose() = runBlocking {
+        val book = FakeBook()
+        val scheduler = object : BookCloseScheduler {
+            override fun schedule(block: suspend () -> Unit) = throw IllegalStateException("scheduler down")
+        }
+        val lease = BookLease(book, scheduler)
+        lease.release()
+        withTimeout(5_000) { lease.awaitClosed() }
+
+        assertEquals(1, book.closeCount.get())
+        assertTrue(book.closed.get())
     }
 
     @Test

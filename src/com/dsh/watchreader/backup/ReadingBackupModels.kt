@@ -162,6 +162,8 @@ data class ReadingRestoreResult(
     val pending: Int = 0,
     val books: Int = 0,
     val days: Int = 0,
+    /** 恢复失败后，回滚是否也未能确认；为 true 时不能向用户声称“数据保持原样”。 */
+    val rollbackFailed: Boolean = false,
 )
 
 /** 解析/校验/读取失败时抛出，message 直接给用户看。 */

@@ -14,6 +14,7 @@ import com.dsh.watchreader.data.preferences.ReadingSessionStore
 import com.dsh.watchreader.data.preferences.ReadingStatisticsStore
 import com.dsh.watchreader.data.preferences.ShelfDataStore
 import com.dsh.watchreader.data.preferences.WordCountDataStore
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.engine.ReadingEngine
 import kotlinx.coroutines.CancellationException
 import java.io.FileNotFoundException
@@ -51,7 +52,8 @@ internal class CatalogRepository(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.d("BookFiles", "word count failed ${AppLog.errorClass(error)}")
             return null
         }
         cacheWordCount(name, count)
@@ -107,7 +109,8 @@ internal class CatalogRepository(
 
     override fun transferPage(): String? = try {
         app.assets.open("transfer.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
-    } catch (_: IOException) {
+    } catch (error: IOException) {
+        AppLog.d("BookFiles", "transfer page unavailable ${AppLog.errorClass(error)}")
         null
     }
 }

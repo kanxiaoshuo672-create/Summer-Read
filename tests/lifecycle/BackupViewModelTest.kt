@@ -92,6 +92,18 @@ class BackupViewModelTest {
     }
 
     @Test
+    fun restoreFailureDetailDistinguishesRollbackFailure() {
+        assertTrue(
+            restoreFailureDetail(ReadingRestoreResult(false, "失败", rollbackFailed = true))
+                .contains("回滚均未确认"),
+        )
+        assertTrue(
+            restoreFailureDetail(ReadingRestoreResult(false, "失败"))
+                .contains("已回滚"),
+        )
+    }
+
+    @Test
     fun initialStateIsIdleAndNotBusy() {
         val model = BackupViewModel(FakeBackup())
         assertEquals(BackupViewModel.Phase.IDLE, model.state.value.phase)

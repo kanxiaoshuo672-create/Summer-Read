@@ -3,6 +3,7 @@ package com.dsh.watchreader
 import android.content.Context
 import com.dsh.watchreader.data.preferences.ReaderStores
 import com.dsh.watchreader.data.preferences.ReadingPreferenceKeys
+import com.dsh.watchreader.data.preferences.readingFontName
 
 /**
  * 旧版静态入口，保留二方调用和旧数据兼容。
@@ -10,6 +11,10 @@ import com.dsh.watchreader.data.preferences.ReadingPreferenceKeys
  * 新代码应依赖 data.preferences 下的 Store；本对象只做参数适配，不再直接
  * 操作 SharedPreferences；备份事务直接使用 PreferenceAccess。
  */
+@Deprecated(
+    message = "兼容旧调用；新代码请使用 ReaderRepository / ReaderStores / ReadingDuration",
+    replaceWith = ReplaceWith("ReaderRepository(context)"),
+)
 object Prefs {
     const val DPI_MIN = com.dsh.watchreader.data.preferences.SettingsDataStore.DPI_MIN
     const val DPI_MAX = com.dsh.watchreader.data.preferences.SettingsDataStore.DPI_MAX
@@ -68,11 +73,7 @@ object Prefs {
     @JvmStatic
     fun setFontFace(c: Context?, v: Int) = stores(c).settings.setFontFace(v)
     @JvmStatic
-    fun fontName(v: Int): String = when (v) {
-        0 -> "系统"
-        2 -> "宋体"
-        else -> "黑体"
-    }
+    fun fontName(v: Int): String = readingFontName(v)
 
     @JvmStatic
     fun autoSpeed(c: Context?): Int = stores(c).settings.read().autoSpeed

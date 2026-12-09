@@ -7,6 +7,7 @@ import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import com.dsh.watchreader.Limits
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.data.BookFileCoordinator
 import java.io.File
 import java.io.FileOutputStream
@@ -72,7 +73,8 @@ internal class BookImport(context: Context, private val files: BookFiles) {
                     out.add(ImportItem(DocumentsContract.buildDocumentUriUsingTree(tree, id), name, size))
                 }
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.d("BookFiles", "import tree scan failed ${AppLog.errorClass(error)}")
         } finally {
             cursor?.close()
         }
@@ -104,7 +106,8 @@ internal class BookImport(context: Context, private val files: BookFiles) {
                 name = cursor.getString(0)
                 size = cursor.getLong(1)
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            AppLog.d("BookFiles", "import metadata unavailable ${AppLog.errorClass(error)}")
         } finally {
             cursor?.close()
         }
@@ -164,9 +167,11 @@ internal class BookImport(context: Context, private val files: BookFiles) {
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (_: IOException) {
+        } catch (error: IOException) {
             // An unreadable item counts as skipped. Continue with the rest of the batch.
-        } catch (_: RuntimeException) {
+            AppLog.d("BookFiles", "import read failed ${AppLog.errorClass(error)}")
+        } catch (error: RuntimeException) {
+            AppLog.d("BookFiles", "import runtime failed ${AppLog.errorClass(error)}")
         } finally {
             tempToClean?.delete()
         }

@@ -238,13 +238,20 @@ open class MainActivity : ComponentActivity() {
     private fun holdTransferWifi() {
         if (transferWifiLock?.isHeld == true) return
         val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager? ?: return
+        var lock: WifiManager.WifiLock? = null
         try {
-            val lock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "SummerRead:transfer")
-            transferWifiLock = lock
+            lock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "SummerRead:transfer")
             lock.setReferenceCounted(false)
             lock.acquire()
-        } catch (_: SecurityException) {
+            transferWifiLock = lock
+        } catch (error: Exception) {
+            try {
+                lock?.release()
+            } catch (releaseError: Exception) {
+                AppLog.d("Activity", "wifi lock cleanup failed ${AppLog.errorClass(releaseError)}")
+            }
             transferWifiLock = null
+            AppLog.w("Activity", "wifi lock unavailable ${AppLog.errorClass(error)}")
         }
     }
 
@@ -314,7 +321,13 @@ open class MainActivity : ComponentActivity() {
     }
 
     open fun stopServer() {
-        transferWifiLock?.let { if (it.isHeld) it.release() }
+        transferWifiLock?.let {
+            try {
+                if (it.isHeld) it.release()
+            } catch (error: Exception) {
+                AppLog.w("Activity", "wifi lock release failed ${AppLog.errorClass(error)}")
+            }
+        }
         transferWifiLock = null
         val stopped = server
         server = null

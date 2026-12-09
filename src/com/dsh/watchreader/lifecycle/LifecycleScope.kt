@@ -1,5 +1,7 @@
 package com.dsh.watchreader.lifecycle
 
+import com.dsh.watchreader.diagnostics.AppLog
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,7 +20,11 @@ import kotlinx.coroutines.launch
 internal class LifecycleScope(
     private val name: String,
     private val factory: () -> CoroutineScope = {
-        CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        CoroutineScope(
+            SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, error ->
+                AppLog.e("Lifecycle", "$name collector failed ${AppLog.errorClass(error)}")
+            },
+        )
     },
 ) {
     private var scope: CoroutineScope? = null

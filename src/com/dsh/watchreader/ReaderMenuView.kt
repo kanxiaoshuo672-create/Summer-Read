@@ -170,7 +170,7 @@ open class ReaderMenuView(
         tiny.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
         c.drawText("正在阅读", hero.left + 14 * d, hy + 17 * d, tiny)
 
-        val duration = "已读 ${Prefs.duration(reader.bookReadingSeconds())}"
+        val duration = "已读 ${ReadingDuration.duration(reader.bookReadingSeconds())}"
         val durationX = hero.right - 14 * d - tiny.measureText(duration)
         c.drawText(duration, durationX, hy + 17 * d, tiny)
 

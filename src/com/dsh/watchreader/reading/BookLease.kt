@@ -8,8 +8,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.yield
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -67,6 +69,7 @@ internal class BookLease(
 ) {
     private companion object {
         const val TAG = "BookLease"
+        const val MAX_CLOSE_ATTEMPTS = 2
     }
 
     private val lock = Mutex()
@@ -95,9 +98,10 @@ internal class BookLease(
                     closeOnce()
                 }
             } catch (error: Throwable) {
+                // 清理调度器本身失败时不能把书籍资源留到进程结束：退回到一个
+                // 独立的守护线程完成同一套加锁关闭，并保留可等待的 Job 语义。
                 AppLog.e(TAG, "cannot schedule close label=$label ${AppLog.errorClass(error)}")
-                closed.complete(Unit)
-                Job().apply { complete() }
+                emergencyClose()
             }
             closeJob.set(job)
             return job
@@ -105,18 +109,46 @@ internal class BookLease(
     }
 
     private suspend fun closeOnce() {
+        var attempt = 0
         try {
-            // 关锁之前不取消、不超时：让已经在读的 ZIP/XHTML 操作自然退出。
-            lock.withLock { book.close() }
-        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-            // 清理作用域是进程级的，正常不会被取消；若测试主动取消，也要完成信号。
-            AppLog.w(TAG, "close cancelled label=$label")
-            throw cancelled
-        } catch (error: Throwable) {
-            AppLog.w(TAG, "close failed label=$label ${AppLog.errorClass(error)}")
+            while (true) {
+                attempt++
+                try {
+                    // 关锁之前不取消、不超时：让已经在读的 ZIP/XHTML 操作自然退出。
+                    lock.withLock { book.close() }
+                    return
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    // 清理作用域是进程级的，正常不会被取消；若测试主动取消，也要完成信号。
+                    AppLog.w(TAG, "close cancelled label=$label")
+                    throw cancelled
+                } catch (error: Throwable) {
+                    AppLog.w(TAG, "close failed attempt=$attempt label=$label ${AppLog.errorClass(error)}")
+                    if (attempt >= MAX_CLOSE_ATTEMPTS) return
+                    // 给底层实现一次机会完成延迟释放；仍失败则记录并结束，避免无限重试。
+                    yield()
+                }
+            }
         } finally {
             closed.complete(Unit)
         }
+    }
+
+    /**
+     * 调度器不可用时的兜底：守护线程执行同一把锁保护的 close。
+     * 不在调用线程（可能是主线程）阻塞等待正在进行的 ZIP 读取。
+     */
+    private fun emergencyClose(): Job {
+        val job = Job()
+        val thread = Thread({
+            try {
+                runBlocking { closeOnce() }
+            } finally {
+                job.complete()
+            }
+        }, "book-close-fallback")
+        thread.isDaemon = true
+        thread.start()
+        return job
     }
 
     /** 测试和调试用：等待 close 真正执行完毕。 */

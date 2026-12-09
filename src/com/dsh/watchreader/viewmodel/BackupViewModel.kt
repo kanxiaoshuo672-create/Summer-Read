@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.dsh.watchreader.backup.ReadingBackupException
 import com.dsh.watchreader.backup.ReadingBackupPreview
 import com.dsh.watchreader.backup.ReadingRestorePreparation
+import com.dsh.watchreader.backup.ReadingRestoreResult
 import com.dsh.watchreader.repository.ReadingBackupStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -16,6 +17,10 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+internal fun restoreFailureDetail(result: ReadingRestoreResult): String =
+    if (result.rollbackFailed) "写入和回滚均未确认，请立即用备份重新恢复"
+    else "校验或写入失败，本机数据已回滚"
 
 internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewModel() {
     enum class Phase { IDLE, PREVIEW, CONFIRM, DONE, ERROR }
@@ -133,7 +138,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
                     State(
                         phase = Phase.ERROR,
                         message = result.message,
-                        details = listOf("校验或写入失败，本机数据保持原样"),
+                        details = listOf(restoreFailureDetail(result)),
                         error = true,
                     )
                 }

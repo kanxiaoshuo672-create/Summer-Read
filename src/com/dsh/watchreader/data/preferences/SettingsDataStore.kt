@@ -92,11 +92,7 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
         return next
     }
 
-    fun fontName(value: Int): String = when (value) {
-        0 -> "系统"
-        2 -> "宋体"
-        else -> "黑体"
-    }
+    fun fontName(value: Int): String = readingFontName(value)
 
     private fun autoSpeed(prefs: SharedPreferences): Int {
         val stored = prefs.getInt(ReadingPreferenceKeys.AUTO_SPEED, AUTO_SPEED_DEFAULT)
@@ -140,4 +136,11 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
         private const val CROWN_STEP = 10
         private const val HAPTIC_DEFAULT = 60
     }
+}
+
+/** 字体名是界面文案，不依赖 SharedPreferences；旧 Prefs 门面也委托这里。 */
+internal fun readingFontName(value: Int): String = when (value) {
+    0 -> "系统"
+    2 -> "宋体"
+    else -> "黑体"
 }

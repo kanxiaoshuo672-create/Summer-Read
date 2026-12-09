@@ -1,10 +1,14 @@
 package com.dsh.watchreader.lifecycle
 
+import com.dsh.watchreader.diagnostics.AppLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * 页面和对话框本身依赖 Android View，无法在普通单元测试里实例化；这里覆盖它们
  * 共用的附着/脱离语义：重复 attach 不叠加收集、detach 取消收集、重新 attach 恢复。
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class LifecycleScopeTest {
     private fun scope() = LifecycleScope("test") {
         CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -59,6 +64,24 @@ class LifecycleScopeTest {
         // 两次 attach 各收到一次当前值，但只有最新作用域会收到后续 emission。
         assertEquals("exactly one live collector after duplicate attach", 3, updates.get())
         lifecycle.cancel()
+    }
+
+    @Test
+    fun collectorFailureIsLoggedWithoutEscapingTheScope() = runBlocking {
+        Dispatchers.setMain(Dispatchers.Unconfined)
+        val messages = mutableListOf<String>()
+        AppLog.sink = { _, tag, message, _ -> messages.add("$tag:$message") }
+        try {
+            val lifecycle = LifecycleScope("test")
+            lifecycle.start()
+            lifecycle.launch { throw IllegalStateException("collector boom") }
+            assertTrue(messages.any { it.contains("test collector failed") })
+            assertTrue(lifecycle.isActive())
+            lifecycle.cancel()
+        } finally {
+            AppLog.sink = null
+            Dispatchers.resetMain()
+        }
     }
 
     @Test

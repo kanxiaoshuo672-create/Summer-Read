@@ -360,4 +360,65 @@ class TransferServerTest {
         assertFalse(listed.contains("a.txt"))
         assertTrue(listed.contains("b.epub"))
     }
+
+    @Test
+    fun chunkedUploadRejectsNegativeChunkAndLeavesNoFile() {
+        start()
+        val head = ("POST /upload" + tokenQuery("filename=negative.txt") + " HTTP/1.1\r\n" +
+            "Host: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n").toByteArray(Charsets.US_ASCII)
+        val response = parse(rawExchange(head + "-1\r\nabc\r\n0\r\n\r\n".toByteArray(Charsets.US_ASCII)))
+        assertEquals(400, response.status)
+        assertFalse(File(books, "negative.txt").exists())
+        assertTrue(books.listFiles().orEmpty().none { it.name.startsWith(".upload-") })
+    }
+
+    @Test
+    fun chunkedUploadRejectsBadDelimiterAndEmptyBody() {
+        start()
+        val badDelimiter = ("POST /upload" + tokenQuery("filename=bad.txt") + " HTTP/1.1\r\n" +
+            "Host: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n").toByteArray(Charsets.US_ASCII) +
+            "5\r\nhelloX\r\n0\r\n\r\n".toByteArray(Charsets.US_ASCII)
+        assertEquals(400, parse(rawExchange(badDelimiter)).status)
+        assertFalse(File(books, "bad.txt").exists())
+
+        val empty = ("POST /upload" + tokenQuery("filename=empty.txt") + " HTTP/1.1\r\n" +
+            "Host: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n").toByteArray(Charsets.US_ASCII) +
+            "0\r\n\r\n".toByteArray(Charsets.US_ASCII)
+        val emptyResponse = parse(rawExchange(empty))
+        assertEquals(400, emptyResponse.status)
+        assertFalse(File(books, "empty.txt").exists())
+    }
+
+    @Test
+    fun chunkedUploadRejectsOversizedChunkBeforeReadingBody() {
+        start()
+        val head = ("POST /upload" + tokenQuery("filename=oversize.txt") + " HTTP/1.1\r\n" +
+            "Host: 127.0.0.1\r\nTransfer-Encoding: chunked\r\n\r\n").toByteArray(Charsets.US_ASCII)
+        val response = parse(rawExchange(head + "100000000\r\n".toByteArray(Charsets.US_ASCII)))
+        assertEquals(413, response.status)
+        assertFalse(File(books, "oversize.txt").exists())
+    }
+
+    @Test
+    fun ambiguousBodyFramingIsRejectedBeforeUpload() {
+        start()
+        val response = parse(rawExchange(("POST /upload" + tokenQuery("filename=ambig.txt") + " HTTP/1.1\r\n" +
+            "Host: 127.0.0.1\r\nContent-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n" +
+            "4\r\ntest\r\n0\r\n\r\n").toByteArray(Charsets.US_ASCII)))
+        assertEquals(400, response.status)
+        assertFalse(File(books, "ambig.txt").exists())
+    }
+
+    @Test
+    fun unsupportedTransferEncodingAndPathTraversalNameAreRejectedSafely() {
+        start()
+        val unsupported = parse(rawExchange(("POST /upload" + tokenQuery("filename=a.txt") + " HTTP/1.1\r\n" +
+            "Host: 127.0.0.1\r\nTransfer-Encoding: gzip\r\n\r\n").toByteArray(Charsets.US_ASCII)))
+        assertEquals(400, unsupported.status)
+
+        val traversal = exchange("/upload" + tokenQuery("filename=..%2Foutside.txt"), "POST", "safe".toByteArray())
+        assertEquals(200, traversal.status)
+        assertEquals("safe", File(books, "outside.txt").readText())
+        assertFalse(File(books.parentFile, "outside.txt").exists())
+    }
 }

@@ -10,6 +10,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
+import com.dsh.watchreader.data.preferences.SettingsDataStore
 import com.dsh.watchreader.repository.SettingsRepository
 import java.util.Locale
 
@@ -96,7 +97,7 @@ class Ui private constructor() {
             val m = c.resources.displayMetrics
             val width = Math.min(m.widthPixels, m.heightPixels)
             val base = (if (width <= 0) FALLBACK_DIAMETER_PX else width) / DESIGN_WIDTH
-            val scale = SettingsRepository.get(c).current.dpi / Prefs.DPI_BASE.toFloat()
+            val scale = SettingsRepository.get(c).current.dpi / SettingsDataStore.DPI_BASE.toFloat()
             return Math.max(1.2f, Math.min(4.5f, base * scale))
         }
 

@@ -45,7 +45,6 @@ import com.dsh.watchreader.data.BookFileCoordinator;
 import com.dsh.watchreader.backup.ReadingRestoreResult;
 import com.dsh.watchreader.diagnostics.AppLog;
 
-import static com.dsh.watchreader.TransferHttpCodec.readLine;
 import static com.dsh.watchreader.TransferHttpCodec.readRequest;
 import static com.dsh.watchreader.TransferHttpCodec.urlDecode;
 import static com.dsh.watchreader.TransferHttpCodec.writeBody;
@@ -76,7 +75,6 @@ public class TransferServer {
 
     private static final String TAG = "Transfer";
     private static final long STOP_WAIT_MS = 2_000L;
-    private static final int MAX_CHUNKS = 1_000_000;
 
     /** 可注入的并发/超时参数，测试可以缩小上限与时限。 */
     public static final class Config {
@@ -694,7 +692,9 @@ public class TransferServer {
         if (lengthHeader != null) {
             try {
                 declared = Long.parseLong(lengthHeader.trim());
-            } catch (NumberFormatException ignored) {
+            } catch (NumberFormatException error) {
+                writeJson(out, 400, "error", "文件长度无效");
+                return;
             }
         }
         boolean chunked = "chunked".equalsIgnoreCase(req.headers.get("transfer-encoding"));
@@ -713,90 +713,48 @@ public class TransferServer {
         // Report a late name conflict after the bounded request body is consumed.
         // Closing with unread bytes can hide the 409 behind a TCP reset on large uploads.
         File temp = File.createTempFile(".upload-", ".tmp", dir);
-        long total = 0;
-        boolean overflow = false;
-        boolean aborted = false;
+        boolean overflow;
+        long total;
         notifyUploadStarted(own, name, declared);
         try {
+            final long[] progress = new long[] {0, -1};
             try (FileOutputStream fos = new FileOutputStream(temp)) {
-                byte[] buf = new byte[32768];
-                long lastNotify = 0;
-                int lastPercent = -1;
-                if (chunked) {
-                    int chunks = 0;
-                    while (true) {
-                        checkDeadline(deadline);
-                        if (!own.running) {
-                            aborted = true;
-                            break;
-                        }
-                        if (++chunks > MAX_CHUNKS) throw new IOException("too many chunks");
-                        String line = readLine(in);
-                        if (line == null) throw new IOException("chunk size missing");
-                        int semi = line.indexOf(';');
-                        String hex = (semi >= 0 ? line.substring(0, semi) : line).trim();
-                        long chunkSize;
-                        try {
-                            chunkSize = Long.parseLong(hex, 16);
-                        } catch (NumberFormatException error) {
-                            throw new IOException("bad chunk size");
-                        }
-                        if (chunkSize == 0) {
-                            while (true) {
-                                checkDeadline(deadline);
-                                String trailer = readLine(in);
-                                if (trailer == null || trailer.isEmpty()) break;
+                TransferUploadBody.Result result = TransferUploadBody.copy(
+                        req, in, fos, maxBytes, deadline,
+                        new TransferUploadBody.Sink() {
+                            @Override
+                            public void checkAbort() throws IOException {
+                                if (!own.running) throw new TransferUploadBody.AbortedException();
                             }
-                            break;
-                        }
-                        long left = chunkSize;
-                        while (left > 0) {
-                            checkDeadline(deadline);
-                            int n = in.read(buf, 0, (int) Math.min(buf.length, left));
-                            if (n < 0) throw new IOException("unexpected eof");
-                            fos.write(buf, 0, n);
-                            total += n;
-                            left -= n;
-                            if (total > maxBytes) {
-                                overflow = true;
-                                break;
+
+                            @Override
+                            public void onProgress(long bytes, long expected, boolean isChunked) {
+                                progress[0] = notifyProgress(
+                                        own, name, bytes, expected, progress[0], (int) progress[1]);
+                                progress[1] = percentOf(bytes, expected);
                             }
-                            lastNotify = notifyProgress(own, name, total, declared, lastNotify, lastPercent);
-                            lastPercent = percentOf(total, declared);
-                            if (!own.running) {
-                                aborted = true;
-                                break;
-                            }
-                        }
-                        if (overflow || aborted) break;
-                        readLine(in); // 分块末尾的 \r\n
-                    }
-                } else {
-                    long left = declared;
-                    while (left > 0) {
-                        checkDeadline(deadline);
-                        int n = in.read(buf, 0, (int) Math.min(buf.length, left));
-                        if (n < 0) break;
-                        fos.write(buf, 0, n);
-                        total += n;
-                        left -= n;
-                        if (total > maxBytes) {
-                            overflow = true;
-                            break;
-                        }
-                        lastNotify = notifyProgress(own, name, total, declared, lastNotify, lastPercent);
-                        lastPercent = percentOf(total, declared);
-                        if (!own.running) {
-                            aborted = true;
-                            break;
-                        }
-                    }
-                }
+                        });
+                overflow = result.overflow;
+                total = result.total;
             }
-        } catch (SocketTimeoutException error) {
+        } catch (TransferUploadBody.AbortedException aborted) {
             temp.delete();
             notifyUploadAborted(own);
-            throw error;
+            return;
+        } catch (TransferUploadBody.BadChunkException malformed) {
+            temp.delete();
+            notifyUploadAborted(own);
+            writeJson(out, 400, "error", "上传格式错误");
+            return;
+        } catch (TransferUploadBody.IncompleteBodyException incomplete) {
+            temp.delete();
+            notifyUploadAborted(own);
+            writeJson(out, 400, "error", "文件传输中断，已取消保存");
+            return;
+        } catch (SocketTimeoutException timeout) {
+            temp.delete();
+            notifyUploadAborted(own);
+            throw timeout;
         } catch (Exception error) {
             temp.delete();
             notifyUploadAborted(own);
@@ -816,15 +774,17 @@ public class TransferServer {
             writeJson(out, 413, "error", "文件超过 " + Limits.sizeLabel(maxBytes) + " 上传上限");
             return;
         }
-        if (aborted) {
+        if (total <= 0) {
             temp.delete();
             notifyUploadAborted(own);
+            writeJson(out, 400, "error", "文件为空");
             return;
         }
-        if (!chunked && total < declared) {
+        // A stop() can race with the last byte. Never publish a partial upload after
+        // this Session has been detached, even if the write loop just finished.
+        if (!isCurrent(own)) {
             temp.delete();
             notifyUploadAborted(own);
-            writeJson(out, 400, "error", "文件传输中断，已取消保存");
             return;
         }
 
