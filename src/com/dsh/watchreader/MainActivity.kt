@@ -10,17 +10,19 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Bundle
-import android.os.Parcelable
 import android.os.SystemClock
 import android.text.TextPaint
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import com.dsh.watchreader.imports.ImportIntentHandler
+import com.dsh.watchreader.navigation.AppNavigator
+import com.dsh.watchreader.navigation.LibraryViewport
+import com.dsh.watchreader.navigation.ScreenStateManager
 import com.dsh.watchreader.repository.ReaderRepository
 import com.dsh.watchreader.repository.SettingsRepository
 import com.dsh.watchreader.backup.ReadingRestoreResult
@@ -53,7 +55,7 @@ open class MainActivity : ComponentActivity() {
     @get:JvmName("readerRepository")
     internal val repository by lazy { ReaderRepository(applicationContext) }
     private val hostModel by lazy {
-        model { ReaderHostViewModel(repository.catalog, repository.reading, repository.bookmarks, settings) }
+        model { ReaderHostViewModel(repository.catalog, repository.reading, repository.bookmarks, settings, repository::newReadingSession) }
     }
     internal val importModel by lazy { model { ImportViewModel(repository.imports) } }
     internal val backupModel by lazy { model { BackupViewModel(repository.backup) } }
@@ -64,15 +66,17 @@ open class MainActivity : ComponentActivity() {
     internal fun bookDetailsModel(name: String) = model { BookDetailsViewModel(repository.catalog, name) }
     internal fun bookSearchModel(name: String) = model { BookSearchViewModel(repository.catalog, name) }
     private val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private var readerView: ReaderView? = null
-    private var restoredScreen: Bundle? = null
+    private val screenState = ScreenStateManager()
+    private val navigator by lazy {
+        AppNavigator(this, hostModel, importModel, screenState)
+    }
+    private val importHandler by lazy { ImportIntentHandler(this, navigator) }
     private var bookSearchDialog: Dialog? = null
     private var renderOpening: Job? = null
     @JvmField var libraryScroll: Int = 0
     @JvmField var libraryAnchor: String? = null
     @JvmField var libraryAnchorFraction: Float = 0f
 
-    private var incomingImportConsumed = false
     private var transferWifiLock: WifiManager.WifiLock? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -82,30 +86,29 @@ open class MainActivity : ComponentActivity() {
         root = container
         setContentView(container)
         applyThemeBackground()
-        incomingImportConsumed = savedInstanceState?.getBoolean(STATE_IMPORT_CONSUMED, false) ?: false
-        libraryScroll = savedInstanceState?.getInt(STATE_LIBRARY_SCROLL) ?: 0
-        libraryAnchor = savedInstanceState?.getString(STATE_LIBRARY_ANCHOR)
-        libraryAnchorFraction = savedInstanceState?.getFloat(STATE_LIBRARY_FRACTION) ?: 0f
+        val restored = screenState.read(savedInstanceState)
+        importHandler.restoreConsumed(restored.importConsumed)
+        libraryScroll = restored.library.scroll
+        libraryAnchor = restored.library.anchor
+        libraryAnchorFraction = restored.library.fraction
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (screen?.onBack() == true) return
-                if (screen !is LibraryView) showLibrary() else {
-                    isEnabled = false
-                    try {
-                        onBackPressedDispatcher.onBackPressed()
-                    } finally {
-                        isEnabled = true
-                    }
+                if (navigator.handleBack()) return
+                isEnabled = false
+                try {
+                    onBackPressedDispatcher.onBackPressed()
+                } finally {
+                    isEnabled = true
                 }
             }
         })
         if (!hostModel.onboardingDone()) {
             setScreen(OnboardingView(this, Runnable {
                 hostModel.finishOnboarding()
-                resumeReadingOrLibrary()
+                if (!importHandler.consume()) navigator.restoreOrResume(null)
             }))
-        } else if (!consumeIncomingImport() && !restoreScreen(savedInstanceState?.getBundle(STATE_SCREEN))) {
-            resumeReadingOrLibrary()
+        } else if (!importHandler.consume()) {
+            navigator.restoreOrResume(restored.screen)
         }
     }
 
@@ -121,208 +124,32 @@ open class MainActivity : ComponentActivity() {
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
-        outState.putBoolean(STATE_IMPORT_CONSUMED, incomingImportConsumed)
-        outState.putInt(STATE_LIBRARY_SCROLL, libraryScroll)
-        outState.putString(STATE_LIBRARY_ANCHOR, libraryAnchor)
-        outState.putFloat(STATE_LIBRARY_FRACTION, libraryAnchorFraction)
-        outState.putBundle(STATE_SCREEN, saveScreen())
+        screenState.write(
+            outState,
+            navigator.currentSnapshot(),
+            LibraryViewport(libraryScroll, libraryAnchor, libraryAnchorFraction),
+            importHandler.consumed,
+        )
         super.onSaveInstanceState(outState)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        incomingImportConsumed = false
+        importHandler.resetConsumed()
         // The onboarding completion callback consumes the latest incoming intent.
-        if (hostModel.onboardingDone()) consumeIncomingImport()
+        if (hostModel.onboardingDone()) importHandler.consume()
     }
 
-    private fun consumeIncomingImport(): Boolean {
-        if (incomingImportConsumed) return false
-        val intent = intent ?: return false
-        when (intent.action) {
-            Intent.ACTION_SEND, Intent.ACTION_SEND_MULTIPLE, Intent.ACTION_VIEW -> Unit
-            else -> return false
-        }
-        incomingImportConsumed = true
-        val uris = importUris(intent)
-        if (uris.isEmpty()) {
-            showLibrary()
-            importMessage("没有可读取的书籍文件，请在文件管理器中选择 TXT / EPUB 后分享")
-        } else {
-            startImport(null, uris)
-        }
-        return true
-    }
+    open fun setScreen(next: Screen) = navigator.setScreen(next)
 
-    private fun resumeReadingOrLibrary() {
-        if (consumeIncomingImport()) return
-        val resume = hostModel.resumeBook()
-        if (resume != null) {
-            openBook(resume)
-        } else {
-            showLibrary()
-        }
-    }
+    open fun showLibrary() = navigator.showLibrary()
 
-    private fun saveScreen() = restoredScreen?.let(::Bundle) ?: Bundle().apply {
-        putString(STATE_ROUTE, when (val page = screen) {
-            is LibraryView -> "library"
-            is LoadingView -> "loading"
-            is ReaderView -> "reader"
-            is ReaderMenuView -> {
-                putBoolean(STATE_AUTO, page.autoOnReturn)
-                "readerMenu"
-            }
-            is TocView -> "toc"
-            is BookmarkView -> "bookmarks"
-            is AllBookmarksView -> "allBookmarks"
-            is BookMenuView -> {
-                putString(STATE_BOOK, page.name)
-                "bookMenu"
-            }
-            is ReadingStatsView -> "stats"
-            is SettingsView -> {
-                putFloat(STATE_SETTINGS_SCROLL, page.scrollRatio())
-                "settings"
-            }
-            is BackupView -> "backup"
-            is TransferHubView -> "transfer"
-            is ImportView -> "import"
-            is UploadView -> "upload"
-            is OnboardingView -> if (hostModel.onboardingDone()) "guide" else null
-            else -> null
-        })
-        putBoolean(STATE_FROM_READER, readerView != null)
-        if (screen is LoadingView || screen == null) {
-            val request = when (val state = hostModel.openState.value) {
-                is OpenState.Loading -> state.request
-                is OpenState.Ready -> state.request
-                else -> null
-            }
-            if (request != null) {
-                putString(STATE_ROUTE, "loading")
-                putString(STATE_BOOK, request.name)
-                putInt(STATE_CHAPTER, request.chapter)
-                putInt(STATE_OFFSET, request.offset)
-            }
-        }
-    }
+    fun openBook(name: String) = navigator.openBook(name)
 
-    private fun restoreScreen(state: Bundle?): Boolean {
-        val route = state?.getString(STATE_ROUTE) ?: return false
-        when {
-            route == "loading" -> {
-                if (hostModel.openState.value is OpenState.Idle) {
-                    val name = state.getString(STATE_BOOK) ?: return false
-                    openBookAt(name, state.getInt(STATE_CHAPTER, -1), state.getInt(STATE_OFFSET))
-                }
-            }
-            state.getBoolean(STATE_FROM_READER) -> {
-                if (hostModel.openState.value is OpenState.Idle) {
-                    val name = hostModel.resumeBook() ?: return false
-                    openBook(name)
-                }
-                restoredScreen = state
-            }
-            else -> setScreen(restorePage(state, null) ?: return false)
-        }
-        return true
-    }
+    fun openBookAt(name: String, chapter: Int, offset: Int) = navigator.openBookAt(name, chapter, offset)
 
-    private fun restorePage(state: Bundle, reader: ReaderView?, book: Book? = null): Screen? {
-        val back = Runnable { if (reader != null) setScreen(reader) else showLibrary() }
-        fun settingsPage() = SettingsView(this, back, state.getFloat(STATE_SETTINGS_SCROLL, -1f))
-        return when (state.getString(STATE_ROUTE)) {
-            "library" -> LibraryView(this)
-            "reader" -> reader
-            "readerMenu" -> ReaderMenuView(this, checkNotNull(reader), checkNotNull(book), state.getBoolean(STATE_AUTO))
-            "toc" -> {
-                checkNotNull(reader)
-                TocView(this, book, reader.chapterIndex(), TocView.Callback { chapter ->
-                    reader.openChapter(chapter)
-                    setScreen(reader)
-                }, reader)
-            }
-            "bookmarks" -> BookmarkView(this, checkNotNull(reader), checkNotNull(book), back)
-            "allBookmarks" -> AllBookmarksView(this)
-            "bookMenu" -> state.getString(STATE_BOOK)?.let { name -> BookMenuView(this, name) }
-            "stats" -> ReadingStatsView(this)
-            "settings" -> settingsPage()
-            "backup" -> BackupView(this, Runnable { setScreen(settingsPage()) })
-            "guide" -> OnboardingView(this, Runnable { setScreen(settingsPage()) })
-            "transfer" -> TransferHubView(this)
-            "import" -> ImportView(this, TransferHubView(this))
-            "upload" -> UploadView(this, TransferHubView(this))
-            else -> null
-        }
-    }
-
-    open fun setScreen(next: Screen) {
-        val old = screen
-        if (old === next) return
-        dismissBookSearch()
-        if (old is ImportView) importModel.reset()
-        if (old is LoadingView && next !is ReaderView && next !is LoadingView && readerView == null) {
-            hostModel.closeBook()
-        }
-        if (old is UploadView && next !is UploadView) stopServer()
-        screen = next
-        val container = checkNotNull(root)
-        if (old != null) {
-            old.visibility = View.GONE
-            container.removeView(old)
-            old.clearModels()
-        }
-        container.addView(next, FrameLayout.LayoutParams(-1, -1))
-        next.visibility = View.VISIBLE
-        next.setBackgroundColor(Ui.palette(this)[0])
-        next.requestLayout()
-        container.requestLayout()
-        container.invalidate()
-        next.onShown()
-        next.requestFocus()
-    }
-
-    open fun showLibrary() {
-        setScreen(LibraryView(this))
-        closeReading()
-    }
-
-    private fun closeReading() {
-        readerView?.clearModels()
-        readerView = null
-        restoredScreen = null
-        hostModel.closeBook()
-    }
-
-    fun openBook(name: String) = openBookAt(name, -1, 0)
-
-    fun openBookAt(name: String, chapter: Int, offset: Int) {
-        if (screen !is LoadingView) setScreen(LoadingView(this))
-        closeReading()
-        hostModel.openBook(name, chapter, offset)
-    }
-
-    private fun showOpenState(state: OpenState) {
-        if (isFinishing || isDestroyed || hostModel.openState.value !== state) return
-        when (state) {
-            OpenState.Idle -> Unit
-            is OpenState.Loading -> if (screen !is LoadingView) setScreen(LoadingView(this))
-            is OpenState.Ready -> {
-                if (readerView != null) return
-                val reader = ReaderView(this, state.book, state.reader)
-                readerView = reader
-                val saved = restoredScreen
-                restoredScreen = null
-                setScreen(saved?.let { restorePage(it, reader, state.book) } ?: reader)
-            }
-            is OpenState.Failed -> {
-                Toast.makeText(this, state.message, Toast.LENGTH_LONG).show()
-                showLibrary()
-            }
-        }
-    }
+    private fun showOpenState(state: OpenState) = navigator.showOpenState(state)
 
     internal fun showBookSearch(dialog: Dialog) {
         dismissBookSearch()
@@ -334,7 +161,7 @@ open class MainActivity : ComponentActivity() {
         if (bookSearchDialog === dialog) bookSearchDialog = null
     }
 
-    private fun dismissBookSearch() {
+    internal fun dismissBookSearch() {
         bookSearchDialog?.dismiss()
         bookSearchDialog = null
     }
@@ -353,63 +180,17 @@ open class MainActivity : ComponentActivity() {
         checkNotNull(root).setBackgroundColor(Ui.palette(this)[0])
     }
 
-    open fun pickFolder() {
-        try {
-            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivityForResult(picker, REQ_IMPORT_TREE)
-        } catch (_: Exception) {
-            importMessage("当前手表没有文件夹选择器，请用传书导入")
-        }
-    }
+    open fun pickFolder() = importHandler.pickFolder()
 
-    open fun pickFiles() {
-        try {
-            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("text/plain", "application/epub+zip", "application/octet-stream"))
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivityForResult(picker, REQ_IMPORT_FILES)
-        } catch (_: Exception) {
-            importMessage("当前手表没有文件选择器，请用传书导入")
-        }
-    }
+    open fun pickFiles() = importHandler.pickFiles()
 
-    open fun pickOtherFiles() {
-        try {
-            // Some file managers label EPUB as zip/octet-stream. Validate filenames after picking.
-            val picker = Intent(Intent.ACTION_GET_CONTENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*")
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivityForResult(Intent.createChooser(picker, "选择文件管理器（支持多选）"), REQ_IMPORT_FILES)
-        } catch (_: Exception) {
-            importMessage("没有可用的文件管理器，可在其他文件管理器中多选后分享给 Summer Read")
-        }
-    }
-
-    private fun importMessage(message: String) {
-        runOnUiThread {
-            val view = screen as? ImportView
-            if (view != null) view.onMessage(message)
-            else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-        }
-    }
+    open fun pickOtherFiles() = importHandler.pickOtherFiles()
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (data != null && importHandler.onActivityResult(requestCode, resultCode, data)) return
         if (resultCode != RESULT_OK || data == null) return
-        when (requestCode) {
-            REQ_IMPORT_TREE -> data.data?.let { startImport(it, emptyList()) }
-            REQ_RESTORE_STATS -> data.data?.let { restoreStats(it) }
-            REQ_IMPORT_FILES -> {
-                val uris = importUris(data)
-                if (uris.isNotEmpty()) startImport(null, uris)
-            }
-        }
+        if (requestCode == REQ_RESTORE_STATS) data.data?.let { restoreStats(it) }
     }
 
     open fun pickStatsFile() {
@@ -436,16 +217,7 @@ open class MainActivity : ComponentActivity() {
         backupModel.restore(uri)
     }
 
-    open fun cancelImport() {
-        (screen as? ImportView)?.cancelImport()
-    }
-
-    private fun startImport(tree: Uri?, uris: List<Uri>) {
-        if (isFinishing || isDestroyed) return
-        if (screen !is ImportView) setScreen(ImportView(this, TransferHubView(this)))
-        closeReading()
-        (screen as ImportView).startImport(tree, uris)
-    }
+    open fun cancelImport() = importHandler.cancelImport()
 
     private fun holdTransferWifi() {
         if (transferWifiLock?.isHeld == true) return
@@ -545,12 +317,11 @@ open class MainActivity : ComponentActivity() {
         viewScope.cancel()
         dismissBookSearch()
         stopServer()
+        navigator.releaseViews()
         val old = screen
         screen = null
         root?.removeAllViews()
         old?.clearModels()
-        readerView?.clearModels()
-        readerView = null
         root = null
         super.onDestroy()
     }
@@ -613,54 +384,6 @@ open class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val REQ_IMPORT_TREE = 1201
-        private const val REQ_IMPORT_FILES = 1202
         private const val REQ_RESTORE_STATS = 1203
-        private const val STATE_IMPORT_CONSUMED = "incomingImportConsumed"
-        private const val STATE_SCREEN = "screen"
-        private const val STATE_ROUTE = "route"
-        private const val STATE_FROM_READER = "fromReader"
-        private const val STATE_BOOK = "book"
-        private const val STATE_CHAPTER = "chapter"
-        private const val STATE_OFFSET = "offset"
-        private const val STATE_AUTO = "auto"
-        private const val STATE_SETTINGS_SCROLL = "settingsScroll"
-        private const val STATE_LIBRARY_SCROLL = "libraryScroll"
-        private const val STATE_LIBRARY_ANCHOR = "libraryAnchor"
-        private const val STATE_LIBRARY_FRACTION = "libraryFraction"
-
-        /** Merge provider conventions without importing one URI twice. Accept local schemes only. */
-        private fun importUris(data: Intent): List<Uri> {
-            val unique = LinkedHashSet<Uri>()
-            try {
-                val clip = data.clipData
-                if (clip != null) {
-                    for (i in 0 until clip.itemCount) addImportUri(unique, clip.getItemAt(i).uri)
-                }
-                val stream = data.getParcelableExtra<Parcelable>(Intent.EXTRA_STREAM)
-                if (stream is Uri) addImportUri(unique, stream)
-            } catch (_: RuntimeException) {
-            }
-            try {
-                val streams: List<*>? = data.getParcelableArrayListExtra<Parcelable>(Intent.EXTRA_STREAM)
-                if (streams != null) {
-                    for (stream in streams) {
-                        if (stream is Uri) addImportUri(unique, stream)
-                    }
-                }
-            } catch (_: RuntimeException) {
-            }
-            addImportUri(unique, data.data)
-            return unique.toList()
-        }
-
-        private fun addImportUri(out: MutableSet<Uri>, uri: Uri?) {
-            if (uri == null || out.size >= Limits.MAX_IMPORT_FILES) return
-            val scheme = uri.scheme
-            if ("content".equals(scheme, ignoreCase = true) || "file".equals(scheme, ignoreCase = true)) {
-                out.add(uri.normalizeScheme())
-            }
-        }
-
     }
 }

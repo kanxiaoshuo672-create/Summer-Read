@@ -155,7 +155,7 @@ public class ReaderView extends Screen {
     @Override
     protected boolean swipeBackEnabled() { return false; }
 
-    int chapterIndex() { return model.getCurrent().getChapter(); }
+    public int chapterIndex() { return model.getCurrent().getChapter(); }
 
     /** 阅读菜单用：跳到上一章/下一章并留在阅读页。 */
     void menuPrevChapter() { prevChapter(); }
@@ -232,7 +232,7 @@ public class ReaderView extends Screen {
         autoOnReturn = on;
     }
 
-    void openChapter(int chapter) {
+    public void openChapter(int chapter) {
         goToChapter(chapter, 0);
     }
 
