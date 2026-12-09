@@ -9,6 +9,12 @@ class Limits private constructor() {
         const val WEB_BYTES = 50L * 1024L * 1024L
         const val SAF_BYTES = 200L * 1024L * 1024L
         const val TRANSFER_SOCKET_TIMEOUT_MS = 30_000
+        const val TRANSFER_HEADER_TIMEOUT_MS = 15_000
+        const val TRANSFER_REQUEST_TIMEOUT_MS = 180_000
+        const val TRANSFER_MAX_CLIENTS = 16
+        const val TRANSFER_WORKERS = 4
+        const val TRANSFER_QUEUE = 8
+        const val TRANSFER_UPLOAD_LOCK_MS = 2_000
 
         // 统一阅读数据备份（format 2）的边界。旧 format 1 共用字节/天数/书籍上限。
         const val MAX_READING_BACKUP_BYTES = 2L * 1024L * 1024L

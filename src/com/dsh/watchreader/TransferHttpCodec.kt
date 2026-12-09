@@ -137,6 +137,7 @@ internal object TransferHttpCodec {
         409 -> "Conflict"
         413 -> "Payload Too Large"
         500 -> "Internal Server Error"
+        503 -> "Service Unavailable"
         else -> "OK"
     }
 
