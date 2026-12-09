@@ -3,12 +3,15 @@
 No Android SDK, adb, Gradle, network or third-party Python dependencies needed.
 """
 import argparse
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'src/com/dsh/watchreader/ChineseTypography.java'
+SOURCE = 'src/com/dsh/watchreader/ChineseTypography'
+KOTLIN_SOURCE = SOURCE + '.kt'
+JAVA_SOURCE = SOURCE + '.java'
 STUBS = {
 'android/graphics/Paint.java': '''package android.graphics;
 public class Paint {
@@ -151,22 +154,33 @@ public class StaticLayout extends Layout {
 }
 
 
-def run(label, source):
+def run(label, source_name, source):
     with tempfile.TemporaryDirectory(prefix='typography-jvm-') as tmp:
         base = Path(tmp)
         for name, content in STUBS.items():
             path = base / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding='utf-8')
-        prod = base / SOURCE
+        prod = base / source_name
         prod.parent.mkdir(parents=True, exist_ok=True)
         prod.write_text(source, encoding='utf-8')
-        test = base / 'TypographyTest.java'
-        test.write_text((Path(__file__).parent / 'TypographyTest.java').read_text(encoding='utf-8'), encoding='utf-8')
+        test = Path(__file__).with_name('TypographyTest.java')
         classes = base / 'classes'
-        subprocess.run(['javac', '-encoding', 'UTF-8', '-d', str(classes), *map(str,base.rglob('*.java'))], check=True)
+        javac = ['javac', '-encoding', 'UTF-8', '-d', str(classes)]
+        stubs = [str(base / name) for name in STUBS]
+        if prod.suffix == '.kt':
+            subprocess.run([*javac, *stubs], check=True)
+            kotlin_classes = base / 'kotlin-classes'
+            subprocess.run(['kotlinc', '-classpath', str(classes), '-d', str(kotlin_classes), str(prod)], check=True)
+            classpath = os.pathsep.join(map(str, (classes, kotlin_classes)))
+            subprocess.run([*javac, '-classpath', classpath, str(test)], check=True)
+            launcher = 'kotlin'
+        else:
+            subprocess.run([*javac, *stubs, str(prod), str(test)], check=True)
+            classpath = str(classes)
+            launcher = 'java'
         print('\n=== ' + label + ' ===', flush=True)
-        result = subprocess.run(['java', '-cp', str(classes), 'com.dsh.watchreader.TypographyTest'], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        result = subprocess.run([launcher, '-cp', classpath, 'com.dsh.watchreader.TypographyTest'], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         print(result.stdout, end='', flush=True)
         return result
 
@@ -177,15 +191,21 @@ def main():
     args=parser.parse_args()
     if args.compare_head:
         revision=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
-        original=subprocess.check_output(['git','show','HEAD:'+SOURCE],cwd=ROOT,text=True)
-        before=run('original git HEAD '+revision,original)
+        sources = subprocess.check_output(
+            ['git', 'ls-tree', '-r', '--name-only', revision, KOTLIN_SOURCE, JAVA_SOURCE], cwd=ROOT, text=True
+        ).splitlines()
+        original_path = next((path for path in (KOTLIN_SOURCE, JAVA_SOURCE) if path in sources), None)
+        if original_path is None:
+            raise SystemExit('ERROR: HEAD has no ChineseTypography source')
+        original = subprocess.check_output(['git', 'show', f'{revision}:{original_path}'], cwd=ROOT, text=True)
+        before = run('original git HEAD ' + revision, original_path, original)
         if before.returncode == 0:
             raise SystemExit('ERROR: HEAD unexpectedly passed; regression was not reproduced')
-        # Compilation errors never qualify: javac above uses check=True. Require the
+        # Compilation errors never qualify: both compilers use check=True. Require the
         # actual invariant diagnostic, rather than accepting an unrelated crash.
         if 'internal CharacterStyle transition' not in before.stdout:
             raise SystemExit('ERROR: HEAD failed without reproducing the target invariant')
-    after=run('working tree', (ROOT/SOURCE).read_text(encoding='utf-8'))
+    after = run('working tree', KOTLIN_SOURCE, (ROOT / KOTLIN_SOURCE).read_text(encoding='utf-8'))
     if after.returncode:
         raise SystemExit(after.returncode)
     print('PASS: HEAD regression reproduced; working tree passed.' if args.compare_head else 'PASS: working tree passed.')

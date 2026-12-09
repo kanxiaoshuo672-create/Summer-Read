@@ -17,10 +17,8 @@
     <string name="return_library">返回书架</string>
     <string name="return_reader">返回阅读</string>
     <string name="crown_sensitivity">表冠灵敏度</string>
-    <string name="guide_welcome">欢迎使用</string>
     <string name="guide_import">导入你的书</string>
     <string name="guide_read">自在阅读</string>
-    <string name="guide_style">选择喜欢的风格</string>
     <string name="guide_shelf">从书架打开「导入」</string>
     <string name="guide_gestures">简单手势，专注阅读</string>
     <string name="start_reading">开始阅读</string>
@@ -31,14 +29,12 @@
     <string name="data_section">数据</string>
     <string name="back">返回</string>
     <string name="theme">主题</string>
-    <string name="appearance">外观</string>
     <string name="font">字体</string>
     <string name="font_size">字号</string>
     <string name="line_spacing">行距</string>
     <string name="brightness">亮度</string>
     <string name="haptic_strength">震动强度</string>
     <string name="haptic_feedback">震动反馈</string>
-    <string name="style">设计风格</string>
     <string name="guide">使用引导</string>
     <string name="return_bookmark_origin">返回跳转前位置</string>
     <string name="touch_sensitivity">触摸滑动灵敏度</string>

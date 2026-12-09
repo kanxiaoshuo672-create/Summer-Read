@@ -120,15 +120,15 @@
     <div class="card">
         <div class="shelf-head">
             <div>
-                <div class="title">阅读时长备份</div>
-                <div class="desc">导出 JSON / CSV，或恢复之前的备份</div>
+                <div class="title">阅读数据备份</div>
+                <div class="desc">导出进度与时长 JSON / 时长 CSV，或恢复备份</div>
             </div>
         </div>
-        <a class="btn secondary" id="statsJson" download>导出 JSON 备份</a>
-        <a class="btn secondary" id="statsCsv" download>导出 CSV 表格</a>
+        <a class="btn secondary" id="statsJson" download>导出阅读数据 JSON</a>
+        <a class="btn secondary" id="statsCsv" download>导出时长 CSV</a>
         <button class="btn secondary" id="statsRestoreBtn">从文件恢复</button>
         <input type="file" id="statsRestoreInput" accept=".json,application/json" style="display:none">
-        <div class="book-meta" id="statsStatus" style="text-align:center;margin-top:10px;">备份只包含阅读时长，不会改动书籍和阅读位置</div>
+        <div class="book-meta" id="statsStatus" style="text-align:center;margin-top:10px;">v2 恢复会覆盖阅读进度与时长；v1 仅恢复时长，不改动进度</div>
     </div>
 
     <div class="toast" id="toast"></div>
@@ -195,7 +195,7 @@
                 const file = this.files && this.files[0];
                 this.value = '';
                 if (!file) return;
-                if (!confirm('恢复会覆盖手表当前的阅读时长数据，书籍和阅读位置不受影响。继续？')) return;
+                if (!confirm('将覆盖本机阅读进度和统计数据（设置不会改动），继续？')) { statsRestoreInput.value = ''; return; }
                 statsStatus.textContent = '正在恢复…';
                 try {
                     const text = await file.text();
@@ -207,7 +207,7 @@
                     const data = await res.json();
                     if (!res.ok) throw new Error(data.message || ('HTTP ' + res.status));
                     statsStatus.textContent = data.message || '恢复完成';
-                    toast(data.message || '阅读时长已恢复');
+                    toast(data.message || '阅读数据已恢复');
                 } catch (e) {
                     statsStatus.textContent = '恢复失败：' + e.message;
                     toast('恢复失败');

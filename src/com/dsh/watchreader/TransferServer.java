@@ -2,7 +2,6 @@ package com.dsh.watchreader;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -15,7 +14,6 @@ import java.net.InetSocketAddress;
 import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
-import java.net.URLDecoder;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -24,14 +22,22 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Enumeration;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
+
+import com.dsh.watchreader.TransferHttpCodec.Request;
+import com.dsh.watchreader.data.BookFileCoordinator;
+import com.dsh.watchreader.backup.ReadingRestoreResult;
+
+import static com.dsh.watchreader.TransferHttpCodec.readLine;
+import static com.dsh.watchreader.TransferHttpCodec.readRequest;
+import static com.dsh.watchreader.TransferHttpCodec.urlDecode;
+import static com.dsh.watchreader.TransferHttpCodec.writeBody;
+import static com.dsh.watchreader.TransferHttpCodec.writeHead;
+import static com.dsh.watchreader.TransferHttpCodec.writeJson;
 
 /**
  * 局域网无线传书服务（移植自 WatchReader 的 WifiTransferServer / TransferEndpoint）。
@@ -51,11 +57,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  */
 public class TransferServer {
 
-    /** 阅读时长备份由 MainActivity 注入，测试服务器可不设置。 */
+    /** 阅读数据备份由 MainActivity 注入，测试服务器可不设置。 */
     public interface StatsProvider {
         String exportJson() throws Exception;
         String exportCsv() throws Exception;
-        StatsBackup.Result importJson(String json) throws Exception;
+        ReadingRestoreResult importJson(String json) throws Exception;
     }
 
     public interface Listener {
@@ -66,7 +72,6 @@ public class TransferServer {
         void onBookDeleted(String name);
     }
 
-    private static final int MAX_HEAD_BYTES = 64 * 1024;
     private static final char[] TOKEN_ALPHABET =
             "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".toCharArray();
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -282,7 +287,7 @@ public class TransferServer {
             String name = cleanName(req.query.get("filename"));
             if (name == null || !isSupported(name)) {
                 writeJson(out, 400, "error", "请选择 TXT 或 EPUB 文件");
-            } else if (new File(dir, name).exists()) {
+            } else if (BookFileCoordinator.exists(new File(dir, name))) {
                 writeJson(out, 409, "conflict", "书架已有同名书籍：" + name);
             } else {
                 writeJson(out, 200, "ok", "可以上传");
@@ -304,12 +309,8 @@ public class TransferServer {
         }
         String name = cleanName(raw);
         File file = name == null ? null : new File(dir, name);
-        if (file == null || !file.isFile()) {
-            writeJson(out, 404, "error", "书籍不存在");
-            return;
-        }
-        if (!file.delete()) {
-            writeJson(out, 500, "error", "删除失败");
+        if (file == null || !BookFileCoordinator.delete(file)) {
+            writeJson(out, 404, "error", "书籍不存在或删除失败");
             return;
         }
         listener.onBookDeleted(name);
@@ -347,7 +348,7 @@ public class TransferServer {
     private void exportStats(Request req, OutputStream out) throws IOException {
         StatsProvider provider = statsProvider;
         if (provider == null) {
-            writeJson(out, 503, "error", "阅读时长备份暂不可用");
+            writeJson(out, 503, "error", "阅读数据备份暂不可用");
             return;
         }
         boolean csv = "csv".equalsIgnoreCase(req.query.get("format"));
@@ -361,7 +362,7 @@ public class TransferServer {
         String type = csv ? "text/csv; charset=utf-8" : "application/json; charset=utf-8";
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         String ext = csv ? "csv" : "json";
-        String name = "summerread-reading-stats-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
+        String name = "summerread-reading-data-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US)
                 .format(new java.util.Date()) + "." + ext;
         writeHead(out, 200, type, bytes.length,
                 "Content-Disposition: attachment; filename=\"" + name + "\"");
@@ -372,7 +373,7 @@ public class TransferServer {
     private void importStats(Request req, InputStream in, OutputStream out) throws IOException {
         StatsProvider provider = statsProvider;
         if (provider == null) {
-            writeJson(out, 503, "error", "阅读时长备份暂不可用");
+            writeJson(out, 503, "error", "阅读数据备份暂不可用");
             return;
         }
         long length = -1;
@@ -395,18 +396,18 @@ public class TransferServer {
             writeJson(out, 400, "error", "备份文件读取不完整");
             return;
         }
-        StatsBackup.Result r;
+        ReadingRestoreResult r;
         try {
             r = provider.importJson(new String(body, StandardCharsets.UTF_8));
         } catch (Exception e) {
             writeJson(out, 500, "error", "恢复失败");
             return;
         }
-        if (!r.ok) {
-            writeJson(out, 400, "error", r.message);
+        if (!r.getOk()) {
+            writeJson(out, 400, "error", r.getMessage());
             return;
         }
-        writeJson(out, 200, "ok", r.message);
+        writeJson(out, 200, "ok", r.getMessage());
     }
 
     private void upload(Request req, InputStream in, OutputStream out) throws IOException {
@@ -450,7 +451,7 @@ public class TransferServer {
             boolean overwrite = "1".equals(req.query.get("overwrite"));
             // Report a late name conflict after the bounded request body is consumed.
             // Closing with unread bytes can hide the 409 behind a TCP reset on large uploads.
-            File temp = new File(dir, ".upload-" + System.nanoTime() + "-" + token.substring(0, 4) + ".tmp");
+            File temp = File.createTempFile(".upload-", ".tmp", dir);
             long total = 0;
             boolean overflow = false;
             boolean aborted = false;
@@ -553,11 +554,9 @@ public class TransferServer {
             // in one operation; never unlink the previous book to retry a failed rename.
             boolean conflict;
             boolean saved;
-            synchronized (TransferServer.class) {
-                // A local import may have published this name while the upload was in flight.
-                conflict = !overwrite && target.exists();
-                saved = !conflict && temp.renameTo(target);
-            }
+            BookFileCoordinator.Result result = BookFileCoordinator.publish(temp, target, overwrite);
+            conflict = result == BookFileCoordinator.Result.Conflict;
+            saved = result == BookFileCoordinator.Result.Saved;
             if (!saved) {
                 temp.delete();
                 listener.onUploadAborted();
@@ -666,133 +665,8 @@ public class TransferServer {
         return b;
     }
 
-    // ---- HTTP 读写 ----
-
-    private static Request readRequest(InputStream in) throws IOException {
-        ByteArrayOutputStream head = new ByteArrayOutputStream();
-        int b;
-        int p3 = -1, p2 = -1, p1 = -1;
-        while ((b = in.read()) != -1) {
-            head.write(b);
-            if (b == '\n' && p1 == '\r' && p2 == '\n' && p3 == '\r') break;
-            p3 = p2;
-            p2 = p1;
-            p1 = b;
-            if (head.size() > MAX_HEAD_BYTES) return null;
-        }
-        if (head.size() == 0) return null;
-        String text = new String(head.toByteArray(), StandardCharsets.UTF_8);
-        String[] lines = text.split("\r\n");
-        if (lines.length == 0) return null;
-        String[] firstLine = lines[0].split(" ");
-        if (firstLine.length < 2) return null;
-        Request req = new Request();
-        req.method = firstLine[0].toUpperCase(Locale.US);
-        String target = firstLine[1];
-        int q = target.indexOf('?');
-        req.path = q >= 0 ? target.substring(0, q) : target;
-        req.query = parseQuery(q >= 0 ? target.substring(q + 1) : "");
-        for (int i = 1; i < lines.length; i++) {
-            int c = lines[i].indexOf(':');
-            if (c > 0) {
-                req.headers.put(lines[i].substring(0, c).trim().toLowerCase(Locale.US),
-                        lines[i].substring(c + 1).trim());
-            }
-        }
-        return req;
-    }
-
-    private static Map<String, String> parseQuery(String raw) {
-        Map<String, String> query = new LinkedHashMap<String, String>();
-        if (raw == null || raw.isEmpty()) return query;
-        for (String pair : raw.split("&")) {
-            int eq = pair.indexOf('=');
-            String key = eq >= 0 ? pair.substring(0, eq) : pair;
-            String value = eq >= 0 ? pair.substring(eq + 1) : "";
-            String k = urlDecode(key);
-            String v = urlDecode(value);
-            query.put(k == null ? key : k, v == null ? value : v);
-        }
-        return query;
-    }
-
-    private static String urlDecode(String s) {
-        if (s == null) return null;
-        try {
-            return URLDecoder.decode(s, "UTF-8");
-        } catch (Exception e) {
-            return s;
-        }
-    }
-
-    private static String readLine(InputStream in) throws IOException {
-        ByteArrayOutputStream buf = new ByteArrayOutputStream();
-        int b;
-        while ((b = in.read()) != -1) {
-            if (b == '\n') break;
-            if (b != '\r') buf.write(b);
-            if (buf.size() > 8192) throw new IOException("line too long");
-        }
-        if (b == -1 && buf.size() == 0) return null;
-        return new String(buf.toByteArray(), StandardCharsets.US_ASCII);
-    }
-
-    private static void writeJson(OutputStream out, int code, String status, String message) throws IOException {
-        String body = "{\"status\":\"" + status + "\",\"message\":" + jsonString(message) + "}";
-        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-        writeBody(out, code, "application/json; charset=utf-8", bytes);
-    }
-
-    private static void writeBody(OutputStream out, int code, String type, byte[] body) throws IOException {
-        writeHead(out, code, type, body.length);
-        out.write(body);
-        out.flush();
-    }
-
-    private static void writeHead(OutputStream out, int code, String type, long length,
-                                  String... extraHeaders) throws IOException {
-        StringBuilder sb = new StringBuilder();
-        sb.append("HTTP/1.1 ").append(code).append(' ').append(reason(code)).append("\r\n");
-        if (type != null && !type.isEmpty()) sb.append("Content-Type: ").append(type).append("\r\n");
-        if (length >= 0) sb.append("Content-Length: ").append(length).append("\r\n");
-        sb.append("Cache-Control: no-store\r\n");
-        for (String h : extraHeaders) sb.append(h).append("\r\n");
-        sb.append("Connection: close\r\n\r\n");
-        out.write(sb.toString().getBytes(StandardCharsets.US_ASCII));
-    }
-
-    private static String reason(int code) {
-        switch (code) {
-            case 200: return "OK";
-            case 204: return "No Content";
-            case 400: return "Bad Request";
-            case 401: return "Unauthorized";
-            case 404: return "Not Found";
-            case 409: return "Conflict";
-            case 413: return "Payload Too Large";
-            case 500: return "Internal Server Error";
-            default: return "OK";
-        }
-    }
-
     static String jsonString(String s) {
-        if (s == null) return "null";
-        StringBuilder sb = new StringBuilder(s.length() + 2);
-        sb.append('"');
-        for (int i = 0; i < s.length(); i++) {
-            char c = s.charAt(i);
-            switch (c) {
-                case '"': sb.append("\\\""); break;
-                case '\\': sb.append("\\\\"); break;
-                case '\n': sb.append("\\n"); break;
-                case '\r': sb.append("\\r"); break;
-                case '\t': sb.append("\\t"); break;
-                default:
-                    if (c < 0x20) sb.append(String.format(Locale.US, "\\u%04x", (int) c));
-                    else sb.append(c);
-            }
-        }
-        return sb.append('"').toString();
+        return TransferHttpCodec.jsonString(s);
     }
 
     static String localIp() {
@@ -811,12 +685,5 @@ public class TransferServer {
         } catch (Exception ignored) {
         }
         return null;
-    }
-
-    private static class Request {
-        String method;
-        String path;
-        Map<String, String> query = new HashMap<String, String>();
-        Map<String, String> headers = new HashMap<String, String>();
     }
 }

@@ -1,0 +1,57 @@
+package com.dsh.watchreader.engine
+
+import android.text.TextPaint
+import com.dsh.watchreader.Block
+import com.dsh.watchreader.Book
+import com.dsh.watchreader.Chapter
+import com.dsh.watchreader.EpubBook
+import com.dsh.watchreader.TxtBook
+import java.io.File
+import kotlinx.coroutines.CancellationException
+
+internal object ReadingEngine {
+    fun open(file: File): Book = if (file.name.endsWith(".epub", ignoreCase = true)) EpubBook(file) else TxtBook(file)
+
+    /** Runs on the book's IO path. The result is owned by a single layout request. */
+    fun readChapter(book: Book, index: Int, width: Int, height: Int): Chapter {
+        checkInterrupted()
+        val source = try {
+            book.chapter(index)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            checkInterrupted()
+            Chapter().apply { title = book.chapterTitle(index) }
+        }
+        val imageBudget = (book as? EpubBook)?.let { epub ->
+            epub.imagePixelBudget(source.blocks.count { it.type == Block.IMAGE })
+        }
+        return Chapter().apply {
+            title = source.title
+            chars = source.chars
+            weight = source.weight
+            for (block in source.blocks) {
+                checkInterrupted()
+                blocks.add(block.copyForLayout().apply {
+                    val path = image
+                    if (type == Block.IMAGE && path != null) {
+                        bitmap = if (book is EpubBook && imageBudget != null) {
+                            book.image(path, width, height * 2, imageBudget)
+                        } else book.image(path, width)
+                    }
+                })
+            }
+        }
+    }
+
+    fun layout(
+        book: Book, chapter: Chapter, index: Int, width: Int, height: Int, unit: Float, highlightColor: Int,
+        body: TextPaint, headings: Array<TextPaint>, lineSpacing: Int, clean: Boolean,
+        searchOffset: Int, searchLength: Int, checkCancelled: () -> Unit,
+    ) = ReaderChapterLayout(unit, highlightColor, book, chapter, index, width, height,
+        body, headings, lineSpacing, clean, searchOffset, searchLength, checkCancelled)
+
+    private fun checkInterrupted() {
+        if (Thread.currentThread().isInterrupted) throw CancellationException("Chapter read cancelled")
+    }
+}

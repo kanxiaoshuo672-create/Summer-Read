@@ -1,0 +1,95 @@
+package com.dsh.watchreader.repository
+
+import android.net.Uri
+import com.dsh.watchreader.Book
+import com.dsh.watchreader.Bookmark
+import com.dsh.watchreader.BookSearch
+import com.dsh.watchreader.backup.ReadingBackupPreview
+import com.dsh.watchreader.backup.ReadingRestorePreparation
+import com.dsh.watchreader.backup.ReadingRestoreResult
+
+internal interface BookCatalog {
+    fun bookExists(name: String): Boolean
+    fun bookSize(name: String): Long
+    fun epubTitle(name: String): String?
+    fun books(): List<ShelfBook>
+    fun setPinned(name: String, pinned: Boolean)
+    fun deleteBook(name: String): Boolean
+    fun openBook(name: String): Book
+
+    /** 已缓存的字数；文件大小或修改时间变化后视为失效。 */
+    fun cachedWordCount(name: String): Long?
+
+    /** 打开书籍统计字数并写入缓存；取消或失败返回 null。 */
+    fun countWords(name: String): Long?
+
+    /** 用已打开书籍算出的字数写入缓存。 */
+    fun cacheWordCount(name: String, count: Long)
+}
+
+internal interface ShelfPreferencesStore {
+    var shelfQuery: String
+    var shelfOrder: List<String>
+}
+
+internal interface ReadingStateStore {
+    fun resumeBook(): String?
+    fun onboardingDone(): Boolean
+    fun finishOnboarding()
+    fun startReading(name: String)
+    fun stopReading()
+    fun clearResume(name: String)
+    fun progress(name: String): ReadingProgress
+    fun saveProgress(name: String, chapter: Int, offset: Int, percent: Int, title: String?)
+    fun recordReading(name: String, seconds: Int, since: Long): Boolean
+    fun bookSeconds(name: String): Int
+}
+
+internal interface BookmarkStore {
+    fun bookmarks(name: String): List<Bookmark>
+    fun hasBookmark(name: String, chapter: Int, offset: Int): Boolean
+    fun addBookmark(name: String, bookmark: Bookmark): Boolean
+    fun removeBookmark(name: String, chapter: Int, offset: Int)
+}
+
+internal interface ReadingStatisticsStore {
+    fun totalSeconds(): Int
+    fun weekSecondsByDay(): List<Int>
+    fun todayIndex(): Int
+}
+
+internal interface ReadingBackupStore {
+    fun exportToDownload(): String
+    fun exportJson(): String
+    fun exportCsv(): String
+    fun previewCurrent(): ReadingBackupPreview
+    fun prepareRestore(uri: Uri): ReadingRestorePreparation
+    fun applyRestore(preparation: ReadingRestorePreparation): ReadingRestoreResult
+    fun restoreText(json: String?): ReadingRestoreResult
+}
+
+internal interface BookImportStore {
+    interface ImportBatch {
+        fun cancel(): Int
+        suspend fun run(
+            tree: Uri?,
+            uris: List<Uri>,
+            progress: suspend (Int, Int, String) -> Unit,
+            keepBoth: suspend (String) -> Boolean,
+        ): ImportResult
+    }
+
+    fun newImport(): ImportBatch
+}
+
+internal data class ImportResult(val saved: Int, val total: Int, val oversize: Int)
+
+internal interface TransferBookStore {
+    fun booksDirectory(): java.io.File
+    fun transferPage(): String?
+    fun onBookDeleted(name: String)
+}
+
+internal interface BookSearchStore {
+    fun searchBook(name: String, query: String): List<BookSearch.Result>
+}

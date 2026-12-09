@@ -1,0 +1,154 @@
+package com.dsh.watchreader
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.text.TextPaint
+import android.view.KeyEvent
+import android.view.MotionEvent
+import kotlin.math.abs
+
+/** 目录：滚动列表，点章节跳转。 */
+open class TocView(
+    a: MainActivity,
+    private val book: Book?,
+    private val current: Int,
+    private val cb: Callback?,
+    private val back: Screen
+) : Screen(a) {
+    fun interface Callback {
+        fun onPick(chapter: Int)
+    }
+
+    private val item = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val head = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private val rowH: Float
+    private val listTop: Float
+    private var listBottom = 0f
+    private var scroll: Int
+    private var downY = 0f
+    private var dragged = false
+
+    init {
+        val d = Ui.unit(a)
+        rowH = 48 * d
+        listTop = 74 * d
+        head.textSize = Ui.headlineSize(a)
+        head.typeface = Ui.TITLE_FACE
+        item.textSize = Ui.sp(a, Ui.T_BODY)
+        item.typeface = Ui.LABEL_FACE
+        small.textSize = Ui.sp(a, 10.5f)
+        small.typeface = Ui.BODY_FACE
+        scroll = Math.max(0f, (current - 2) * rowH).toInt()
+    }
+
+    protected override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        listBottom = h - Ui.dp(act, 30f)
+    }
+
+    protected override fun onDraw(c: Canvas) {
+        val t = Ui.palette(act)
+        c.drawColor(t[0])
+        head.color = t[1]
+        val d = Ui.unit(act)
+        val pad = 26 * d
+        val heading = "目录"
+        val titleX = (width - head.measureText(heading)) / 2f
+        c.drawText(heading, titleX, 38 * d, head)
+
+        val book = book!!
+        val count = "${book.chapterCount()} 章"
+        small.textSize = Ui.sp(act, 10f)
+        val cw = small.measureText(count) + 16 * d
+        val ch = 16 * d
+        val cx = (width - cw) / 2f
+        chip.color = t[Ui.C_PRIMARY_CONTAINER]
+        c.drawRoundRect(cx, 50 * d, cx + cw, 50 * d + ch, Ui.buttonRadius(act, ch), Ui.buttonRadius(act, ch), chip)
+        small.color = t[Ui.C_ON_PRIMARY_CONTAINER]
+        c.drawText(count, cx + 8 * d, 50 * d + ch * 0.7f, small)
+
+        c.save()
+        c.clipRect(0f, listTop, width.toFloat(), listBottom)
+        var y = listTop - scroll
+        var chapter = 0
+        while (chapter < book.chapterCount()) {
+            if (y + rowH >= listTop - rowH && y <= listBottom + rowH) {
+                val selected = chapter == current
+                card.color = if (selected) t[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(act, t)
+                c.drawRoundRect(
+                    pad - 8 * d, y + 2 * d, width - pad + 8 * d,
+                    y + rowH - 6 * d, Ui.cardRadius(act), Ui.cardRadius(act), card
+                )
+                c.save()
+                c.clipRect(pad - 8 * d, y + 2 * d, width - pad + 8 * d, y + rowH - 6 * d)
+                item.color = if (selected) t[Ui.C_ON_PRIMARY_CONTAINER] else t[1]
+                val label = Ui.ellipsis(item, book.chapterTitle(chapter), width - 2 * pad - 16 * d)
+                c.drawText(label, pad + 4 * d, y + 27 * d, item)
+                c.restore()
+            }
+            y += rowH
+            chapter++
+        }
+        c.restore()
+        Ui.drawScrollBlur(
+            c, 0f, listTop, width.toFloat(), listBottom, t[0],
+            scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(act)
+        )
+    }
+
+    private fun maxScroll(): Int =
+        Math.max(0, (book!!.chapterCount() * rowH - (listBottom - listTop)).toInt())
+
+    override fun onTouchEvent(e: MotionEvent): Boolean {
+        when (e.action) {
+            MotionEvent.ACTION_DOWN -> {
+                downY = e.y
+                dragged = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dy = e.y - downY
+                if (abs(dy) > Ui.dp(act, 8f)) dragged = true
+                if (dragged) {
+                    scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - dy * act.settings.current.touchGain)).toInt()
+                    downY = e.y
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP -> if (!dragged && e.y > listTop && e.y < listBottom) {
+                val chapter = ((e.y - listTop + scroll) / rowH).toInt()
+                if (chapter >= 0 && chapter < book!!.chapterCount()) cb!!.onPick(chapter)
+            }
+        }
+        return true
+    }
+
+    override fun handleRotary(e: MotionEvent): Boolean {
+        if (e.action != MotionEvent.ACTION_SCROLL) return false
+        var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
+        if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        if (delta == 0f || !delta.isFinite()) return false
+        val step = Ui.dp(act, act.settings.current.crownScrollDp(delta))
+        scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - step)).toInt()
+        invalidate()
+        return true
+    }
+
+    override fun handleKey(code: Int): Boolean {
+        scroll = when (code) {
+            KeyEvent.KEYCODE_NAVIGATE_NEXT, KeyEvent.KEYCODE_DPAD_DOWN -> Math.min(maxScroll(), scroll + rowH.toInt())
+            KeyEvent.KEYCODE_NAVIGATE_PREVIOUS, KeyEvent.KEYCODE_DPAD_UP -> Math.max(0, scroll - rowH.toInt())
+            else -> return false
+        }
+        invalidate()
+        return true
+    }
+
+    override fun onBack(): Boolean {
+        act.setScreen(back)
+        return true
+    }
+}

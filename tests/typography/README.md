@@ -1,17 +1,17 @@
 # ChineseTypography host JVM regression tests
 
-Run from the repository root with Python 3 and a JDK (`java`, `javac` on PATH):
+Run from the repository root with Python 3, a JDK (`java`, `javac`), and the Kotlin
+command-line tools (`kotlinc`, `kotlin`) on PATH.
 
 ```sh
-python3 tests/typography/run.py --compare-head
+python3 tests/typography/run.py
 ```
 
-Without `--compare-head`, only the working-tree implementation is tested. With it,
-the script reads the real production class from `git show HEAD:src/com/dsh/watchreader/ChineseTypography.java`,
-compiles it in a fresh temporary directory, runs the same suite, then compiles and
-runs the working-tree class in another directory. No checkout, production source,
-manifest, build configuration, or device is modified. Temporary directories are
-removed by Python's TemporaryDirectory context manager.
+To reproduce the regression against the committed version, add `--compare-head`.
+The script reads the production Kotlin or Java source from `git show`, compiles it
+in a temporary directory, and runs the same suite. It compiles and tests the
+working-tree Kotlin source in a separate temporary directory. Python removes both
+directories afterward.
 
 A successful comparison requires all of the following:
 

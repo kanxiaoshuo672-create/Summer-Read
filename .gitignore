@@ -5,3 +5,6 @@ build/
 /signing/*.pass
 *.apk.idsig
 sdk/
+.gradle/
+.kotlin/
+/local.properties

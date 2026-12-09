@@ -1,0 +1,56 @@
+package com.dsh.watchreader.reading
+
+import java.util.concurrent.atomic.AtomicReference
+
+/** 供备份/传书恢复前强制提交当前会话。 */
+internal interface ReadingSessionCheckpoint {
+    /** @return false 表示时长落盘失败，调用方不得把本次备份/恢复当成一致状态。 */
+    fun checkpointReadingSession(): Boolean
+}
+
+/**
+ * 全局唯一活跃阅读会话注册表。
+ *
+ * ReadingViewModel 在 startSession 时注册、endSession/onCleared 时注销；备份
+ * Manager 在读写前调用 checkpointAll()，确保当前尚未落盘的会话时长先写入。
+ */
+internal object ReadingSessionRegistry {
+    private val active = AtomicReference<ReadingSessionCheckpoint?>(null)
+    private val openReaders = java.util.concurrent.atomic.AtomicInteger(0)
+
+    fun registerOpen() {
+        openReaders.incrementAndGet()
+    }
+
+    fun unregisterOpen() {
+        openReaders.updateAndGet { current -> if (current > 0) current - 1 else 0 }
+    }
+
+    /** 阅读器（含菜单/目录/设置页）是否还持有打开的书籍。 */
+    fun hasOpenReader(): Boolean = openReaders.get() > 0
+
+    fun register(session: ReadingSessionCheckpoint) {
+        active.set(session)
+    }
+
+    fun unregister(session: ReadingSessionCheckpoint) {
+        active.compareAndSet(session, null)
+    }
+
+    fun hasActive(): Boolean = active.get() != null
+
+    fun checkpointAll(): Boolean {
+        val session = active.get() ?: return true
+        return try {
+            session.checkpointReadingSession()
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** 仅供测试隔离。 */
+    internal fun resetForTest() {
+        active.set(null)
+        openReaders.set(0)
+    }
+}
