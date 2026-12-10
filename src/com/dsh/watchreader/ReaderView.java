@@ -6,13 +6,18 @@ import android.graphics.Paint;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.text.TextPaint;
+import android.text.TextUtils;
+import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
+import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.OverScroller;
 import android.widget.Toast;
 
 import com.dsh.watchreader.engine.ReaderChapterLayout;
 import com.dsh.watchreader.viewmodel.ReadingViewModel;
+import com.google.android.material.button.MaterialButton;
 
 import java.util.List;
 
@@ -44,6 +49,10 @@ public class ReaderView extends Screen {
 
     // 自动滚动
     private boolean autoOnReturn;
+    private final String nextBook;
+    private final String nextTitle;
+    private MaterialButton nextButton;
+    private int nextCountdown = -1;
     private float crownRemainder;
     private float crownBoundaryRemainder;
     private long lastCrownSpeedAdjust;
@@ -52,15 +61,37 @@ public class ReaderView extends Screen {
     private ValueAnimator fadeAnim;
 
     public ReaderView(MainActivity a, Book b, ReadingViewModel model) {
+        this(a, b, model, null, null, false);
+    }
+
+    public ReaderView(MainActivity a, Book b, ReadingViewModel model, String nextBook, String nextTitle,
+                      boolean autoStart) {
         super(a);
         book = b;
         this.model = model;
+        this.nextBook = nextBook;
+        this.nextTitle = nextTitle;
         chrome = new ReaderChromeRenderer(a);
         scroller = new OverScroller(a);
         inputController = new ReaderInputController(this, scroller);
         autoScroll = new ReaderAutoScroll(handler, autoScrollHost);
         small.setTypeface(Ui.LABEL_FACE);
         for (int i = 0; i < heads.length; i++) heads[i] = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+        // 合集自动续读：先把自动滚动状态置上，applyLayout 会接着 scheduleAuto。
+        if (autoStart) model.setAuto(true);
+        nextButton = M3eControls.button(a, "下一本", view -> openNext(false));
+        nextButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(a, 12f));
+        nextButton.setAllCaps(false);
+        nextButton.setSingleLine(true);
+        nextButton.setEllipsize(TextUtils.TruncateAt.END);
+        nextButton.setGravity(android.view.Gravity.CENTER);
+        nextButton.setMinHeight(0);
+        nextButton.setMinWidth(0);
+        nextButton.setInsetTop(0);
+        nextButton.setInsetBottom(0);
+        nextButton.setPadding(0, 0, 0, 0);
+        nextButton.setVisibility(View.GONE);
+        addView(nextButton, new FrameLayout.LayoutParams(0, 0));
         reloadPrefs();
         model.beginReading();
     }
@@ -337,7 +368,10 @@ public class ReaderView extends Screen {
         @Override public int maxScroll() { return state.maxScroll(); }
         @Override public void stopScrollAnimation() { scroller.forceFinished(true); }
         @Override public void onAutoStarted() { crownRemainder = 0; crownBoundaryRemainder = 0; }
-        @Override public void onReachedEnd() { Toast.makeText(act, "已经到最后一章了", Toast.LENGTH_SHORT).show(); }
+        @Override public void onReachedEnd() {
+            if (nextBook != null) promptNext(true);
+            else Toast.makeText(act, "已经是合集最后一本了", Toast.LENGTH_SHORT).show();
+        }
     };
 
     private void startAuto() { autoScroll.start(); }
@@ -347,8 +381,82 @@ public class ReaderView extends Screen {
     private void stopAuto() { autoScroll.stop(); }
 
     private void nextChapter() {
-        if (chapterIndex() + 1 < book.chapterCount()) goToChapter(chapterIndex() + 1, 0);
-        else Toast.makeText(act, "已经到最后一章了", Toast.LENGTH_SHORT).show();
+        if (chapterIndex() + 1 < book.chapterCount()) {
+            goToChapter(chapterIndex() + 1, 0);
+        } else if (nextBook != null) {
+            promptNext(false);
+        } else {
+            Toast.makeText(act, "已经到最后一章了", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** 自动滚屏停在末章末尾时进入 3 秒倒计时；手动翻到末尾只亮按钮、不自动切。 */
+    private void promptNext(boolean autoAdvance) {
+        if (nextBook == null) return;
+        cancelNextCountdown();
+        Haptics.tick(act);
+        if (autoAdvance) {
+            nextCountdown = 3;
+            handler.postDelayed(nextCountdownTick, 1000);
+        }
+        invalidate();
+    }
+
+    private void cancelNextCountdown() {
+        handler.removeCallbacks(nextCountdownTick);
+        nextCountdown = -1;
+    }
+
+    private void openNext(boolean auto) {
+        String target = nextBook;
+        if (target == null) return;
+        cancelNextCountdown();
+        stopAuto();
+        Haptics.tick(act);
+        act.openBookAt(target, -1, 0, auto);
+    }
+
+    private final Runnable nextCountdownTick = new Runnable() {
+        @Override public void run() {
+            if (nextBook == null) return;
+            if (nextCountdown <= 1) {
+                openNext(true);
+                return;
+            }
+            nextCountdown--;
+            invalidate();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private String nextLabel() {
+        String suffix = nextTitle == null || nextTitle.isEmpty() ? "" : " · 《" + nextTitle + "》";
+        if (nextCountdown > 0) return nextCountdown + " 秒后" + suffix;
+        return "下一本" + suffix;
+    }
+
+    /** 末章末尾显示 M3E 填充按钮；宽度按圆屏弦长收敛，位置在自动滚屏胶囊上方。 */
+    private void updateNextButton() {
+        boolean show = nextBook != null && chapterLayout != null && atBookEnd();
+        if (!show) {
+            if (nextButton.getVisibility() != View.GONE) nextButton.setVisibility(View.GONE);
+            return;
+        }
+        String label = nextLabel();
+        if (!label.contentEquals(nextButton.getText())) nextButton.setText(label);
+        if (nextButton.getVisibility() != View.VISIBLE) nextButton.setVisibility(View.VISIBLE);
+        float d = Ui.unit(act);
+        float height = 40 * d;
+        float bottom = getHeight() - padBottom - 8 * d;
+        float top = bottom - height;
+        float inset = Ui.roundScreenInset(getWidth(), getHeight(), (top + bottom) / 2f, 10 * d);
+        int left = Math.round(inset);
+        int right = Math.round(getWidth() - inset);
+        if (right <= left) return;
+        nextButton.measure(
+                View.MeasureSpec.makeMeasureSpec(right - left, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(Math.round(height), View.MeasureSpec.EXACTLY));
+        nextButton.layout(left, Math.round(top), right, Math.round(bottom));
     }
 
     private void prevChapter() {
@@ -375,6 +483,7 @@ public class ReaderView extends Screen {
         chrome.drawSide(canvas, colors, d, getWidth(), getHeight(), percent(), small);
         chrome.drawPill(canvas, colors, d, model.getCurrent().getAuto(),
                 model.getPreferences().getAutoSpeed(), getWidth(), getHeight(), padBottom, small, panelPaint);
+        updateNextButton();
     }
 
     private void scrollTo(float y) {
@@ -398,9 +507,11 @@ public class ReaderView extends Screen {
     }
     void inputDragStarted() {
         handler.removeCallbacks(longPress);
+        cancelNextCountdown();
         if (model.getCurrent().getAuto()) stopAuto();
     }
     void inputDown(MotionEvent event) {
+        cancelNextCountdown();
         autoAtDown = model.getCurrent().getAuto();
         pillDown = inPill(event.getX(), event.getY());
         longPress = () -> {
@@ -613,6 +724,7 @@ public class ReaderView extends Screen {
     }
 
     void leaveToLibrary() {
+        cancelNextCountdown();
         stopAuto();
         saveNow();
         model.endSession();
@@ -634,6 +746,7 @@ public class ReaderView extends Screen {
 
     @Override
     public void onPause() {
+        cancelNextCountdown();
         cancelInput();
         stopAuto();
         saveNow();
@@ -650,6 +763,7 @@ public class ReaderView extends Screen {
 
     @Override
     protected void onDetachedFromWindow() {
+        cancelNextCountdown();
         cancelInput();
         stopAuto();
         saveNow();

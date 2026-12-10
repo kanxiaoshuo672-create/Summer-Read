@@ -3,10 +3,12 @@ package com.dsh.watchreader.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dsh.watchreader.Book
+import com.dsh.watchreader.SeriesTitle
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.BookmarkStore
 import com.dsh.watchreader.repository.ReaderSettings
+import com.dsh.watchreader.repository.ReadingCollectionSource
 import com.dsh.watchreader.repository.ReadingSessionFactory
 import com.dsh.watchreader.repository.ReadingStateStore
 import kotlinx.coroutines.CancellationException
@@ -19,6 +21,7 @@ import kotlinx.coroutines.withContext
 
 internal class ReaderHostViewModel(
     private val catalog: BookCatalog,
+    private val collections: ReadingCollectionSource,
     private val reading: ReadingStateStore,
     private val bookmarks: BookmarkStore,
     private val settings: ReaderSettings,
@@ -28,12 +31,18 @@ internal class ReaderHostViewModel(
         const val TAG = "ReaderHost"
     }
 
-    data class OpenRequest(val name: String, val chapter: Int, val offset: Int)
+    data class OpenRequest(val name: String, val chapter: Int, val offset: Int, val auto: Boolean = false)
 
     sealed interface OpenState {
         object Idle : OpenState
         data class Loading(val request: OpenRequest) : OpenState
-        data class Ready(val book: Book, val reader: ReadingViewModel, val request: OpenRequest) : OpenState
+        data class Ready(
+            val book: Book,
+            val reader: ReadingViewModel,
+            val request: OpenRequest,
+            val next: String? = null,
+            val nextTitle: String? = null,
+        ) : OpenState
         data class Failed(val message: String) : OpenState
     }
 
@@ -53,10 +62,10 @@ internal class ReaderHostViewModel(
     fun finishOnboarding() = settings.finishOnboarding()
     fun resumeBook(): String? = reading.resumeBook()
 
-    fun openBook(name: String, chapter: Int, offset: Int) {
+    fun openBook(name: String, chapter: Int, offset: Int, auto: Boolean = false) {
         closeBook()
         val waitFor = previousClose
-        val loading = OpenState.Loading(OpenRequest(name, chapter, offset))
+        val loading = OpenState.Loading(OpenRequest(name, chapter, offset, auto))
         mutableOpenState.value = loading
         opening = viewModelScope.launch {
             var pending: Book? = null
@@ -64,10 +73,22 @@ internal class ReaderHostViewModel(
                 // 旧书关闭完成后再初始化新书；close 运行在进程级清理调度器上，
                 // 不会被本 ViewModel 的取消打断。
                 waitFor?.join()
-                val book = withContext(Dispatchers.IO) {
-                    catalog.openBook(name).also { pending = it }
+                val loaded = withContext(Dispatchers.IO) {
+                    val opened = catalog.openBook(name).also { pending = it }
+                    // 下一本只是锦上添花；合集元数据异常不能挡着打开当前书。
+                    val next = try {
+                        nextInCollection(name)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        AppLog.w(TAG, "next book lookup failed ${AppLog.errorClass(error)}")
+                        null
+                    }
+                    opened to next
                 }
                 if (mutableOpenState.value !== loading) return@launch
+                val book = loaded.first
+                val next = loaded.second
                 val owner = ReaderModelStore()
                 val reader = owner.model {
                     ReadingViewModel(reading, bookmarks, settings, book, chapter, offset, sessions.create(name))
@@ -75,7 +96,13 @@ internal class ReaderHostViewModel(
                 session = owner
                 readerModel = reader
                 pending = null
-                mutableOpenState.value = OpenState.Ready(book, reader, loading.request)
+                mutableOpenState.value = OpenState.Ready(
+                    book = book,
+                    reader = reader,
+                    request = loading.request,
+                    next = next,
+                    nextTitle = next?.let { SeriesTitle.baseTitle(it) },
+                )
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -94,6 +121,18 @@ internal class ReaderHostViewModel(
                 }
             }
         }
+    }
+
+    /** 打开书时顺带算出合集里的下一本未读分卷；没有合集线索就返回 null。 */
+    private fun nextInCollection(name: String): String? {
+        val books = catalog.books()
+        if (books.isEmpty()) return null
+        return CollectionOrder.nextUnread(
+            current = name,
+            books = books,
+            collections = collections.collections(),
+            autoIgnored = collections.autoIgnored(),
+        )
     }
 
     /**

@@ -52,7 +52,12 @@ open class MainActivity : ComponentActivity() {
     @get:JvmName("readerRepository")
     internal val repository by lazy { ReaderRepository(applicationContext) }
     private val hostModel by lazy {
-        model { ReaderHostViewModel(repository.catalog, repository.reading, repository.bookmarks, settings, repository::newReadingSession) }
+        model {
+            ReaderHostViewModel(
+                repository.catalog, repository.collections, repository.reading, repository.bookmarks,
+                settings, repository::newReadingSession,
+            )
+        }
     }
     internal val importModel by lazy { model { ImportViewModel(repository.imports) } }
     internal val backupModel by lazy { model { BackupViewModel(repository.backup) } }
@@ -186,6 +191,9 @@ open class MainActivity : ComponentActivity() {
     fun openBook(name: String) = navigator.openBook(name)
 
     fun openBookAt(name: String, chapter: Int, offset: Int) = navigator.openBookAt(name, chapter, offset)
+
+    fun openBookAt(name: String, chapter: Int, offset: Int, auto: Boolean) =
+        navigator.openBookAt(name, chapter, offset, auto)
 
     private fun showOpenState(state: OpenState) = navigator.showOpenState(state)
 

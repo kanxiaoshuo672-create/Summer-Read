@@ -31,7 +31,7 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
 
     private val d get() = Ui.unit(act)
     private val rowPad get() = 30 * d
-    private val pitch get() = 46 * d
+    private val pitch get() = 58 * d
     private var listTop = 0f
     private var listBottom = 0f
     private var scroll = 0
@@ -70,7 +70,7 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        listTop = 54 * d
+        listTop = 58 * d
         listBottom = h - 28 * d
         scroll = scroll.coerceIn(0, maxScroll())
     }
@@ -89,6 +89,7 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
         val title = "归入合集"
         canvas.drawText(title, (width - head.measureText(title)) / 2, 24 * d, head)
 
+        subtitle.textSize = Ui.sp(act, 11f)
         subtitle.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val bookTitle = SeriesTitle.baseTitle(name)
         val shown = Ui.ellipsis(subtitle, bookTitle, width - 2 * rowPad)
@@ -116,30 +117,40 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
     ) {
         val left = rowPad
         val right = width - rowPad
-        val height = 42 * d
+        val height = 52 * d
         val radius = Ui.cardRadius(act)
         val selected = when (entry) {
             Item.Detach -> current == null
             is Item.Group -> current.equals(entry.name, ignoreCase = true)
             else -> false
         }
-        card.color = if (entry is Item.Create) Ui.cardColor(act, colors) else Ui.cardHighColor(act, colors)
+        card.color = when {
+            entry is Item.Create -> colors[Ui.C_PRIMARY]
+            selected -> colors[Ui.C_PRIMARY_CONTAINER]
+            else -> colors[Ui.C_SURFACE_HIGH]
+        }
         canvas.drawRoundRect(left, top + d, right, top + height, radius, radius, card)
         canvas.save()
         canvas.clipRect(left, top + d, right, top + height)
 
-        val textLeft = left + 14 * d
-        var rightEdge = right - 14 * d
+        val textLeft = left + 16 * d
+        var rightEdge = right - 16 * d
+        val foreground = when {
+            entry is Item.Create -> colors[Ui.C_ON_PRIMARY]
+            selected -> colors[Ui.C_ON_PRIMARY_CONTAINER]
+            else -> colors[Ui.C_ON_SURFACE]
+        }
         if (selected) {
-            drawCheck(canvas, rightEdge - 6 * d, top + 21 * d, colors[Ui.C_PRIMARY])
+            drawCheck(canvas, rightEdge - 6 * d, top + height / 2f, foreground)
             rightEdge -= 18 * d
         }
         item.typeface = Ui.LABEL_FACE
+        item.textSize = Ui.sp(act, 14f)
+        value.textSize = Ui.sp(act, 10.5f)
+        item.color = foreground
         if (entry is Item.Create) {
-            item.color = colors[Ui.C_PRIMARY]
-            canvas.drawText("＋ 新建合集", textLeft, top + 26 * d, item)
+            canvas.drawText("＋ 新建合集", textLeft, top + 31 * d, item)
         } else {
-            item.color = colors[Ui.C_ON_SURFACE]
             val label = when (entry) {
                 Item.Detach -> "不归入合集"
                 is Item.Group -> entry.name
@@ -152,12 +163,15 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
                 Item.Auto -> if (autoIgnored) "关闭" else if (autoCount > 1) "开启 · $autoCount 卷" else "开启"
                 Item.Create -> ""
             }
-            value.color = colors[Ui.C_ON_SURFACE_VARIANT]
+            value.color = Ui.withAlpha(foreground, 200)
             val detailWidth = if (detail.isEmpty()) 0f else value.measureText(detail) + 10 * d
             if (detail.isNotEmpty()) {
-                canvas.drawText(detail, rightEdge - value.measureText(detail), top + 25 * d, value)
+                canvas.drawText(detail, rightEdge - value.measureText(detail), top + 31 * d, value)
             }
-            canvas.drawText(Ui.ellipsis(item, label, rightEdge - detailWidth - textLeft - 6 * d), textLeft, top + 26 * d, item)
+            canvas.drawText(
+                Ui.ellipsis(item, label, rightEdge - detailWidth - textLeft - 6 * d),
+                textLeft, top + 31 * d, item,
+            )
         }
         canvas.restore()
     }

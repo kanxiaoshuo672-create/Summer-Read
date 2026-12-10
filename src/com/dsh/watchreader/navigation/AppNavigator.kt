@@ -83,10 +83,12 @@ internal class AppNavigator(
 
     fun openBook(name: String) = openBookAt(name, -1, 0)
 
-    fun openBookAt(name: String, chapter: Int, offset: Int) {
+    fun openBookAt(name: String, chapter: Int, offset: Int) = openBookAt(name, chapter, offset, auto = false)
+
+    fun openBookAt(name: String, chapter: Int, offset: Int, auto: Boolean) {
         if (activity.screen !is MainActivity.LoadingView) setScreen(MainActivity.LoadingView(activity))
         closeReading()
-        hostModel.openBook(name, chapter, offset)
+        hostModel.openBook(name, chapter, offset, auto)
     }
 
     fun restoreOrResume(snapshot: ScreenSnapshot?): Boolean {
@@ -114,7 +116,9 @@ internal class AppNavigator(
             }
             is OpenState.Ready -> {
                 if (readerView != null) return
-                val reader = ReaderView(activity, state.book, state.reader)
+                val reader = ReaderView(
+                    activity, state.book, state.reader, state.next, state.nextTitle, state.request.auto,
+                )
                 readerView = reader
                 val saved = stateManager.pendingSnapshot()
                 stateManager.clearPendingPage()

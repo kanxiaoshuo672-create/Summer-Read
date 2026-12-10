@@ -156,8 +156,8 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
             c,
             collectionButton,
             "归入合集",
-            Ui.cardColor(act, t),
-            t[Ui.C_ON_SURFACE],
+            t[Ui.C_SECONDARY_CONTAINER],
+            t[Ui.C_ON_SECONDARY_CONTAINER],
         )
         drawButton(c, backButton, "返回书架", t[Ui.C_SECONDARY_CONTAINER], t[Ui.C_ON_SECONDARY_CONTAINER])
         drawButton(c, deleteButton, if (armed) "再点一次删除" else "删除书籍", Ui.cardColor(act, t), t[Ui.C_ERROR])

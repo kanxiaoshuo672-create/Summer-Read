@@ -279,8 +279,8 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
         val progress = if (row.percent > 0) "${row.percent}%" else "未读"
         small.textSize = Ui.sp(act, 10f)
         small.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
-        val pillWidth = small.measureText(progress) + 10 * d
-        val pillHeight = 16 * d
+        val pillWidth = small.measureText(progress) + 12 * d
+        val pillHeight = 18 * d
         val pillRight = w - rowPad - 10 * d
         val pillTop = y + 7 * d
         chip.color = colors[Ui.C_PRIMARY_CONTAINER]
@@ -293,6 +293,7 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
             contentLeft += 12 * d
         }
         val nameWidth = pillRight - pillWidth - contentLeft - 8 * d
+        item.textSize = Ui.sp(act, 15f)
         item.color = colors[Ui.C_ON_SURFACE]
         canvas.drawText(Ui.ellipsis(item, row.title, nameWidth), contentLeft, y + 17 * d, item)
 
@@ -303,10 +304,11 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
                 row.manual -> "合集"
                 else -> "自动合并"
             }
-            "${ReadingDuration.duration(row.seconds)} · ${row.books.size} 卷 · $suffix"
+            "${ReadingDuration.duration(row.seconds)} · ${row.books.size} 卷 · 已读 ${row.readCount} 本 · $suffix"
         } else {
             ReadingDuration.duration(row.seconds)
         }
+        small.textSize = Ui.sp(act, 10.5f)
         canvas.drawText(Ui.ellipsis(small, meta, w - contentLeft - rowPad - 8 * d), contentLeft, y + 32 * d, small)
 
         val track = Ui.withAlpha(colors[Ui.C_OUTLINE], 70)
