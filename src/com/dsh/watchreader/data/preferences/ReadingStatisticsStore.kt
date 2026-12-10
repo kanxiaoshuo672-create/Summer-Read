@@ -143,7 +143,6 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
                 editor.putInt(dayBookKey, prefs.getInt(dayBookKey, 0) + part)
             }
             recordProgress(prefs, editor, book, percent, parts, seconds)
-            pruneDays(prefs, editor, nowMs, zone)
             if (chunkId != null) {
                 val next = (applied + chunkId).takeLast(MAX_APPLIED)
                 editor.putString(ReadingPreferenceKeys.APPLIED_CHUNKS, JSONArray(next).toString())
@@ -197,33 +196,6 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
         val separator = rest.indexOf('|')
         if (separator <= 0 || separator >= rest.length - 1) return null
         return rest.substring(0, separator) to rest.substring(separator + 1)
-    }
-
-    private fun pruneDays(
-        prefs: android.content.SharedPreferences,
-        editor: android.content.SharedPreferences.Editor,
-        nowMs: Long,
-        zone: ZoneId,
-    ) {
-        val cutoff = ReadingDays.cutoffKey(nowMs, ReadingDays.KEEP_DAYS, zone)
-        for (key in prefs.all.keys) {
-            when {
-                key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) -> {
-                    val date = key.substring(ReadingPreferenceKeys.DAY_PREFIX.length)
-                    if (date.isNotEmpty() && date < cutoff) editor.remove(key)
-                }
-                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) -> {
-                    val date = key.substring(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX.length)
-                        .substringBefore('|')
-                    if (date < cutoff) editor.remove(key)
-                }
-                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) -> {
-                    val date = key.substring(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX.length)
-                        .substringBefore('|')
-                    if (date < cutoff) editor.remove(key)
-                }
-            }
-        }
     }
 
     private fun decodeApplied(raw: String?): List<String> {

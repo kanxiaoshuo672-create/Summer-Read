@@ -11,9 +11,6 @@ import java.time.ZoneId
  * 全部方法无副作用，时区 / 时点均可注入，便于在 JVM 上单独验证。
  */
 internal object ReadingDays {
-    /** 每日时长最多保留的天数（含今天），防止 SharedPreferences 无界增长。 */
-    const val KEEP_DAYS = 30
-
     private val WEEK_LABELS = arrayOf("一", "二", "三", "四", "五", "六", "日")
 
     @JvmStatic fun zone(): ZoneId = ZoneId.systemDefault()
@@ -80,11 +77,4 @@ internal object ReadingDays {
 
     @JvmStatic fun weekLabel(index: Int): String = WEEK_LABELS[index.coerceIn(0, 6)]
 
-    /** 保留最近 [keepDays] 天时，小于该键的每日记录可以删除。 */
-    @JvmStatic fun cutoffKey(keepDays: Int): String = cutoffKey(System.currentTimeMillis(), keepDays, zone())
-
-    @JvmStatic fun cutoffKey(nowMs: Long, keepDays: Int, z: ZoneId): String {
-        val today = Instant.ofEpochMilli(nowMs).atZone(z).toLocalDate()
-        return today.minusDays((keepDays - 1).coerceAtLeast(0).toLong()).toString()
-    }
 }

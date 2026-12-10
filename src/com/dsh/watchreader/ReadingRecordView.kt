@@ -14,7 +14,7 @@ import kotlin.math.abs
 import kotlin.math.max
 
 /**
- * 一本书 / 一个合集近 14 天的阅读记录：时长柱状图、速度折线、每日明细和分卷列表。
+ * 一本书 / 一个合集的全部阅读记录：时长柱状图、速度折线、每日明细和分卷列表。
  *
  * 从统计页双击书籍进入。视觉沿用 M3E：primaryContainer 主卡、surfaceHigh 图表卡、
  * 20dp 圆角、primary/secondary 角色色，不做纯文字堆叠。
@@ -168,7 +168,11 @@ open class ReadingRecordView(
         drawBars(canvas, colors, d, offset(chart1, base))
         drawSectionHeader(canvas, colors, d, base + section2Y, "阅读速度", "字 / 分钟")
         drawSpeed(canvas, colors, d, offset(chart2, base))
-        drawSectionHeader(canvas, colors, d, base + section3Y, "每日明细", "最近 14 天")
+        val dayCount = model.state.value.rows.size
+        drawSectionHeader(
+            canvas, colors, d, base + section3Y, "每日明细",
+            if (dayCount > 0) "共 $dayCount 天" else "暂无",
+        )
         drawDailyRows(canvas, colors, d, base)
         if (volumeSectionY >= 0) {
             drawSectionHeader(canvas, colors, d, base + volumeSectionY, "分卷", "点开看单本")
@@ -454,6 +458,7 @@ open class ReadingRecordView(
         }
         for ((index, day) in rows.withIndex()) {
             val top = rowsCard.top + base + index * 36 * d
+            if (top + 36 * d < viewportTop || top > viewportBottom) continue
             val r = RectF(rowsCard.left, top, rowsCard.right, top + 36 * d)
             card.color = colors[Ui.C_SURFACE_HIGH]
             Ui.drawSurface(act, canvas, r, card, index == 0, index == rows.lastIndex)
