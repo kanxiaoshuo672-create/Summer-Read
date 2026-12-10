@@ -4,7 +4,7 @@
 
 ‼️此项目完全由AI编写，我不审计代码，如有介意请勿使用该项目‼️
 
-当前版本：**8.9.10**（versionCode 86）。
+当前版本：**9.0**（versionCode 87）。
 
 > 本仓库不保留提交历史：早期提交记录比较混乱，因此 `main` 只保存最新代码快照，
 > 版本变化以 tag 和 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准。
@@ -63,17 +63,18 @@ Image/Text 模块，书架与设置各自拆出 Renderer/TouchController；阅�
 合集随阅读数据备份一起恢复。8.9.8 把合集带进书架：合集头显示卷数和已读本数，
 点开分卷、长按进详情；合集行可整组置顶或就地解散，搜索时自动拍平。8.9.9 加入合集内续读：
 末章末尾的 M3E「下一本」按钮可直接进入下一卷，自动滚屏到末尾时 3 秒倒计时自动切换。
-8.9.10 把设置页和阅读菜单的开关统一为同一个自绘 M3E 开关（52×44 布局、完整胶囊轨道，
-阅读菜单不再缩放和贴边），并严格化合集进度：只有读到 100% 才算读完一卷，合集总进度
-取各卷进度的平均值。阅读统计新增每天每本书的时长与进度明细，双击书籍/合集进入
-阅读记录页：近 14 天分钟柱状图、每分钟字数折线图、完成度进度环和每日明细。
-注意：旧数据只能补上从本版开始的新增进度，升级前的字数速度无法回溯。
+9.0 汇总 8.9.10 的全部更新并作为新的正式版发布：设置页和阅读菜单的开关统一为同一个
+自绘 M3E 开关（52×44 布局、完整胶囊轨道，阅读菜单不再缩放和贴边）；合集进度收紧为
+只有读到 100% 才算读完一卷、合集总进度取各卷进度平均值；阅读统计新增每天每本书的
+时长与进度明细，双击书籍/合集进入阅读记录页，可看近 14 天分钟柱状图、每分钟字数
+折线图和完成度进度环。9.0 同时包含 8.9.10 合并进来的省电与落盘改动。
+注意：旧数据只能补上从 9.0 开始的新增进度，升级前的字数速度无法回溯。
 
 ## 下载
 
 正式包发布在 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases)：
 
-- `summerread-8.9.10.apk`：裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表。
+- `summerread-9.0.apk`：裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表。
   自 8.9.3 起正式包只提供这一种体积最小的构建，不再另发未裁剪的大包。
 
 ## 构建
@@ -86,7 +87,7 @@ Image/Text 模块，书架与设置各自拆出 Renderer/TouchController；阅�
 adb install -r "$(./build.sh --print-apk)"
 ```
 
-第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（8.9.10 基线 286 项）；
+第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（9.0 基线 286 项）；
 Android 仪器冒烟：`./gradlew assembleStandardDebugAndroidTest`，设备上用
 `am instrument` 运行 `DeviceSmokeRunner`（当前环境无设备，未执行）。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
 正式包开启 R8 代码与资源裁剪、只保留中英语言资源、dex 压缩存储（见 `proguard-rules.pro`），
