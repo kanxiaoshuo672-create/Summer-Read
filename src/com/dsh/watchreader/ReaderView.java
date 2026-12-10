@@ -36,6 +36,8 @@ public class ReaderView extends Screen {
     private ReaderChapterLayout chapterLayout;
     private int fontSize, linePct, theme, uiDpi, fontFace;
     private boolean cleanText;
+    /** 当前缩放下 1dp 的像素数；绘制路径每帧都用，不能每次都查设置。 */
+    private float unit = 1f;
 
     private final ReaderViewState state = new ReaderViewState();
     private final ReaderChromeRenderer chrome;
@@ -56,9 +58,18 @@ public class ReaderView extends Screen {
     private float crownRemainder;
     private float crownBoundaryRemainder;
     private long lastCrownSpeedAdjust;
+    private long lastRotarySave;
+    private boolean nextShown;
+    private String nextLabelShown;
+    private int nextLayoutW = -1;
+    private int nextLayoutH = -1;
+    private int nextLayoutPad = -1;
     private final ReaderAutoScroll autoScroll;
 
     private ValueAnimator fadeAnim;
+
+    /** 表冠滚动时进度的最短落盘间隔；离开页面/切章仍会同步 commit。 */
+    private static final long ROTARY_SAVE_MS = 300L;
 
     public ReaderView(MainActivity a, Book b, ReadingViewModel model) {
         this(a, b, model, null, null, false);
@@ -103,10 +114,11 @@ public class ReaderView extends Screen {
         uiDpi = model.getPreferences().getDpi();
         fontFace = model.getPreferences().getFontFace();
         cleanText = model.getPreferences().getCleanText();
+        unit = Ui.unit(act);
     }
 
     private void metrics(int w, int h) {
-        ReaderGeometry.Metrics value = ReaderGeometry.metrics(w, h, Ui.unit(act));
+        ReaderGeometry.Metrics value = ReaderGeometry.metrics(w, h, unit);
         padX = value.padX;
         padTop = value.padTop;
         padBottom = value.padBottom;
@@ -120,7 +132,7 @@ public class ReaderView extends Screen {
         if (w <= 0 || h <= 0) return;
         saveNow();
         metrics(w, h);
-        chrome.buildArc(w, h, Ui.unit(act));
+        chrome.buildArc(w, h, unit);
         requestChapter();
     }
 
@@ -138,7 +150,7 @@ public class ReaderView extends Screen {
             reloadPrefs();
             if (getWidth() > 0 && getHeight() > 0) {
                 metrics(getWidth(), getHeight());
-                chrome.buildArc(getWidth(), getHeight(), Ui.unit(act));
+                chrome.buildArc(getWidth(), getHeight(), unit);
             }
         }
         act.applyBrightness();
@@ -274,7 +286,7 @@ public class ReaderView extends Screen {
         scroller.forceFinished(true);
         autoScroll.cancel();
         paints();
-        model.requestLayout(contentW, contentH, Ui.unit(act), Ui.palette(act)[Ui.C_PRIMARY_CONTAINER],
+        model.requestLayout(contentW, contentH, unit, Ui.palette(act)[Ui.C_PRIMARY_CONTAINER],
                 tp, heads, linePct, cleanText, this::applyLayout);
         invalidate();
     }
@@ -356,7 +368,7 @@ public class ReaderView extends Screen {
         @Override public boolean isAuto() { return model.getCurrent().getAuto(); }
         @Override public void setAuto(boolean active) { model.setAuto(active); }
         @Override public boolean hasLayout() { return chapterLayout != null; }
-        @Override public float speedPx() { return model.getPreferences().getAutoSpeed(); }
+        @Override public float speedPx() { return model.autoSpeed(); }
         @Override public int totalHeight() { return chapterLayout == null ? 0 : chapterLayout.totalHeight; }
         @Override public int chapterIndex() { return ReaderView.this.chapterIndex(); }
         @Override public int chapterCount() { return book.chapterCount(); }
@@ -378,7 +390,10 @@ public class ReaderView extends Screen {
 
     private void scheduleAuto() { autoScroll.schedule(); }
 
-    private void stopAuto() { autoScroll.stop(); }
+    private void stopAuto() {
+        autoScroll.stop();
+        model.flushAutoSpeed();
+    }
 
     private void nextChapter() {
         if (chapterIndex() + 1 < book.chapterCount()) {
@@ -435,17 +450,31 @@ public class ReaderView extends Screen {
         return "下一本" + suffix;
     }
 
-    /** 末章末尾显示 M3E 填充按钮；宽度按圆屏弦长收敛，位置在自动滚屏胶囊上方。 */
+    /**
+     * 末章末尾显示 M3E 填充按钮；宽度按圆屏弦长收敛，位置在自动滚屏胶囊上方。
+     *
+     * 这里在 onDraw 里被调用，只有显示状态/文案/尺寸真的变化时才重新 measure+layout，
+     * 滚动帧不再每帧给子 View 做一次布局。
+     */
     private void updateNextButton() {
         boolean show = nextBook != null && chapterLayout != null && atBookEnd();
+        String label = show ? nextLabel() : null;
+        if (show == nextShown && sameLabel(label) && getWidth() == nextLayoutW
+                && getHeight() == nextLayoutH && padBottom == nextLayoutPad) {
+            return;
+        }
+        nextShown = show;
+        nextLabelShown = label;
+        nextLayoutW = getWidth();
+        nextLayoutH = getHeight();
+        nextLayoutPad = padBottom;
         if (!show) {
             if (nextButton.getVisibility() != View.GONE) nextButton.setVisibility(View.GONE);
             return;
         }
-        String label = nextLabel();
         if (!label.contentEquals(nextButton.getText())) nextButton.setText(label);
         if (nextButton.getVisibility() != View.VISIBLE) nextButton.setVisibility(View.VISIBLE);
-        float d = Ui.unit(act);
+        float d = unit;
         float height = 40 * d;
         float bottom = getHeight() - padBottom - 8 * d;
         float top = bottom - height;
@@ -459,6 +488,10 @@ public class ReaderView extends Screen {
         nextButton.layout(left, Math.round(top), right, Math.round(bottom));
     }
 
+    private boolean sameLabel(String label) {
+        return label == null ? nextLabelShown == null : label.equals(nextLabelShown);
+    }
+
     private void prevChapter() {
         if (chapterIndex() > 0) goToChapter(chapterIndex() - 1, Integer.MAX_VALUE);
         else Toast.makeText(act, "已经是第一章了", Toast.LENGTH_SHORT).show();
@@ -468,7 +501,7 @@ public class ReaderView extends Screen {
     protected void onDraw(Canvas canvas) {
         int[] colors = Ui.palette(act);
         canvas.drawColor(colors[0]);
-        float d = Ui.unit(act);
+        float d = unit;
 
         ReaderChapterLayout layout = chapterLayout;
         if (layout != null) {
@@ -482,7 +515,7 @@ public class ReaderView extends Screen {
         chrome.drawChapterTitle(canvas, colors, d, book.chapterTitle(chapterIndex()));
         chrome.drawSide(canvas, colors, d, getWidth(), getHeight(), percent(), small);
         chrome.drawPill(canvas, colors, d, model.getCurrent().getAuto(),
-                model.getPreferences().getAutoSpeed(), getWidth(), getHeight(), padBottom, small, panelPaint);
+                model.autoSpeed(), getWidth(), getHeight(), padBottom, small, panelPaint);
         updateNextButton();
     }
 
@@ -696,7 +729,12 @@ public class ReaderView extends Screen {
             crownBoundaryRemainder = 0;
             scrollTo(state.scrollY() + step);
         }
-        save();
+        // 表冠每格一次事件：进度按 300ms 节流，离开阅读页时仍会同步 commit。
+        long nowSave = SystemClock.uptimeMillis();
+        if (nowSave - lastRotarySave >= ROTARY_SAVE_MS) {
+            lastRotarySave = nowSave;
+            save();
+        }
         return true;
     }
 

@@ -37,6 +37,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class ReadingViewModelTest {
     private val events = Collections.synchronizedList(mutableListOf<String>())
     private lateinit var reading: FakeReading
+    private lateinit var settings: FakeSettings
     private lateinit var book: FakeBook
     private lateinit var session: ReaderSessionCoordinator
     private lateinit var owner: ReaderModelStore
@@ -54,13 +55,14 @@ class ReadingViewModelTest {
             ReadingSessionClock({ 1_000L }, { 1_000L }),
         )
         reading = FakeReading()
+        settings = FakeSettings()
         book = FakeBook()
         owner = ReaderModelStore()
         model = owner.model {
             ReadingViewModel(
                 reading,
                 FakeBookmarks(),
-                FakeSettings(),
+                settings,
                 book,
                 0,
                 42,
@@ -116,6 +118,29 @@ class ReadingViewModelTest {
         model.save(120, atEnd = false)
 
         assertEquals(37, reading.percents.last())
+    }
+
+    @Test
+    fun crownSpeedKeepsADraftUntilItIsFlushedOnce() {
+        assertTrue(model.adjustRotarySpeed(1))
+        assertEquals(85, model.autoSpeed())
+        assertTrue("表冠调速不应逐格写盘", settings.writes.isEmpty())
+
+        model.flushAutoSpeed()
+
+        assertEquals(listOf(85), settings.writes)
+        assertEquals(85, model.autoSpeed())
+
+        model.flushAutoSpeed()
+        assertEquals("重复 flush 不应再写", listOf(85), settings.writes)
+    }
+
+    @Test
+    fun crownSpeedStopsAtTheMaximumWithoutWriting() {
+        repeat(100) { model.adjustRotarySpeed(1) }
+
+        assertEquals(400, model.autoSpeed())
+        assertTrue(settings.writes.isEmpty())
     }
 
     @Test
@@ -205,7 +230,9 @@ class ReadingViewModelTest {
     }
 
     private class FakeSettings : ReaderSettings {
-        override val current = ReadingSettings(
+        val writes = mutableListOf<Int>()
+
+        override var current = ReadingSettings(
             fontSize = 18,
             lineSpacing = 130,
             theme = 0,
@@ -221,7 +248,11 @@ class ReadingViewModelTest {
             crownDirectionReversed = false,
             touchSensitivity = 100,
         )
-        override fun setAutoSpeed(value: Int) = Unit
+        override fun setAutoSpeed(value: Int) {
+            writes.add(value)
+            current = current.copy(autoSpeed = value)
+        }
+
         override fun onboardingDone() = true
         override fun finishOnboarding() = Unit
     }

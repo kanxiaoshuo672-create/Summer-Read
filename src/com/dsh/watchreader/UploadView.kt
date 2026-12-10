@@ -32,6 +32,11 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
     private val warningText = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val handler = Handler(Looper.getMainLooper())
+
+    private companion object {
+        /** 传书页的连接状态轮询间隔。 */
+        const val CONNECTION_POLL_MS = 5_000L
+    }
     private val cardRect = RectF()
     private val backRect = RectF()
     private val retryRect = RectF()
@@ -61,7 +66,8 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
     private val checkConnection = object : Runnable {
         override fun run() {
             refreshAddress()
-            if (isAttachedToWindow) handler.postDelayed(this, 2000)
+            // 这里只是为了刷新地址和连接状态；2 秒一次对“有没有连上”没有任何体感收益。
+            if (isAttachedToWindow) handler.postDelayed(this, CONNECTION_POLL_MS)
         }
     }
 
