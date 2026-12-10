@@ -4,8 +4,6 @@
 
 ‼️此项目完全由AI编写，我不审计代码，如有介意请勿使用该项目‼️
 
-当前版本：**9.0.1**（versionCode 88）。更新记录见 [CHANGELOG](CHANGELOG.md)。
-
 > 本仓库不保留提交历史：早期提交记录比较混乱，因此 `main` 只保存最新代码快照，
 > 版本变化以 tag 和 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准。
 
@@ -28,10 +26,7 @@
 
 ## 下载
 
-正式包发布在 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases)：
-
-- `summerread-9.0.1.apk`：裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表。
-  自 8.9.3 起正式包只提供这一种体积最小的构建，不再另发未裁剪的大包。
+最新正式包从 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 下载。裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表；自 8.9.3 起只提供这一种体积最小的构建，不再另发未裁剪的大包。
 
 ## 构建
 
@@ -43,7 +38,7 @@
 adb install -r "$(./build.sh --print-apk)"
 ```
 
-第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（9.0.1 基线 291 项）；
+第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`；
 Android 仪器冒烟：`./gradlew assembleStandardDebugAndroidTest`，设备上用
 `am instrument` 运行 `DeviceSmokeRunner`（当前环境无设备，未执行）。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
 正式包开启 R8 代码与资源裁剪、只保留中英语言资源、dex 压缩存储（见 `proguard-rules.pro`），
