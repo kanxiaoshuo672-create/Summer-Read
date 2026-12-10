@@ -180,7 +180,11 @@ internal class LibraryTouchController(
         if (horizontal || dragged) return
         val index = host.indexAt(y)
         if (index < 0) return
-        val bounds = host.actionBounds(index) ?: return
+        // 分卷行没有置顶/删除按钮，整行点按直接打开。
+        val bounds = host.actionBounds(index) ?: run {
+            host.onOpenBook(index)
+            return
+        }
         when {
             inBounds(bounds.pinLeft, bounds.pinTop, bounds.pinRight, bounds.pinBottom, x, y) ->
                 host.onTogglePin(index)

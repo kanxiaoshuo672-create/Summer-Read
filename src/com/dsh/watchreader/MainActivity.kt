@@ -56,7 +56,9 @@ open class MainActivity : ComponentActivity() {
     }
     internal val importModel by lazy { model { ImportViewModel(repository.imports) } }
     internal val backupModel by lazy { model { BackupViewModel(repository.backup) } }
-    internal fun libraryModel() = model { LibraryViewModel(repository.catalog, repository.shelf, repository.stats) }
+    internal fun libraryModel() = model {
+        LibraryViewModel(repository.catalog, repository.shelf, repository.stats, repository.collections, libraryExpanded)
+    }
     internal fun bookmarksModel() = model { BookmarksViewModel(repository.catalog, repository.bookmarks) }
     internal fun bookBookmarksModel(name: String) = model { BookBookmarkViewModel(repository.bookmarks, name) }
     internal fun statsModel() = model { ReadingStatsViewModel(repository.catalog, repository.stats, repository.collections) }
@@ -85,6 +87,9 @@ open class MainActivity : ComponentActivity() {
     @JvmField var libraryScroll: Int = 0
     @JvmField var libraryAnchor: String? = null
     @JvmField var libraryAnchorFraction: Float = 0f
+
+    /** 已展开的合集 key；书架页每次重建，展开状态跟 Activity 走。 */
+    @JvmField var libraryExpanded: MutableSet<String> = LinkedHashSet()
 
     private var transferController: TransferServerController? = null
 

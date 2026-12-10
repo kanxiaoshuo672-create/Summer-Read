@@ -5,38 +5,66 @@ import kotlin.math.roundToInt
 /**
  * 书架列表的纯几何计算。
  *
- * 绘制、手势和 ViewModel 都只通过这里换算行号与滚动范围，避免同一套
- * round-screen 边界公式散落在 Canvas 代码里。
+ * 行高不再统一（合集头 98dp、分卷 54dp），所以调用方先给每行高度，由这里生成
+ * 前缀和；命中、滚动范围都基于同一份 [offsets]，绘制和手势不会各算一套。
  */
 internal object ShelfMetrics {
+    /** 每行高度的前缀和；`offsets.size = heights.size + 1`，`offsets[0] = 0`。 */
+    fun offsets(heights: FloatArray): FloatArray {
+        val result = FloatArray(heights.size + 1)
+        for (index in heights.indices) {
+            result[index + 1] = result[index] + heights[index].coerceAtLeast(0f)
+        }
+        return result
+    }
+
     fun indexAt(
         y: Float,
         listTop: Float,
         listBottom: Float,
-        rowHeight: Float,
+        offsets: FloatArray,
         scroll: Int,
-        count: Int,
     ): Int {
-        if (y < listTop || y > listBottom || count <= 0) return -1
-        val index = ((y - listTop + scroll) / rowHeight).toInt()
-        return if (index in 0 until count) index else -1
+        if (y < listTop || y > listBottom) return -1
+        val count = offsets.size - 1
+        if (count <= 0) return -1
+        val content = y - listTop + scroll
+        if (content < 0f || content >= offsets[count]) return -1
+        var low = 0
+        var high = count - 1
+        while (low <= high) {
+            val middle = (low + high) ushr 1
+            when {
+                content < offsets[middle] -> high = middle - 1
+                content >= offsets[middle + 1] -> low = middle + 1
+                else -> return middle
+            }
+        }
+        return -1
     }
 
     fun maxScroll(
-        count: Int,
-        rowHeight: Float,
+        offsets: FloatArray,
         listTop: Float,
         listBottom: Float,
         viewHeight: Int,
     ): Int {
+        val count = offsets.size - 1
         if (count <= 0) return 0
-        val end = listTop + count * rowHeight
-        val centerLast = end - rowHeight / 2f - viewHeight / 2f
+        val end = listTop + offsets[count]
+        val lastHeight = offsets[count] - offsets[count - 1]
+        val centerLast = end - lastHeight / 2f - viewHeight / 2f
         return maxOf(0, maxOf(centerLast, end - listBottom).roundToInt())
     }
 
-    fun clamp(scroll: Int, count: Int, rowHeight: Float, listTop: Float, listBottom: Float, viewHeight: Int): Int {
+    fun clamp(
+        scroll: Int,
+        offsets: FloatArray,
+        listTop: Float,
+        listBottom: Float,
+        viewHeight: Int,
+    ): Int {
         if (viewHeight <= 0 || listBottom <= listTop) return scroll.coerceAtLeast(0)
-        return scroll.coerceIn(0, maxScroll(count, rowHeight, listTop, listBottom, viewHeight))
+        return scroll.coerceIn(0, maxScroll(offsets, listTop, listBottom, viewHeight))
     }
 }

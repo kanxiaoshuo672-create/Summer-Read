@@ -174,4 +174,15 @@ class LibraryTouchControllerTest {
         assertTrue(scheduler.tasks.isEmpty())
         assertEquals(listOf("cancel"), host.events)
     }
+
+    @Test
+    fun tapOnRowWithoutActionBoundsOpensTheBook() {
+        val host = FakeHost().apply { bounds = null }
+        val scheduler = FakeScheduler()
+        val controller = controller(host, scheduler)
+
+        controller.touch(touch(LibraryTouchController.Action.DOWN, 10f, 10f))
+        controller.touch(touch(LibraryTouchController.Action.UP, 10f, 10f))
+        assertEquals(listOf("open:0"), host.events)
+    }
 }
