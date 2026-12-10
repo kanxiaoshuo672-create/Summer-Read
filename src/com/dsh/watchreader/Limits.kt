@@ -27,6 +27,9 @@ class Limits private constructor() {
         const val MAX_READING_CHAPTER_INDEX = 1_000_000
         const val MAX_READING_CHAPTER_OFFSET = 100_000_000
         const val MAX_READING_FINGERPRINT = 64
+        const val MAX_COLLECTIONS = 200
+        const val MAX_COLLECTION_BOOKS = 10000
+        const val MAX_COLLECTION_NAME = 40
 
         const val MAX_STATS_DAYS = MAX_READING_BACKUP_DAYS
         const val MAX_STATS_BOOKS = MAX_READING_BACKUP_BOOKS

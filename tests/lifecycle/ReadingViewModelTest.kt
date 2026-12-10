@@ -92,6 +92,33 @@ class ReadingViewModelTest {
     }
 
     @Test
+    fun bookEndPercentIsAlwaysFull() {
+        book.bookPercent = 99
+
+        assertEquals(99, model.percent(120, atEnd = false))
+        assertEquals(100, model.percent(120, atEnd = true))
+    }
+
+    @Test
+    fun savingAtBookEndWritesFullProgress() {
+        book.bookPercent = 99
+
+        model.save(120, atEnd = true)
+
+        assertEquals(100, reading.percents.last())
+        assertEquals("save:0:120:false", events.last())
+    }
+
+    @Test
+    fun savingInsideBookKeepsCalculatedProgress() {
+        book.bookPercent = 37
+
+        model.save(120, atEnd = false)
+
+        assertEquals(37, reading.percents.last())
+    }
+
+    @Test
     fun noJumpDoesNotWriteAnExtraProgressEntry() {
         val prefs = FakeSharedPreferences()
         val stores = ReaderStores.withAccess(PreferenceFiles.of(prefs))
@@ -129,6 +156,7 @@ class ReadingViewModelTest {
     private inner class FakeBook : Book {
         val closeCount = AtomicInteger()
         val closed = AtomicBoolean()
+        var bookPercent = 0
         override fun title() = "测试"
         override fun author() = ""
         override fun format() = "TXT"
@@ -137,7 +165,7 @@ class ReadingViewModelTest {
         override fun chapterTitle(index: Int) = "第 ${index + 1} 章"
         override fun chapter(index: Int) = Chapter()
         override fun image(path: String?, targetWidth: Int): Bitmap? = null
-        override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int) = 0
+        override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int) = bookPercent
         override fun charCount() = 0L
         override fun close() {
             closeCount.incrementAndGet()
@@ -149,6 +177,7 @@ class ReadingViewModelTest {
     private inner class FakeReading(
         private val progress: ReadingProgress = ReadingProgress(0, 0, 0, "", 0L),
     ) : ReadingStateStore {
+        val percents = Collections.synchronizedList(mutableListOf<Int>())
         override fun resumeBook(): String? = null
         override fun clearResume(name: String) = Unit
         override fun progress(name: String): ReadingProgress = progress
@@ -161,6 +190,7 @@ class ReadingViewModelTest {
             durable: Boolean,
         ): Boolean {
             events.add("save:$chapter:$offset:$durable")
+            percents.add(percent)
             return true
         }
         override fun bookSeconds(name: String) = 0

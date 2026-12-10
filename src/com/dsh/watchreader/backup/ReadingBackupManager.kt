@@ -112,6 +112,8 @@ internal class ReadingBackupManager(
                         append("${p.dayCount} 天 / ${p.bookCount} 本书的阅读时长")
                     } else {
                         append("${plan.progressWrites.size} 本书进度 / ${p.dayCount} 天时长")
+                        val restoredCollections = plan.collections?.size ?: 0
+                        if (restoredCollections > 0) append("，$restoredCollections 个合集")
                         if (p.pendingCount > 0) append("，${p.pendingCount} 本进度待匹配")
                     }
                 },
@@ -268,6 +270,7 @@ internal class ReadingBackupManager(
             books = books,
             lastBook = last,
             pending = snapshot.pending,
+            collections = snapshot.collections,
         )
     }
 

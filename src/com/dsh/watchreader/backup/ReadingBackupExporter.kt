@@ -37,6 +37,15 @@ internal object ReadingBackupExporter {
             last.progress?.let { item.put("progress", progressJson(it)) }
             root.put("lastBook", item)
         }
+        backup.collections?.let { collections ->
+            root.put("collections", JSONArray().also { array ->
+                for (collection in collections) {
+                    array.put(JSONObject().put("name", collection.name).put("books", JSONArray().also { books ->
+                        for (book in collection.books) books.put(book)
+                    }))
+                }
+            })
+        }
         if (backup.pending.isNotEmpty()) {
             root.put("pending", JSONArray().also { array ->
                 for (pending in backup.pending) array.put(pendingJson(pending))

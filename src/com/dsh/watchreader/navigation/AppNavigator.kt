@@ -6,6 +6,7 @@ import com.dsh.watchreader.BackupView
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.BookMenuView
 import com.dsh.watchreader.BookmarkView
+import com.dsh.watchreader.CollectionPickerView
 import com.dsh.watchreader.ImportView
 import com.dsh.watchreader.LibraryView
 import com.dsh.watchreader.MainActivity
@@ -139,6 +140,7 @@ internal class AppNavigator(
             is BookmarkView -> ScreenSnapshot("bookmarks")
             is AllBookmarksView -> ScreenSnapshot("allBookmarks")
             is BookMenuView -> ScreenSnapshot("bookMenu", book = page.name)
+            is CollectionPickerView -> ScreenSnapshot("collectionPicker", book = page.name)
             is ReadingStatsView -> ScreenSnapshot("stats")
             is SettingsView -> ScreenSnapshot("settings", settingsScroll = page.scrollRatio())
             is BackupView -> ScreenSnapshot("backup")
@@ -211,6 +213,7 @@ internal class AppNavigator(
             "bookmarks" -> BookmarkView(activity, checkNotNull(reader), checkNotNull(book), back)
             "allBookmarks" -> AllBookmarksView(activity)
             "bookMenu" -> snapshot.book?.let { name -> BookMenuView(activity, name) }
+            "collectionPicker" -> snapshot.book?.let { name -> CollectionPickerView(activity, name) }
             "stats" -> ReadingStatsView(activity)
             "settings" -> settingsPage()
             "backup" -> BackupView(activity, Runnable { setScreen(settingsPage()) })

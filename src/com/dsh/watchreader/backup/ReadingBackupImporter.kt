@@ -44,6 +44,7 @@ internal object ReadingBackupImporter {
                 matches = emptyList(),
                 localOnly = emptyList(),
                 preview = preview,
+                collections = null,
             )
         }
 
@@ -120,6 +121,7 @@ internal object ReadingBackupImporter {
             matches = matches,
             localOnly = localOnly,
             preview = preview,
+            collections = backup.collections,
         )
     }
 

@@ -1,0 +1,249 @@
+package com.dsh.watchreader
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.text.TextPaint
+import android.view.MotionEvent
+import android.widget.Toast
+import com.dsh.watchreader.viewmodel.CollectionsViewModel
+import kotlin.math.abs
+
+/**
+ * 书详情 →「归入合集」：选择已有合集、移出手动合集、新建合集，或让这本书
+ * 退出按文件名自动合并。
+ */
+open class CollectionPickerView(a: MainActivity, internal val name: String) : Screen(a) {
+    private val model = screenModel {
+        CollectionsViewModel(a.repository.catalog, a.repository.collections, name)
+    }
+
+    private val head = textPaint(Ui.T_TITLE, Ui.TITLE_FACE)
+    private val subtitle = textPaint(10f, Ui.BODY_FACE)
+    private val item = textPaint(12.5f, Ui.LABEL_FACE)
+    private val value = textPaint(9.5f, Ui.BODY_FACE)
+    private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val check = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.8f * Ui.unit(act)
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+
+    private val d get() = Ui.unit(act)
+    private val rowPad get() = 30 * d
+    private val pitch get() = 46 * d
+    private var listTop = 0f
+    private var listBottom = 0f
+    private var scroll = 0
+    private var downY = 0f
+    private var dragged = false
+
+    private sealed interface Item {
+        data object Detach : Item
+        data class Group(val name: String, val count: Int) : Item
+        data object Create : Item
+        data object Auto : Item
+    }
+
+    private fun items(): List<Item> {
+        val state = model.state.value
+        val list = ArrayList<Item>(state.groups.size + 3)
+        list.add(Item.Detach)
+        for (group in state.groups) list.add(Item.Group(group.name, group.books.size))
+        list.add(Item.Create)
+        // 已在手动合集里时自动合并不生效，不展示这个开关。
+        if (state.current == null) list.add(Item.Auto)
+        return list
+    }
+
+    private fun textPaint(size: Float, face: android.graphics.Typeface) =
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = Ui.sp(act, size)
+            typeface = face
+        }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        model.refresh()
+        renderState(model.state) { scroll = scroll.coerceIn(0, maxScroll()); invalidate() }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        listTop = 54 * d
+        listBottom = h - 28 * d
+        scroll = scroll.coerceIn(0, maxScroll())
+    }
+
+    private fun maxScroll(): Int {
+        val visible = listBottom - listTop
+        if (visible <= 0) return 0
+        return (items().size * pitch - visible).toInt().coerceAtLeast(0)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val colors = Ui.palette(act)
+        canvas.drawColor(colors[Ui.C_BG])
+
+        head.color = colors[Ui.C_ON_SURFACE]
+        val title = "归入合集"
+        canvas.drawText(title, (width - head.measureText(title)) / 2, 24 * d, head)
+
+        subtitle.color = colors[Ui.C_ON_SURFACE_VARIANT]
+        val bookTitle = SeriesTitle.baseTitle(name)
+        val shown = Ui.ellipsis(subtitle, bookTitle, width - 2 * rowPad)
+        canvas.drawText(shown, (width - subtitle.measureText(shown)) / 2, 40 * d, subtitle)
+
+        canvas.save()
+        canvas.clipRect(0f, listTop, width.toFloat(), listBottom)
+        val state = model.state.value
+        for ((index, entry) in items().withIndex()) {
+            val top = listTop + index * pitch - scroll
+            if (top + pitch < listTop || top > listBottom) continue
+            drawRow(canvas, colors, entry, top, state.current, state.autoIgnored, state.autoCount)
+        }
+        canvas.restore()
+    }
+
+    private fun drawRow(
+        canvas: Canvas,
+        colors: IntArray,
+        entry: Item,
+        top: Float,
+        current: String?,
+        autoIgnored: Boolean,
+        autoCount: Int,
+    ) {
+        val left = rowPad
+        val right = width - rowPad
+        val height = 42 * d
+        val radius = Ui.cardRadius(act)
+        val selected = when (entry) {
+            Item.Detach -> current == null
+            is Item.Group -> current.equals(entry.name, ignoreCase = true)
+            else -> false
+        }
+        card.color = if (entry is Item.Create) Ui.cardColor(act, colors) else Ui.cardHighColor(act, colors)
+        canvas.drawRoundRect(left, top + d, right, top + height, radius, radius, card)
+        canvas.save()
+        canvas.clipRect(left, top + d, right, top + height)
+
+        val textLeft = left + 14 * d
+        var rightEdge = right - 14 * d
+        if (selected) {
+            drawCheck(canvas, rightEdge - 6 * d, top + 21 * d, colors[Ui.C_PRIMARY])
+            rightEdge -= 18 * d
+        }
+        item.typeface = Ui.LABEL_FACE
+        if (entry is Item.Create) {
+            item.color = colors[Ui.C_PRIMARY]
+            canvas.drawText("＋ 新建合集", textLeft, top + 26 * d, item)
+        } else {
+            item.color = colors[Ui.C_ON_SURFACE]
+            val label = when (entry) {
+                Item.Detach -> "不归入合集"
+                is Item.Group -> entry.name
+                Item.Auto -> "自动合并同类分卷"
+                Item.Create -> ""
+            }
+            val detail = when (entry) {
+                Item.Detach -> if (autoCount > 1) "按书名合并" else "单独计时"
+                is Item.Group -> "${entry.count} 本"
+                Item.Auto -> if (autoIgnored) "关闭" else if (autoCount > 1) "开启 · $autoCount 卷" else "开启"
+                Item.Create -> ""
+            }
+            value.color = colors[Ui.C_ON_SURFACE_VARIANT]
+            val detailWidth = if (detail.isEmpty()) 0f else value.measureText(detail) + 10 * d
+            if (detail.isNotEmpty()) {
+                canvas.drawText(detail, rightEdge - value.measureText(detail), top + 25 * d, value)
+            }
+            canvas.drawText(Ui.ellipsis(item, label, rightEdge - detailWidth - textLeft - 6 * d), textLeft, top + 26 * d, item)
+        }
+        canvas.restore()
+    }
+
+    private fun drawCheck(canvas: Canvas, cx: Float, cy: Float, color: Int) {
+        val s = 4.5f * d
+        check.color = color
+        canvas.drawLine(cx - s, cy, cx - s * 0.15f, cy + s * 0.85f, check)
+        canvas.drawLine(cx - s * 0.15f, cy + s * 0.85f, cx + s, cy - s * 0.9f, check)
+    }
+
+    private fun itemAt(screenY: Float): Int {
+        if (screenY < listTop || screenY > listBottom) return -1
+        val contentY = screenY - listTop + scroll
+        val index = (contentY / pitch).toInt()
+        return index.takeIf { it in items().indices } ?: -1
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downY = event.y
+                dragged = false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val dy = event.y - downY
+                if (!dragged && abs(dy) > 6 * d) dragged = true
+                if (dragged) {
+                    scroll = (scroll - (dy * act.settings.current.touchGain).toInt()).coerceIn(0, maxScroll())
+                    downY = event.y
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!dragged) handleTap(event.y)
+                dragged = false
+            }
+            MotionEvent.ACTION_CANCEL -> dragged = false
+        }
+        return true
+    }
+
+    private fun handleTap(screenY: Float) {
+        val index = itemAt(screenY)
+        if (index < 0) return
+        when (val entry = items().getOrNull(index) ?: return) {
+            Item.Detach -> apply(null)
+            is Item.Group -> apply(entry.name)
+            Item.Create -> {
+                Haptics.tick(act)
+                val initial = model.state.value.suggestion.ifBlank { SeriesTitle.baseTitle(name) }
+                CollectionNameDialog(act, initial) { chosen ->
+                    if (model.assign(chosen)) finishAssign() else Toast.makeText(act, "合集名无效", Toast.LENGTH_SHORT).show()
+                }.show()
+            }
+            Item.Auto -> {
+                Haptics.click(act)
+                model.setAutoIgnored(!model.state.value.autoIgnored)
+            }
+        }
+    }
+
+    private fun apply(collection: String?) {
+        Haptics.tick(act)
+        if (model.assign(collection)) finishAssign()
+        else Toast.makeText(act, "保存失败", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun finishAssign() {
+        Haptics.success(act)
+        Toast.makeText(act, "已更新合集", Toast.LENGTH_SHORT).show()
+        act.setScreen(BookMenuView(act, name))
+    }
+
+    override fun handleRotary(event: MotionEvent): Boolean {
+        if (event.action != MotionEvent.ACTION_SCROLL) return false
+        var delta = event.getAxisValue(MotionEvent.AXIS_SCROLL)
+        if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        if (delta == 0f || !delta.isFinite()) return false
+        scroll = (scroll - Ui.dp(act, act.settings.current.crownScrollDp(delta))).toInt().coerceIn(0, maxScroll())
+        invalidate()
+        return true
+    }
+
+    override fun onBack(): Boolean {
+        act.setScreen(BookMenuView(act, name))
+        return true
+    }
+}

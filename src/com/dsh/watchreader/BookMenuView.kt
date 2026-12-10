@@ -22,6 +22,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val info = RectF()
     private val openButton = RectF()
+    private val collectionButton = RectF()
     private val deleteButton = RectF()
     private val backButton = RectF()
     private var titleLayout: StaticLayout? = null
@@ -42,7 +43,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
     private var moved = false
     private var armed = false
     private var armedAt = 0L
-    private val model = screenModel { BookDetailsViewModel(a.repository.catalog, name) }
+    private val model = screenModel { BookDetailsViewModel(a.repository.catalog, a.repository.collections, name) }
 
     init {
         val dot = name.lastIndexOf('.')
@@ -100,6 +101,8 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
         var y = info.bottom + 10 * d
         openButton.set(pad, y, width - pad, y + 40 * d)
         y += 48 * d
+        collectionButton.set(pad, y, width - pad, y + 40 * d)
+        y += 48 * d
         backButton.set(pad, y, width - pad, y + 40 * d)
         y += 48 * d
         deleteButton.set(pad, y, width - pad, y + 40 * d)
@@ -145,8 +148,17 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
         } else if (state.wordCountPending) {
             meta.append(" · 统计中…")
         }
+        if (state.seconds > 0) meta.append(" · 已读 ").append(ReadingDuration.duration(state.seconds))
+        state.collectionName?.let { meta.append(" · 合集「").append(it).append("」") }
         c.drawText(Ui.ellipsis(small, meta, info.width() - 24 * d), x, metaY, small)
         drawButton(c, openButton, "打开阅读", t[Ui.C_PRIMARY], t[Ui.C_ON_PRIMARY])
+        drawButton(
+            c,
+            collectionButton,
+            "归入合集",
+            Ui.cardColor(act, t),
+            t[Ui.C_ON_SURFACE],
+        )
         drawButton(c, backButton, "返回书架", t[Ui.C_SECONDARY_CONTAINER], t[Ui.C_ON_SECONDARY_CONTAINER])
         drawButton(c, deleteButton, if (armed) "再点一次删除" else "删除书籍", Ui.cardColor(act, t), t[Ui.C_ERROR])
         c.restore()
@@ -190,6 +202,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
                 val y = e.y + scroll
                 when {
                     openButton.contains(e.x, y) -> act.openBook(name)
+                    collectionButton.contains(e.x, y) -> act.setScreen(CollectionPickerView(act, name))
                     backButton.contains(e.x, y) -> return onBack()
                     deleteButton.contains(e.x, y) -> confirmDelete()
                     else -> {

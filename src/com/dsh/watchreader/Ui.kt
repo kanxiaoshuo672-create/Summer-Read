@@ -302,44 +302,6 @@ class Ui private constructor() {
             return if ('.' in text) text.trimEnd('0').trimEnd('.') else text
         }
 
-        /** M3E 开关，开启时在滑块内绘制对勾。 */
-        @JvmStatic
-        fun drawSwitch(ctx: Context, c: Canvas, r: RectF, p: Paint, on: Boolean) {
-            val t = palette(ctx)
-            val h = r.height()
-            val cx = if (on) r.right - h / 2f else r.left + h / 2f
-            p.style = Paint.Style.FILL
-            p.color = t[if (on) C_PRIMARY else C_SURFACE_HIGH]
-            c.drawRoundRect(r, h / 2f, h / 2f, p)
-            if (!on) {
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = h / 16f
-                p.color = t[C_OUTLINE]
-                val inset = h / 32f
-                c.drawRoundRect(
-                    r.left + inset, r.top + inset, r.right - inset, r.bottom - inset,
-                    h / 2f, h / 2f, p,
-                )
-                p.style = Paint.Style.FILL
-            }
-            val radius = h * if (on) 0.375f else 0.25f
-            p.color = t[if (on) C_ON_PRIMARY else C_OUTLINE]
-            c.drawCircle(cx, r.centerY(), radius, p)
-            if (on) {
-                p.color = t[C_PRIMARY]
-                p.style = Paint.Style.STROKE
-                p.strokeWidth = h / 16f
-                p.strokeCap = Paint.Cap.ROUND
-                val mark = Path()
-                mark.moveTo(cx - radius * 0.42f, r.centerY())
-                mark.lineTo(cx - radius * 0.10f, r.centerY() + radius * 0.30f)
-                mark.lineTo(cx + radius * 0.45f, r.centerY() - radius * 0.32f)
-                c.drawPath(mark, p)
-            }
-            p.style = Paint.Style.FILL
-            p.strokeCap = Paint.Cap.BUTT
-        }
-
         /**
          * 规范化进度条：
          * 采用清晰、整洁的圆角胶囊进度条，端点平滑圆润，未读轨道为低饱和底色。

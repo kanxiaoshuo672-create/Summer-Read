@@ -15,6 +15,7 @@ internal class ReaderStores private constructor(val access: PreferenceAccess) {
     val sessions = ReadingSessionStore(access)
     val bookmarks = BookmarkDataStore(access)
     val shelf = ShelfDataStore(access)
+    val collections = ReadingCollectionsStore(access)
 
     constructor(context: Context) : this(PreferenceFiles.reader(context))
 

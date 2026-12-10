@@ -1,6 +1,9 @@
 package com.dsh.watchreader.backup
 
 import com.dsh.watchreader.ReadingDays
+import com.dsh.watchreader.data.preferences.ReadingCollection
+import com.dsh.watchreader.data.preferences.ReadingCollectionsCodec
+import com.dsh.watchreader.data.preferences.ReadingPreferenceKeys
 import com.dsh.watchreader.reading.ReadingSessionCheckpoint
 import com.dsh.watchreader.reading.ReadingSessionClock
 import com.dsh.watchreader.reading.ReadingSessionRegistry
@@ -523,6 +526,41 @@ class ReadingBackupTest {
         assertTrue(csv.contains("total,,60,1分"))
         assertTrue(csv.contains("day,\"2026-12-09\",60,1分"))
         assertTrue(csv.contains("book,\"a.txt\",60,1分"))
+    }
+
+    @Test
+    fun v2RestoreReplacesCollectionsWhenBackupHasThem() {
+        val source = backup(listOf(book("a.txt", 100))).copy(
+            collections = listOf(ReadingCollection("新合集", listOf("a.txt"))),
+        )
+        val parsed = parse(source)
+        val old = ReadingCollectionsCodec.encode(listOf(ReadingCollection("旧合集", listOf("a.txt"))))
+        val store = FakeStore(mutableMapOf(
+            "sec:a.txt" to 10,
+            "sec_total" to 10,
+            ReadingPreferenceKeys.COLLECTIONS to old,
+        ))
+        val local = mapOf("a.txt" to LocalBookInfo("a.txt", "TXT", 1024L, "a".repeat(64), 10))
+        val plan = ReadingBackupImporter.plan(parsed, local, setOf("a.txt"), emptyList(), now)
+        assertTrue(ReadingBackupRepository(store).apply(plan))
+        val saved = ReadingCollectionsCodec.decode(store.snapshotValue[ReadingPreferenceKeys.COLLECTIONS] as? String)
+        assertEquals(listOf(ReadingCollection("新合集", listOf("a.txt"))), saved)
+    }
+
+    @Test
+    fun v2RestoreWithoutCollectionsKeepsLocalOnes() {
+        val source = backup(listOf(book("a.txt", 100)))
+        val parsed = parse(source)
+        val old = ReadingCollectionsCodec.encode(listOf(ReadingCollection("旧合集", listOf("a.txt"))))
+        val store = FakeStore(mutableMapOf(
+            "sec:a.txt" to 10,
+            "sec_total" to 10,
+            ReadingPreferenceKeys.COLLECTIONS to old,
+        ))
+        val local = mapOf("a.txt" to LocalBookInfo("a.txt", "TXT", 1024L, "a".repeat(64), 10))
+        val plan = ReadingBackupImporter.plan(parsed, local, setOf("a.txt"), emptyList(), now)
+        assertTrue(ReadingBackupRepository(store).apply(plan))
+        assertEquals(old, store.snapshotValue[ReadingPreferenceKeys.COLLECTIONS])
     }
 
     private class FakeStore(initial: Map<String, Any?> = emptyMap()) : ReadingKeyValueStore {

@@ -3,17 +3,27 @@ package com.dsh.watchreader
 import android.graphics.Canvas
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.view.MotionEvent
+import com.dsh.watchreader.repository.ShelfBook
 import com.dsh.watchreader.viewmodel.ReadingStatsViewModel
+import com.dsh.watchreader.viewmodel.StatsRow
 import kotlin.math.abs
 
-/** 阅读统计：今日、本周和累计时长，每日柱状图以及按书籍的阅读记录。 */
+/**
+ * 阅读统计：今日、本周和累计时长，每日柱状图以及按书籍的阅读记录。
+ *
+ * 「按书籍」会把手动合集与同名系列（`01`、`第2卷` 等卷号）折成一行，点合集展开
+ * 分卷、点单本直接打开；这样一本轻小说的时长不会被拆成五六条。
+ */
 open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
-    private val model = screenModel { ReadingStatsViewModel(activity.repository.catalog, activity.repository.stats) }
+    private val model = screenModel {
+        ReadingStatsViewModel(activity.repository.catalog, activity.repository.stats, activity.repository.collections)
+    }
 
     private val head = textPaint(Ui.T_TITLE, Ui.TITLE_FACE)
     private val metricLabel = textPaint(10f, Ui.LABEL_FACE)
@@ -33,9 +43,19 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
         strokeCap = Paint.Cap.ROUND
     }
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val arrow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val arrowPath = Path()
     private val rect = RectF()
 
+    private data class Entry(
+        val row: StatsRow,
+        val child: ShelfBook?,
+        val top: Float,
+        val height: Float,
+    )
+
     private val rows get() = model.state.value.rows
+    private val expandedKeys get() = model.state.value.expanded
     private val weekSeconds get() = model.state.value.week
     private val todayIndex get() = model.state.value.todayIndex
     private val todaySeconds get() = model.state.value.today
@@ -43,6 +63,8 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
     private val totalSeconds get() = model.state.value.total
     private val cardPad = 36 * Ui.unit(act)
     private val rowPad = 34 * Ui.unit(act)
+    private var entries: List<Entry> = emptyList()
+    private var contentHeight = 0f
     private var viewportTop = 0f
     private var viewportBottom = 0f
     private var scroll = 0
@@ -58,7 +80,7 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
         super.onAttachedToWindow()
         model.refresh()
         renderState(model.state) {
-            scroll = scroll.coerceIn(0, maxScroll())
+            rebuild()
             invalidate()
         }
     }
@@ -70,14 +92,34 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
         val d = Ui.unit(act)
         viewportTop = 30 * d
         viewportBottom = h - 7 * d
+        rebuild()
+    }
+
+    /** 展开状态或行集合变化后重算每行的位置与总高度。 */
+    private fun rebuild() {
+        if (width <= 0) return
+        val d = Ui.unit(act)
+        val list = ArrayList<Entry>(rows.size)
+        var y = ROWS_TOP * d
+        for (row in rows) {
+            list.add(Entry(row, null, y, ROW_HEIGHT * d))
+            y += ROW_HEIGHT * d
+            if (row.isGroup && row.key in expandedKeys) {
+                for (book in row.books) {
+                    list.add(Entry(row, book, y, CHILD_HEIGHT * d))
+                    y += CHILD_HEIGHT * d
+                }
+            }
+        }
+        entries = list
+        contentHeight = y + BOTTOM_PAD * d
         scroll = scroll.coerceIn(0, maxScroll())
     }
 
     private fun maxScroll(): Int {
         val visible = viewportBottom - viewportTop
         if (visible <= 0) return 0
-        val d = Ui.unit(act)
-        return ((ROWS_TOP + rows.size * ROW_HEIGHT + BOTTOM_PAD) * d - visible).toInt().coerceAtLeast(0)
+        return (contentHeight - visible).toInt().coerceAtLeast(0)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -192,8 +234,7 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
         val heading = "按书籍"
         section.color = Ui.sectionColor(act, colors)
         canvas.drawText(heading, rowPad + 8 * d, y, section)
-        val read = rows.count { it.seconds > 0 }
-        val info = "共 ${rows.size} 本 · 已读 $read 本"
+        val info = "共 ${model.state.value.bookCount} 本 · 已读 ${model.state.value.readCount} 本"
         tiny.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val infoRight = w - rowPad - 8 * d
         val infoMax = infoRight - (rowPad + 16 * d + section.measureText(heading))
@@ -211,39 +252,105 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
     }
 
     private fun drawRows(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
-        val rowHeight = ROW_HEIGHT * d
-        val radius = Ui.cardRadius(act)
-        for ((index, row) in rows.withIndex()) {
-            val y = base + ROWS_TOP * d + index * rowHeight
-            if (y + rowHeight < viewportTop || y + 31 * d > viewportBottom - 2 * d) continue
-            card.color = Ui.cardHighColor(act, colors)
-            canvas.drawRoundRect(rowPad, y + d, w - rowPad, y + rowHeight - 2 * d, radius, radius, card)
-            canvas.save()
-            canvas.clipRect(rowPad, y + d, w - rowPad, y + rowHeight - 2 * d)
-
-            val progress = if (row.progress.percent > 0) "${row.progress.percent}%" else "未读"
-            small.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
-            val pillWidth = small.measureText(progress) + 10 * d
-            val pillHeight = 16 * d
-            val pillRight = w - rowPad - 10 * d
-            val pillTop = y + 7 * d
-            chip.color = colors[Ui.C_PRIMARY_CONTAINER]
-            canvas.drawRoundRect(pillRight - pillWidth, pillTop, pillRight, pillTop + pillHeight, pillHeight / 2, pillHeight / 2, chip)
-            canvas.drawText(progress, pillRight - pillWidth + 5 * d, pillTop + pillHeight * 0.7f, small)
-
-            val contentLeft = rowPad + 14 * d
-            val nameWidth = pillRight - pillWidth - contentLeft - 8 * d
-            item.color = colors[Ui.C_ON_SURFACE]
-            canvas.drawText(Ui.ellipsis(item, row.name, nameWidth), contentLeft, y + 17 * d, item)
-            small.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            small.textSize = Ui.sp(act, 10f)
-            canvas.drawText(ReadingDuration.duration(row.seconds), contentLeft, y + 32 * d, small)
-
-            val track = Ui.withAlpha(colors[Ui.C_OUTLINE], 70)
-            Ui.drawProgressBar(act, canvas, contentLeft, y + 36 * d, w - contentLeft, y + 41 * d, row.progress.percent / 100f, track, colors[Ui.C_PRIMARY])
-            small.textSize = Ui.sp(act, 10.5f)
-            canvas.restore()
+        for (entry in entries) {
+            val y = base + entry.top
+            if (y + entry.height < viewportTop || y > viewportBottom) continue
+            if (entry.child == null) drawGroupOrBook(canvas, colors, d, w, entry, y)
+            else drawChild(canvas, colors, d, w, entry, y)
         }
+    }
+
+    private fun drawGroupOrBook(
+        canvas: Canvas,
+        colors: IntArray,
+        d: Float,
+        w: Float,
+        entry: Entry,
+        y: Float,
+    ) {
+        val row = entry.row
+        val height = entry.height
+        val radius = Ui.cardRadius(act)
+        card.color = Ui.cardHighColor(act, colors)
+        canvas.drawRoundRect(rowPad, y + d, w - rowPad, y + height - 2 * d, radius, radius, card)
+        canvas.save()
+        canvas.clipRect(rowPad, y + d, w - rowPad, y + height - 2 * d)
+
+        val progress = if (row.percent > 0) "${row.percent}%" else "未读"
+        small.textSize = Ui.sp(act, 10f)
+        small.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
+        val pillWidth = small.measureText(progress) + 10 * d
+        val pillHeight = 16 * d
+        val pillRight = w - rowPad - 10 * d
+        val pillTop = y + 7 * d
+        chip.color = colors[Ui.C_PRIMARY_CONTAINER]
+        canvas.drawRoundRect(pillRight - pillWidth, pillTop, pillRight, pillTop + pillHeight, pillHeight / 2, pillHeight / 2, chip)
+        canvas.drawText(progress, pillRight - pillWidth + 5 * d, pillTop + pillHeight * 0.7f, small)
+
+        var contentLeft = rowPad + 14 * d
+        if (row.isGroup) {
+            drawArrow(canvas, contentLeft + 4 * d, y + 16 * d, row.key in expandedKeys, colors[Ui.C_ON_SURFACE_VARIANT], d)
+            contentLeft += 12 * d
+        }
+        val nameWidth = pillRight - pillWidth - contentLeft - 8 * d
+        item.color = colors[Ui.C_ON_SURFACE]
+        canvas.drawText(Ui.ellipsis(item, row.title, nameWidth), contentLeft, y + 17 * d, item)
+
+        small.color = colors[Ui.C_ON_SURFACE_VARIANT]
+        val meta = if (row.isGroup) {
+            val suffix = when {
+                row.manual && row.auto -> "合集 · 自动"
+                row.manual -> "合集"
+                else -> "自动合并"
+            }
+            "${ReadingDuration.duration(row.seconds)} · ${row.books.size} 卷 · $suffix"
+        } else {
+            ReadingDuration.duration(row.seconds)
+        }
+        canvas.drawText(Ui.ellipsis(small, meta, w - contentLeft - rowPad - 8 * d), contentLeft, y + 32 * d, small)
+
+        val track = Ui.withAlpha(colors[Ui.C_OUTLINE], 70)
+        Ui.drawProgressBar(act, canvas, contentLeft, y + 36 * d, w - contentLeft, y + 41 * d, row.percent / 100f, track, colors[Ui.C_PRIMARY])
+        canvas.restore()
+    }
+
+    private fun drawChild(canvas: Canvas, colors: IntArray, d: Float, w: Float, entry: Entry, y: Float) {
+        val child = entry.child ?: return
+        val left = rowPad + 14 * d + 12 * d
+        val right = w - rowPad - 12 * d
+        val height = entry.height
+        small.textSize = Ui.sp(act, 10.5f)
+        tiny.textSize = Ui.sp(act, 9.5f)
+        val info = "${child.progress.percent.coerceIn(0, 100)}% · ${ReadingDuration.duration(child.seconds)}"
+        val infoWidth = tiny.measureText(info)
+        tiny.color = colors[Ui.C_ON_SURFACE_VARIANT]
+        canvas.drawText(info, right - infoWidth, y + height * 0.62f, tiny)
+        small.color = colors[Ui.C_ON_SURFACE]
+        val nameWidth = right - infoWidth - left - 8 * d
+        canvas.drawText(Ui.ellipsis(small, SeriesTitle.baseTitle(child.name), nameWidth), left, y + height * 0.62f, small)
+    }
+
+    private fun drawArrow(canvas: Canvas, cx: Float, cy: Float, expanded: Boolean, color: Int, d: Float) {
+        val s = 3.4f * d
+        arrowPath.reset()
+        if (expanded) {
+            arrowPath.moveTo(cx - s, cy - s * 0.45f)
+            arrowPath.lineTo(cx + s, cy - s * 0.45f)
+            arrowPath.lineTo(cx, cy + s * 0.75f)
+        } else {
+            arrowPath.moveTo(cx - s * 0.45f, cy - s)
+            arrowPath.lineTo(cx + s * 0.75f, cy)
+            arrowPath.lineTo(cx - s * 0.45f, cy + s)
+        }
+        arrowPath.close()
+        arrow.color = color
+        canvas.drawPath(arrowPath, arrow)
+    }
+
+    private fun entryAt(screenY: Float): Entry? {
+        if (screenY < viewportTop || screenY > viewportBottom) return null
+        val contentY = screenY - viewportTop + scroll
+        return entries.firstOrNull { contentY >= it.top && contentY < it.top + it.height }
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -260,9 +367,26 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
                     downY = event.y
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> dragged = false
+            MotionEvent.ACTION_UP -> {
+                if (!dragged) handleTap(event.y)
+                dragged = false
+            }
+            MotionEvent.ACTION_CANCEL -> dragged = false
         }
         return true
+    }
+
+    private fun handleTap(screenY: Float) {
+        val entry = entryAt(screenY) ?: return
+        val child = entry.child
+        if (child != null) {
+            Haptics.tick(act)
+            act.openBook(child.name)
+            return
+        }
+        if (!entry.row.isGroup) return
+        Haptics.tick(act)
+        model.toggle(entry.row.key)
     }
 
     private fun scrollByAmount(amount: Float) {
@@ -290,6 +414,7 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
         const val SECTION_BASELINE = 94f
         const val ROWS_TOP = 104f
         const val ROW_HEIGHT = 44f
+        const val CHILD_HEIGHT = 32f
         const val BOTTOM_PAD = 26f
         val METRIC_LABELS = listOf("今日", "本周", "累计")
     }

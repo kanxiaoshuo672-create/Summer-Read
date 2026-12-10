@@ -9,6 +9,8 @@ import com.dsh.watchreader.data.BookFiles
 import com.dsh.watchreader.data.BookFileCoordinator
 import com.dsh.watchreader.data.BookImport
 import com.dsh.watchreader.data.preferences.BookmarkDataStore
+import com.dsh.watchreader.data.preferences.ReadingCollection
+import com.dsh.watchreader.data.preferences.ReadingCollectionsStore
 import com.dsh.watchreader.data.preferences.ReadingProgressStore
 import com.dsh.watchreader.data.preferences.ReadingSessionStore
 import com.dsh.watchreader.data.preferences.ReadingStatisticsStore
@@ -73,6 +75,8 @@ internal class CatalogRepository(
             book.close()
         }
     }
+
+    override fun bookSeconds(name: String): Int = reading.bookSeconds(name)
 
     override fun books() = files.list().map { file ->
         val name = file.name
@@ -151,6 +155,16 @@ internal class BookmarkRepository(private val store: BookmarkDataStore) : Bookma
     override fun addBookmark(name: String, bookmark: Bookmark) = store.add(name, bookmark)
     override fun removeBookmark(name: String, chapter: Int, offset: Int) = store.remove(name, chapter, offset)
     override fun clearBookmarks(name: String) = store.clear(name)
+}
+
+internal class ReadingCollectionRepository(
+    private val store: ReadingCollectionsStore,
+) : ReadingCollectionSource {
+    override fun collections(): List<ReadingCollection> = store.list()
+    override fun collectionOf(book: String): ReadingCollection? = store.collectionOf(book)
+    override fun assign(book: String, collection: String?): Boolean = store.assign(book, collection)
+    override fun autoIgnored(): Set<String> = store.autoIgnored()
+    override fun setAutoIgnored(book: String, ignored: Boolean) = store.setAutoIgnored(book, ignored)
 }
 
 internal class ReadingStatsRepository(private val store: com.dsh.watchreader.data.preferences.ReadingStatisticsStore) : ReadingStatisticsSource {

@@ -258,12 +258,14 @@ public class ReaderView extends Screen {
         }
         int max = layout.getMaxScroll();
         int offset = model.getCurrent().getOffset();
-        float target = offset == Integer.MAX_VALUE
+        // 读完保存的位置就是末章末尾（offset >= chapterChars），重新打开直接停在末尾，
+        // 不再按末尾块顶边反推，避免又回到 99%。
+        float target = offset == Integer.MAX_VALUE || offset >= layout.getChapterChars()
                 ? max
                 : offset <= 0 ? 0 : Math.max(0, Math.min(max, layout.topForOffset(offset)));
         chapterLayout = layout;
         state.applyLayout(max, target);
-        model.onLayoutPositioned(charOffset());
+        model.onLayoutPositioned(progressOffset());
         if (state.consumeFadeOnLayout()) fadeIn();
         if (model.getCurrent().getAuto()) scheduleAuto();
         invalidate();
@@ -273,18 +275,36 @@ public class ReaderView extends Screen {
         return chapterLayout == null ? model.getCurrent().getOffset() : chapterLayout.charOffsetAt(state.scrollY());
     }
 
+    /**
+     * 已经滚到本书末章的末尾：整本书的文字都在屏幕里出现过。
+     *
+     * 这时末页顶行的字符位置通常只到全书 97%–99%，再按顶行算进度就会
+     * 出现「全书完仍是 99%」。末章滚到底视为读完，进度固定 100%。
+     */
+    private boolean atBookEnd() {
+        return chapterLayout != null
+                && chapterIndex() == book.chapterCount() - 1
+                && state.scrollY() >= state.maxScroll();
+    }
+
+    /** 进度/续读用的位置：读到末章末尾时记成末章末尾，重新打开仍停在全书末尾。 */
+    private int progressOffset() {
+        if (chapterLayout != null && atBookEnd()) return chapterLayout.getChapterChars();
+        return charOffset();
+    }
+
     private int percent() {
-        return model.percent(charOffset());
+        return model.percent(progressOffset(), atBookEnd());
     }
 
     /** 滚动等高频路径：异步 apply，主线程不等磁盘。 */
     private void save() {
-        if (chapterLayout != null) model.save(charOffset());
+        if (chapterLayout != null) model.save(progressOffset(), atBookEnd());
     }
 
     /** 生命周期/切章/退书：同步 commit，保证随后离开也不丢进度。 */
     private void saveNow() {
-        if (chapterLayout != null) model.saveDurable(charOffset());
+        if (chapterLayout != null) model.saveDurable(progressOffset(), atBookEnd());
     }
 
     private void fadeIn() {

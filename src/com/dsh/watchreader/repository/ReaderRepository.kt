@@ -45,6 +45,7 @@ internal class ReaderRepository(context: Context) {
         app, files, reading, stores.shelf, auxiliary.wordCounts, bookmarks,
     )
     val imports: BookImportStore = BookImportRepository(app, files)
+    val collections: ReadingCollectionSource = ReadingCollectionRepository(stores.collections)
     val stats: ReadingStatisticsSource = ReadingStatsRepository(stores.statistics)
     val backup: ReadingBackupStore = ReadingBackupManager(
         app, files, ReadingBackupRepository(SharedPreferencesReadingStore(stores.access)),

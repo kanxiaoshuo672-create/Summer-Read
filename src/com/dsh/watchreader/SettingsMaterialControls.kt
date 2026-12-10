@@ -7,7 +7,6 @@ import android.view.View
 import android.widget.FrameLayout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.materialswitch.MaterialSwitch
-import github.summer_moon.dsh.R
 import kotlin.math.roundToInt
 
 /**
@@ -56,21 +55,7 @@ class SettingsMaterialControls(private val page: FrameLayout, private val act: M
     }
 
     fun toggle(type: Int, bounds: RectF, label: String, checked: Boolean, action: Runnable) {
-        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        val toggle = MaterialSwitch(M3eControls.context(act)).apply {
-            contentDescription = label
-            isChecked = checked
-            trackTintList = ColorStateList(states, intArrayOf(colors[Ui.C_PRIMARY], colors[Ui.C_SURFACE_HIGH]))
-            thumbTintList = ColorStateList(states, intArrayOf(colors[Ui.C_ON_PRIMARY], colors[Ui.C_OUTLINE]))
-            // M3E：拇指内是状态图标，选中勾、未选中叉；图标取轨道色，像从拇指上镂空出来。
-            thumbIconTintList = ColorStateList(
-                states, intArrayOf(colors[Ui.C_PRIMARY], colors[Ui.C_SURFACE_HIGH]),
-            )
-            thumbIconSize = Ui.dp(act, 16f).toInt()
-            setThumbIconResource(R.drawable.switch_thumb_icon)
-            setOnClickListener { action.run() }
-        }
-        add(toggle, bounds, type, 0)
+        add(M3eControls.toggle(act, label, checked) { action.run() }, bounds, type, 0)
     }
 
     /** 开关写回后只改状态，不重建控件。 */

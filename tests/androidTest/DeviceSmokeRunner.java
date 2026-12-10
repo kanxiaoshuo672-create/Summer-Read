@@ -116,7 +116,9 @@ public final class DeviceSmokeRunner extends Instrumentation {
                         "<item id=\"img\" href=\"pixel.png\" media-type=\"image/png\"/></manifest>" +
                         "<spine><itemref idref=\"ch\"/></spine></package>").getBytes("UTF-8"));
         entries.put("OPS/ch.xhtml",
-                ("<html><body><h1>Title</h1><p>Body text</p><img src=\"pixel.png\"/></body></html>")
+                ("<html><body><h1>Title</h1><p>Body text</p><img src=\"pixel.png\"/>" +
+                        "<svg xmlns:xlink=\"http://www.w3.org/1999/xlink\">" +
+                        "<image xlink:href=\"pixel.png\"/></svg></body></html>")
                         .getBytes("UTF-8"));
         entries.put("OPS/pixel.png", png.toByteArray());
         try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file))) {
@@ -131,7 +133,12 @@ public final class DeviceSmokeRunner extends Instrumentation {
         try {
             failures += check(book.chapterCount() == 1, "epub chapter count", report);
             failures += check("Smoke".equals(book.title()), "epub title", report);
-            failures += check(book.chapter(0).blocks.size() >= 3, "epub chapter blocks", report);
+            failures += check(book.chapter(0).blocks.size() >= 4, "epub chapter blocks", report);
+            int imageBlocks = 0;
+            for (Block block : book.chapter(0).blocks) {
+                if (block.type == Block.IMAGE) imageBlocks++;
+            }
+            failures += check(imageBlocks == 2, "epub img + svg image blocks", report);
             failures += check(book.image("OPS/pixel.png", 32) != null, "epub image decode", report);
         } finally {
             book.close();

@@ -158,7 +158,14 @@ internal class ReadingViewModel(
         layoutJob = null
     }
 
-    fun percent(offset: Int): Int {
+    fun percent(offset: Int): Int = percent(offset, atEnd = false)
+
+    /**
+     * @param atEnd 阅读页已经显示到本书末章末尾。末页顶行的字符位置通常还差
+     *   1%–3%，按顶行算永远是 99%，所以整本读完时直接记 100%。
+     */
+    fun percent(offset: Int, atEnd: Boolean): Int {
+        if (atEnd) return 100
         val chars = if (current.chapter == measuredChapter) measuredChars else 0
         return book.percent(current.chapter, offset, chars)
     }
@@ -168,18 +175,22 @@ internal class ReadingViewModel(
     }
 
     /** 滚动中的高频保存：apply 落盘，不阻塞主线程。 */
-    fun save(offset: Int) = save(offset, durable = false)
+    fun save(offset: Int) = save(offset, atEnd = false)
+
+    fun save(offset: Int, atEnd: Boolean) = save(offset, atEnd, durable = false)
 
     /** 生命周期节点/切章/退出：同步 commit，确保随后离开也不丢进度。 */
-    fun saveDurable(offset: Int) = save(offset, durable = true)
+    fun saveDurable(offset: Int) = saveDurable(offset, atEnd = false)
 
-    private fun save(offset: Int, durable: Boolean) {
+    fun saveDurable(offset: Int, atEnd: Boolean) = save(offset, atEnd, durable = true)
+
+    private fun save(offset: Int, atEnd: Boolean, durable: Boolean) {
         rememberOffset(offset)
         reading.saveProgress(
             name,
             current.chapter,
             offset,
-            percent(offset),
+            percent(offset, atEnd),
             book.chapterTitle(current.chapter).orEmpty(),
             durable,
         )

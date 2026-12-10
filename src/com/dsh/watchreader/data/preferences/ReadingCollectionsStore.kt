@@ -1,0 +1,140 @@
+package com.dsh.watchreader.data.preferences
+
+import com.dsh.watchreader.Limits
+import java.util.Locale
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** 手动合集：一个系列名 + 用户归入的书籍文件名。顺序按创建/追加稳定。 */
+internal data class ReadingCollection(
+    val name: String,
+    val books: List<String>,
+)
+
+/** 合集数据的 JSON 编解码；存储与备份共用同一份格式。 */
+internal object ReadingCollectionsCodec {
+    fun encode(collections: List<ReadingCollection>): String = JSONArray().also { array ->
+        for (collection in collections) {
+            array.put(
+                JSONObject()
+                    .put("name", collection.name)
+                    .put("books", JSONArray().also { books ->
+                        for (book in collection.books) books.put(book)
+                    }),
+            )
+        }
+    }.toString()
+
+    /** 宽松解码：单个坏条目只丢弃该条，不阻断整份阅读数据。 */
+    fun decode(raw: String?): List<ReadingCollection> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            val result = ArrayList<ReadingCollection>()
+            val seen = HashSet<String>()
+            for (index in 0 until minOf(array.length(), Limits.MAX_COLLECTIONS)) {
+                val item = array.optJSONObject(index) ?: continue
+                val name = item.optString("name", "").trim()
+                if (normalizeName(name) != name) continue
+                val booksJson = item.optJSONArray("books") ?: continue
+                val books = ArrayList<String>()
+                for (bookIndex in 0 until minOf(booksJson.length(), Limits.MAX_COLLECTION_BOOKS)) {
+                    val book = booksJson.optString(bookIndex, "")
+                    if (book.isBlank() || book in books) continue
+                    books.add(book)
+                }
+                if (books.isEmpty()) continue
+                val key = name.lowercase(Locale.ROOT)
+                if (!seen.add(key)) continue
+                result.add(ReadingCollection(name, books))
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /** 合法合集名返回去掉首尾空白后的值，否则返回 null。 */
+    fun normalizeName(raw: String?): String? {
+        val name = raw?.trim().orEmpty()
+        if (name.isEmpty() || name.length > Limits.MAX_COLLECTION_NAME) return null
+        if (name.any { it < ' ' }) return null
+        return name
+    }
+}
+
+/**
+ * 手动合集与“自动合并豁免”的唯一写入入口。
+ *
+ * 存储在一个 JSON 键里，读改写走同一个 [PreferenceAccess] 事务锁；与阅读时长、
+ * 进度共享 reader 文件，备份恢复时也按同一个键替换。
+ */
+internal class ReadingCollectionsStore(private val access: PreferenceAccess) {
+    fun list(): List<ReadingCollection> = access.read {
+        ReadingCollectionsCodec.decode(it.getString(ReadingPreferenceKeys.COLLECTIONS, null))
+    }
+
+    fun collectionOf(book: String): ReadingCollection? =
+        list().firstOrNull { book in it.books }
+
+    /** 把书归入合集；[collection] 为 null 表示移出。返回是否确认写入。 */
+    fun assign(book: String, collection: String?): Boolean {
+        val name = collection?.let(ReadingCollectionsCodec::normalizeName)
+        if (collection != null && name == null) return false
+        return access.transaction { prefs, editor ->
+            val current = ReadingCollectionsCodec.decode(prefs.getString(ReadingPreferenceKeys.COLLECTIONS, null))
+            val stripped = current.map { it.copy(books = it.books.filterNot { member -> member == book }) }
+            val next = if (name == null) {
+                stripped
+            } else {
+                val index = stripped.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+                if (index >= 0) {
+                    stripped.toMutableList().also {
+                        it[index] = it[index].copy(books = it[index].books + book)
+                    }
+                } else {
+                    stripped + ReadingCollection(name, listOf(book))
+                }
+            }
+            editor.putString(
+                ReadingPreferenceKeys.COLLECTIONS,
+                ReadingCollectionsCodec.encode(next.filter { it.books.isNotEmpty() }),
+            )
+        }
+    }
+
+    fun autoIgnored(): Set<String> = access.read { prefs ->
+        decodeNames(prefs.getString(ReadingPreferenceKeys.AUTO_IGNORE, null))
+    }
+
+    fun setAutoIgnored(book: String, ignored: Boolean) {
+        access.transaction { prefs, editor ->
+            val current = decodeNames(prefs.getString(ReadingPreferenceKeys.AUTO_IGNORE, null))
+            val next = if (ignored) current + book else current - book
+            if (next.isEmpty()) {
+                editor.remove(ReadingPreferenceKeys.AUTO_IGNORE)
+            } else {
+                editor.putString(ReadingPreferenceKeys.AUTO_IGNORE, encodeNames(next))
+            }
+        }
+    }
+
+    private fun decodeNames(raw: String?): Set<String> {
+        if (raw.isNullOrBlank()) return emptySet()
+        return try {
+            val array = JSONArray(raw)
+            val result = LinkedHashSet<String>()
+            for (index in 0 until minOf(array.length(), Limits.MAX_COLLECTION_BOOKS)) {
+                val name = array.optString(index, "")
+                if (name.isNotBlank()) result.add(name)
+            }
+            result
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
+    private fun encodeNames(names: Set<String>): String = JSONArray().also { array ->
+        for (name in names) array.put(name)
+    }.toString()
+}

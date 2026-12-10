@@ -38,4 +38,8 @@ internal object ReadingPreferenceKeys {
     const val LAST_READ_PREFIX = "t:"
     const val PENDING_CHUNKS = "session.pending.v1"
     const val APPLIED_CHUNKS = "session.settled.v1"
+
+    /** 手动合集与自动合并豁免；存在同一个 reader 文件里，随阅读数据一起恢复。 */
+    const val COLLECTIONS = "collections.v1"
+    const val AUTO_IGNORE = "autoignore.v1"
 }

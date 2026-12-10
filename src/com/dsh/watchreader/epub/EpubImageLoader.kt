@@ -26,7 +26,10 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
         val key = ImageKey(path, width.coerceAtLeast(1), height.coerceAtLeast(1), maxPixels)
         cache().get(key)?.let { return it }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        archive.openStream(path)?.use { BitmapFactory.decodeStream(it, null, bounds) } ?: return null
+        // inJustDecodeBounds 模式下 decodeStream 按设计返回 null，只填写 outWidth/outHeight。
+        // 这里不能用它的返回值判断流是否打开成功，否则每次都会提前 return，所有图片
+        // 退化成占位块；流打不开时 bounds 保持 0，由下面的尺寸检查兜底。
+        archive.openStream(path)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         checkInterrupted()
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         val options = BitmapFactory.Options().apply {

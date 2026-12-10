@@ -4,7 +4,7 @@
 
 ‼️此项目完全由AI编写，我不审计代码，如有介意请勿使用该项目‼️
 
-当前版本：**8.9.3**（versionCode 79）。
+当前版本：**8.9.7**（versionCode 83）。
 
 > 本仓库不保留提交历史：早期提交记录比较混乱，因此 `main` 只保存最新代码快照，
 > 版本变化以 tag 和 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准。
@@ -18,6 +18,7 @@
 - 自动滚屏：20–400 px/s，点底部胶囊开关，开启后转表冠调速
 - 目录跳章、书签、阅读进度自动保存，后台被杀后重新打开直接续读
 - 统计：今日 / 本周 / 累计时长与七日柱状，按自然日拆分
+- 合集：同名分卷自动合并、或手动把任意几本归入同一合集；统计页折成一行、时长相加，点开看分卷
 - 字数：书籍详情、书架卡片和阅读菜单显示全书字数（满 1 万按「万字」、满 1 亿按「亿字」）
 - 导入：文件夹递归选择或多选文件，TXT 上限 32 MiB、EPUB 上限 200 MiB
 - 手机传书：二维码 + 一次性令牌的网页，可上传、查看、导出、删除手表上的书
@@ -56,13 +57,16 @@ Image/Text 模块，书架与设置各自拆出 Renderer/TouchController；阅�
 
 8.9.1 修复圆屏设置页的 Material 子控件在整页重建后消失、点一次才恢复的问题，并避免
 点按开关时整页重建。8.9.2 给设置页开关加上 M3E 状态图标：选中显示勾、未选中显示叉，
-图标取轨道色形成镂空效果，并随开关动画同步换色。
+图标取轨道色形成镂空效果，并随开关动画同步换色。8.9.5 修复读完整本仍显示 99%：
+末章滚到底即记为 100%，重新打开仍停在全书末尾。8.9.6 把阅读菜单的自动滚动开关换成
+与设置页同一个 M3E 指示开关。8.9.7 给阅读统计加入自动/手动合集，分卷时长不再被拆散，
+合集随阅读数据备份一起恢复。
 
 ## 下载
 
 正式包发布在 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases)：
 
-- `summerread-8.9.3.apk`：裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表。
+- `summerread-8.9.6.apk`：裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表。
   自 8.9.3 起正式包只提供这一种体积最小的构建，不再另发未裁剪的大包。
 
 ## 构建
@@ -75,7 +79,7 @@ Image/Text 模块，书架与设置各自拆出 Renderer/TouchController；阅�
 adb install -r "$(./build.sh --print-apk)"
 ```
 
-第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（8.9.3 基线 227 项）；
+第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（8.9.5 基线 230 项）；
 Android 仪器冒烟：`./gradlew assembleStandardDebugAndroidTest`，设备上用
 `am instrument` 运行 `DeviceSmokeRunner`（当前环境无设备，未执行）。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
 正式包开启 R8 代码与资源裁剪、只保留中英语言资源、dex 压缩存储（见 `proguard-rules.pro`），

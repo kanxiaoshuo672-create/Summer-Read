@@ -5,6 +5,7 @@ import com.dsh.watchreader.Book
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.BookSearch
 import com.dsh.watchreader.backup.ReadingBackupPreview
+import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.backup.ReadingRestorePreparation
 import com.dsh.watchreader.backup.ReadingRestoreResult
 import com.dsh.watchreader.reading.ReaderSessionCoordinator
@@ -26,6 +27,18 @@ internal interface BookCatalog {
 
     /** 用已打开书籍算出的字数写入缓存。 */
     fun cacheWordCount(name: String, count: Long)
+
+    /** 单本书已累计的阅读时长（秒），用于书详情展示。 */
+    fun bookSeconds(name: String): Int
+}
+
+/** 手动合集 + 自动合并豁免；只做元数据读写，不碰书籍文件。 */
+internal interface ReadingCollectionSource {
+    fun collections(): List<ReadingCollection>
+    fun collectionOf(book: String): ReadingCollection?
+    fun assign(book: String, collection: String?): Boolean
+    fun autoIgnored(): Set<String>
+    fun setAutoIgnored(book: String, ignored: Boolean)
 }
 
 internal interface ShelfPreferencesStore {

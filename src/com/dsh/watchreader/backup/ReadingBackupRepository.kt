@@ -5,6 +5,7 @@ import com.dsh.watchreader.Limits
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.data.preferences.PreferenceAccess
 import com.dsh.watchreader.data.preferences.PreferenceFiles
+import com.dsh.watchreader.data.preferences.ReadingCollectionsCodec
 import com.dsh.watchreader.data.preferences.ReadingPreferenceKeys
 
 /** 只暴露备份事务需要的键值读写能力，便于在 JVM 测试中注入内存实现。 */
@@ -62,6 +63,7 @@ internal object ReadingKeys {
             key == ReadingPreferenceKeys.TOTAL_SECONDS ||
             key == ReadingBackupFormat.PENDING_KEY ||
             key == ReadingPreferenceKeys.PENDING_CHUNKS ||
+            key == ReadingPreferenceKeys.COLLECTIONS ||
             key == ReadingPreferenceKeys.APPLIED_CHUNKS ||
             key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) ||
             key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) ||
@@ -134,7 +136,8 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
         val lastBook = (all[ReadingKeys.LAST_BOOK] as? String)?.takeIf { it.isNotBlank() }
         val active = all[ReadingKeys.READING_ACTIVE] as? Boolean ?: false
         val pending = ReadingBackupValidator.parsePendingList(all[ReadingBackupFormat.PENDING_KEY] as? String)
-        return LocalReadingSnapshot(days, books, total, lastBook, active, pending)
+        val collections = ReadingCollectionsCodec.decode(all[ReadingPreferenceKeys.COLLECTIONS] as? String)
+        return LocalReadingSnapshot(days, books, total, lastBook, active, pending, collections)
     }
 
     /** 返回 false 表示 commit 失败且已尽力回滚；调用方必须报告失败。 */
@@ -169,6 +172,9 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
             }
             plan.lastBook?.let { puts[ReadingKeys.LAST_BOOK] = it.name }
             puts[ReadingKeys.READING_ACTIVE] = plan.readingActive
+            val collections = plan.collections?.let(ReadingCollectionsCodec::encode)
+                ?: (before[ReadingPreferenceKeys.COLLECTIONS] as? String)
+            if (collections != null) puts[ReadingPreferenceKeys.COLLECTIONS] = collections
         }
 
         val ok = try {

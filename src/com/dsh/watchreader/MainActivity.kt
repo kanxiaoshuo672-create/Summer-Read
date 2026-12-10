@@ -59,8 +59,10 @@ open class MainActivity : ComponentActivity() {
     internal fun libraryModel() = model { LibraryViewModel(repository.catalog, repository.shelf, repository.stats) }
     internal fun bookmarksModel() = model { BookmarksViewModel(repository.catalog, repository.bookmarks) }
     internal fun bookBookmarksModel(name: String) = model { BookBookmarkViewModel(repository.bookmarks, name) }
-    internal fun statsModel() = model { ReadingStatsViewModel(repository.catalog, repository.stats) }
-    internal fun bookDetailsModel(name: String) = model { BookDetailsViewModel(repository.catalog, name) }
+    internal fun statsModel() = model { ReadingStatsViewModel(repository.catalog, repository.stats, repository.collections) }
+    internal fun bookDetailsModel(name: String) = model {
+        BookDetailsViewModel(repository.catalog, repository.collections, name)
+    }
     internal fun bookSearchModel(name: String) = model { BookSearchViewModel(repository.catalog, name) }
     /**
      * Activity 级 UI 作用域：只承载 openState 收集这类主线程任务，onDestroy 统一取消。

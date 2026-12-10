@@ -11,6 +11,7 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import com.google.android.material.materialswitch.MaterialSwitch
 import com.dsh.watchreader.viewmodel.BookWordCountViewModel
 import com.dsh.watchreader.ui.reader.ReaderMenuLayout
 import com.dsh.watchreader.ui.reader.ReaderMenuSection
@@ -60,7 +61,6 @@ open class ReaderMenuView(
         typeface = Ui.BODY_FACE
     }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val accent = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val layout = ReaderMenuLayout()
@@ -77,6 +77,15 @@ open class ReaderMenuView(
             LIBRARY, a.getString(R.string.return_library), Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER,
         ),
     )
+
+    /** 与设置页共用同一个 M3E 指示开关；整行点按或直接点开关都切换自动滚动。 */
+    private val autoSwitch: MaterialSwitch = M3eControls.toggle(
+        a, a.getString(R.string.auto_scroll), initialAuto,
+    ) { setAuto(!autoOn) }.apply {
+        // 阅读页一直只有震动反馈，开关不额外放提示音。
+        isSoundEffectsEnabled = false
+        addView(this, FrameLayout.LayoutParams(0, 0))
+    }
 
     private var headerTop = 0f
     private var scroll = 0
@@ -130,6 +139,16 @@ open class ReaderMenuView(
             button.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
             button.layout(x, y, x + w, y + h)
         }
+        val toggle = autoSwitchBounds()
+        val tx = toggle.left.roundToInt()
+        val ty = toggle.top.roundToInt()
+        val tw = (toggle.right.roundToInt() - tx).coerceAtLeast(0)
+        val th = (toggle.bottom.roundToInt() - ty).coerceAtLeast(0)
+        autoSwitch.measure(
+            MeasureSpec.makeMeasureSpec(tw, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(th, MeasureSpec.EXACTLY),
+        )
+        autoSwitch.layout(tx, ty, tx + tw, ty + th)
         updateActionPositions()
     }
 
@@ -138,6 +157,19 @@ open class ReaderMenuView(
             button.translationY = -scroll.toFloat()
             button.visibility = if (button.bottom - scroll > headerTop && button.top - scroll < height) VISIBLE else INVISIBLE
         }
+        autoSwitch.translationY = -scroll.toFloat()
+        autoSwitch.visibility =
+            if (autoSwitch.bottom - scroll > headerTop && autoSwitch.top - scroll < height) VISIBLE else INVISIBLE
+    }
+
+    /** 自动滚动行右侧的开关位置，与设置页开关同尺寸（52dp 宽，至少 44dp 高）。 */
+    private fun autoSwitchBounds(): RectF {
+        val r = rects[1]
+        val d = Ui.unit(act)
+        val width = Ui.switchWidth(act)
+        val height = maxOf(Ui.switchHeight(act), 44 * d)
+        val right = r.right - 14 * d
+        return RectF(right - width, r.centerY() - height / 2, right, r.centerY() + height / 2)
     }
 
     private fun maxScroll(): Int = layout.maxScroll(height, Ui.unit(act))
@@ -230,21 +262,11 @@ open class ReaderMenuView(
         val textRight = if (value == null) r.right - 18 * d - Ui.switchWidth(act) else speed.minus.left - 4 * d
         val labelY = if (value == null) r.centerY() + row.textSize * .35f else r.top + 21 * d
         c.drawText(Ui.ellipsis(row, label, textRight - textLeft), textLeft, labelY, row)
-        if (value == null) {
-            drawAutoSwitch(c, r, d)
-        } else {
+        if (value != null) {
             valuePaint.color = colors[Ui.C_ON_SURFACE_VARIANT]
             valuePaint.textSize = Ui.sp(act, 11f)
             c.drawText(Ui.ellipsis(valuePaint, value, textRight - textLeft), textLeft, r.top + 40 * d, valuePaint)
         }
-    }
-
-    private fun drawAutoSwitch(c: Canvas, r: RectF, d: Float) {
-        val sw = Ui.switchWidth(act)
-        val sh = Ui.switchHeight(act)
-        val sx = r.right - 14 * d - sw
-        val sy = r.centerY() - sh / 2f
-        Ui.drawSwitch(act, c, RectF(sx, sy, sx + sw, sy + sh), accent, autoOn)
     }
 
     private fun drawM3Stepper(c: Canvas, colors: IntArray, d: Float, type: Int, label: String) {
@@ -393,11 +415,7 @@ open class ReaderMenuView(
                 Haptics.click(act)
                 act.setScreen(reader)
             }
-            1 -> {
-                autoOn = !autoOn
-                Haptics.click(act)
-                invalidate()
-            }
+            1 -> setAuto(!autoOn)
             0 -> leave {
                 val callback = TocView.Callback { chapter ->
                     reader.openChapter(chapter)
@@ -424,6 +442,14 @@ open class ReaderMenuView(
             LIBRARY -> leave { reader.leaveToLibrary() }
             9 -> onBack()
         }
+    }
+
+    /** 自动滚动开关的唯一状态入口：画布行和 Material 开关都走这里。 */
+    private fun setAuto(on: Boolean) {
+        autoOn = on
+        if (autoSwitch.isChecked != on) autoSwitch.isChecked = on
+        Haptics.click(act)
+        invalidate()
     }
 
     private fun leave(action: () -> Unit) {

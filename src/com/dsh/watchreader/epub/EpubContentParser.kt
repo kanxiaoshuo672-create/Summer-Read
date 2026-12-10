@@ -144,15 +144,17 @@ internal class EpubContentParser(
         val blockHeading = if (block) EpubStyleResolver.headingLevel(tag) else heading
         when (tag) {
             "br" -> output.append("\n", style, blockOwner, blockHeading)
-            "hr", "img" -> {
+            "hr", "img", "image" -> {
                 output.flush()
                 if (tag == "hr") {
                     val line = Block.hr()
                     applyBlockStyle(line, style)
                     output.chapter.blocks.add(line)
                 } else {
-                    val src = node.attr("src")
-                    if (src.isNotEmpty() && ':' !in src && !src.startsWith("//")) {
+                    // <img src> 与 SVG 包装的 <image xlink:href> 都是正文插图；DOM 已去掉
+                    // 命名空间前缀，xlink:href 在这里就是 href。片段引用 (#id) 不是图片。
+                    val src = node.attr("src").ifEmpty { node.attr("href") }
+                    if (src.isNotEmpty() && !src.startsWith("#") && ':' !in src && !src.startsWith("//")) {
                         val image = Block.image(EpubPathResolver.resolve(baseDir, src))
                         applyBlockStyle(image, style)
                         output.chapter.blocks.add(image)

@@ -1,6 +1,8 @@
 package com.dsh.watchreader.backup
 
 import com.dsh.watchreader.Limits
+import com.dsh.watchreader.data.preferences.ReadingCollection
+import com.dsh.watchreader.data.preferences.ReadingCollectionsCodec
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -137,6 +139,8 @@ internal object ReadingBackupValidator {
             emptyList()
         }
 
+        val collections = if (format == ReadingBackupFormat.CURRENT) parseCollections(root) else null
+
         return ReadingBackup(
             format = format,
             backupId = backupId,
@@ -148,7 +152,34 @@ internal object ReadingBackupValidator {
             books = books,
             lastBook = lastBook,
             pending = pending,
+            collections = collections,
         )
+    }
+
+    /** 可选的手动合集；字段缺失返回 null（恢复时保留本机合集）。 */
+    private fun parseCollections(root: JSONObject): List<ReadingCollection>? {
+        val array = optionalArray(root, "collections", Limits.MAX_COLLECTIONS, "合集") ?: return null
+        val result = ArrayList<ReadingCollection>(array.length())
+        val seen = HashSet<String>()
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: throw InvalidBackup("合集第 ${index + 1} 项不是对象")
+            val name = ReadingCollectionsCodec.normalizeName(
+                requiredString(item, "name", "合集名", Limits.MAX_COLLECTION_NAME * 2),
+            ) ?: throw InvalidBackup("合集名无效")
+            val booksArray = requiredArray(item, "books", Limits.MAX_COLLECTION_BOOKS, "合集书籍")
+            val books = ArrayList<String>()
+            for (bookIndex in 0 until booksArray.length()) {
+                val raw = booksArray.opt(bookIndex)
+                if (raw !is String) throw InvalidBackup("合集“$name”的书籍项不是文本")
+                val book = validateBookName(raw, "合集“$name”的书籍")
+                if (book in books) continue
+                books.add(book)
+            }
+            if (books.isEmpty()) continue
+            if (!seen.add(name.lowercase(Locale.ROOT))) throw InvalidBackup("合集重复：$name")
+            result.add(ReadingCollection(name, books))
+        }
+        return result
     }
 
     private fun parseDays(array: JSONArray, nowMs: Long, zone: ZoneId): List<ReadingBackupDay> {
@@ -258,8 +289,10 @@ internal object ReadingBackupValidator {
         return ReadingBackupProgress(chapter, offset, percent, title, lastReadAt)
     }
 
-    private fun parseBookName(item: JSONObject, label: String): String {
-        val raw = requiredString(item, "name", "$label 文件名", Limits.MAX_READING_BOOK_NAME)
+    private fun parseBookName(item: JSONObject, label: String): String =
+        validateBookName(requiredString(item, "name", "$label 文件名", Limits.MAX_READING_BOOK_NAME), label)
+
+    private fun validateBookName(raw: String, label: String): String {
         if (raw.isBlank()) throw InvalidBackup("$label 文件名为空")
         if (raw.length > Limits.MAX_READING_BOOK_NAME) throw InvalidBackup("$label 文件名过长")
         if (raw.any { it < ' ' || it == '/' || it == '\\' }) {

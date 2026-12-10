@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.ShelfPreferencesStore
+import com.dsh.watchreader.repository.ReadingCollectionSource
 import com.dsh.watchreader.repository.ReadingStatisticsSource
 import com.dsh.watchreader.repository.ShelfBook
 import kotlinx.coroutines.CancellationException
@@ -135,12 +136,19 @@ internal class ShelfSearchViewModel(private val books: List<ShelfBook>, initialQ
     }
 }
 
-internal class BookDetailsViewModel(private val catalog: BookCatalog, private val name: String) : ViewModel() {
+internal class BookDetailsViewModel(
+    private val catalog: BookCatalog,
+    private val collections: ReadingCollectionSource,
+    private val name: String,
+) : ViewModel() {
     data class State(
         val epubTitle: String? = null,
         val size: Long = 0L,
         val wordCount: Long? = null,
         val wordCountPending: Boolean = false,
+        val seconds: Int = 0,
+        val collectionName: String? = null,
+        val collectionCount: Int = 0,
     )
 
     private val mutableState = MutableStateFlow(State())
@@ -159,7 +167,16 @@ internal class BookDetailsViewModel(private val catalog: BookCatalog, private va
                 }
             } else null
             val count = catalog.cachedWordCount(name)
-            State(title, size, count, count == null)
+            val collection = collections.collectionOf(name)
+            State(
+                epubTitle = title,
+                size = size,
+                wordCount = count,
+                wordCountPending = count == null,
+                seconds = catalog.bookSeconds(name),
+                collectionName = collection?.name,
+                collectionCount = collection?.books?.size ?: 0,
+            )
         }
         mutableState.value = base
         if (base.wordCount == null) {

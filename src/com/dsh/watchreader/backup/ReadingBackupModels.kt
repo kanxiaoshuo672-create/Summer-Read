@@ -1,5 +1,7 @@
 package com.dsh.watchreader.backup
 
+import com.dsh.watchreader.data.preferences.ReadingCollection
+
 /** 统一阅读数据备份的版本与格式常量。 */
 internal object ReadingBackupFormat {
     const val LEGACY = 1
@@ -71,6 +73,8 @@ internal data class ReadingBackup(
     val books: List<ReadingBackupBook>,
     val lastBook: ReadingBackupLastBook?,
     val pending: List<ReadingBackupPending>,
+    /** 手动合集；null = 旧备份没有该字段，恢复时保留本机合集。 */
+    val collections: List<ReadingCollection>? = null,
 ) {
     val isLegacy: Boolean get() = format == ReadingBackupFormat.LEGACY
 }
@@ -92,6 +96,7 @@ internal data class LocalReadingSnapshot(
     val lastBookName: String?,
     val readingActive: Boolean,
     val pending: List<ReadingBackupPending>,
+    val collections: List<ReadingCollection> = emptyList(),
 )
 
 internal data class LocalBookSnapshot(
@@ -122,6 +127,8 @@ internal data class ReadingRestorePlan(
     val matches: List<BookMatch>,
     val localOnly: List<String>,
     val preview: ReadingBackupPreview,
+    /** null = 不改动本机手动合集；空列表 = 清空。 */
+    val collections: List<ReadingCollection>? = null,
 ) {
     val isLegacy: Boolean get() = format == ReadingBackupFormat.LEGACY
 }

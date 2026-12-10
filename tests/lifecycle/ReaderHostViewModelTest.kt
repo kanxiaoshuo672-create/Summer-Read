@@ -145,6 +145,7 @@ class ReaderHostViewModelTest {
         override fun cachedWordCount(name: String): Long? = null
         override fun countWords(name: String): Long? = null
         override fun cacheWordCount(name: String, count: Long) = Unit
+        override fun bookSeconds(name: String) = 0
     }
 
     private class FakeReading : ReadingStateStore {
