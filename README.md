@@ -68,13 +68,14 @@ Image/Text 模块，书架与设置各自拆出 Renderer/TouchController；阅�
 只有读到 100% 才算读完一卷、合集总进度取各卷进度平均值；阅读统计新增每天每本书的
 时长与进度明细，双击书籍/合集进入阅读记录页，可看近 14 天分钟柱状图、每分钟字数
 折线图和完成度进度环。9.0 同时包含 8.9.10 合并进来的省电与落盘改动。
-注意：旧数据只能补上从 9.0 开始的新增进度，升级前的字数速度无法回溯。9.0.1 起 JSON 备份会一起携带每日明细。
+9.0.1 把阅读记录页的每日每书明细纳入 JSON 备份/恢复，旧版备份和旧版 App 仍可互相读取。
+注意：旧数据只能补上从 9.0 开始的新增进度，升级前的字数速度无法回溯。
 
 ## 下载
 
 正式包发布在 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases)：
 
-- `summerread-9.0.apk`：裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表。
+- `summerread-9.0.1.apk`：裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表。
   自 8.9.3 起正式包只提供这一种体积最小的构建，不再另发未裁剪的大包。
 
 ## 构建
@@ -87,7 +88,7 @@ Image/Text 模块，书架与设置各自拆出 Renderer/TouchController；阅�
 adb install -r "$(./build.sh --print-apk)"
 ```
 
-第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（9.0 基线 286 项）；
+第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（9.0.1 基线 291 项）；
 Android 仪器冒烟：`./gradlew assembleStandardDebugAndroidTest`，设备上用
 `am instrument` 运行 `DeviceSmokeRunner`（当前环境无设备，未执行）。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
 正式包开启 R8 代码与资源裁剪、只保留中英语言资源、dex 压缩存储（见 `proguard-rules.pro`），
