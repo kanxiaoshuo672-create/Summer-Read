@@ -102,6 +102,8 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
         val all = store.snapshot()
         val days = LinkedHashMap<String, Int>()
         val names = LinkedHashSet<String>()
+        val daySeconds = HashMap<Pair<String, String>, Int>()
+        val dayProgress = HashMap<Pair<String, String>, Int>()
         for ((key, value) in all) {
             if (key.startsWith(ReadingPreferenceKeys.DAY_PREFIX)) {
                 val date = key.substring(ReadingPreferenceKeys.DAY_PREFIX.length)
@@ -109,6 +111,16 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
             } else if (key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX)) {
                 val name = key.substring(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX.length)
                 if (name.isNotEmpty()) names.add(name)
+            } else if (key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX)) {
+                parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX)?.let { entry ->
+                    names.add(entry.second)
+                    if (value is Int && value >= 0) daySeconds[entry] = value
+                }
+            } else if (key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX)) {
+                parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX)?.let { entry ->
+                    names.add(entry.second)
+                    if (value is Int && value >= 0) dayProgress[entry] = value
+                }
             } else if (key.startsWith("ch:") || key.startsWith("of:") || key.startsWith("pc:") ||
                 key.startsWith("ct:") || key.startsWith("t:") || key.startsWith("p:")
             ) {
@@ -140,7 +152,20 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
         val active = all[ReadingKeys.READING_ACTIVE] as? Boolean ?: false
         val pending = ReadingBackupValidator.parsePendingList(all[ReadingBackupFormat.PENDING_KEY] as? String)
         val collections = ReadingCollectionsCodec.decode(all[ReadingPreferenceKeys.COLLECTIONS] as? String)
-        return LocalReadingSnapshot(days, books, total, lastBook, active, pending, collections)
+        val detailKeys = LinkedHashSet<Pair<String, String>>(daySeconds.size + dayProgress.size)
+        detailKeys.addAll(daySeconds.keys)
+        detailKeys.addAll(dayProgress.keys)
+        val dayBooks = detailKeys.map { (date, name) ->
+            ReadingBackupDayBook(
+                date = date,
+                name = name,
+                seconds = daySeconds[date to name] ?: 0,
+                progress = dayProgress[date to name] ?: 0,
+            )
+        }.sortedWith(compareBy({ it.date }, { it.name }))
+        return LocalReadingSnapshot(
+            days, books, total, lastBook, active, pending, collections, dayBooks,
+        )
     }
 
     /** 返回 false 表示 commit 失败且已尽力回滚；调用方必须报告失败。 */
@@ -162,6 +187,15 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
         val puts = LinkedHashMap<String, Any?>()
         for (day in plan.days) puts["${ReadingPreferenceKeys.DAY_PREFIX}${day.date}"] = day.seconds.coerceAtLeast(0)
         for (book in plan.books) puts["${ReadingPreferenceKeys.BOOK_SECONDS_PREFIX}${book.name}"] = book.seconds.coerceAtLeast(0)
+        for (detail in plan.dayBooks) {
+            val suffix = "${detail.date}|${detail.name}"
+            if (detail.seconds > 0) {
+                puts[ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX + suffix] = detail.seconds
+            }
+            if (detail.progress > 0) {
+                puts[ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX + suffix] = detail.progress
+            }
+        }
         puts[ReadingPreferenceKeys.TOTAL_SECONDS] = plan.totalSeconds.coerceAtLeast(0)
 
         if (plan.replaceProgress) {
@@ -205,6 +239,14 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
 
     /** 恢复前检查：本地是否存在具有相同文件身份的书籍。 */
     fun pending(): List<ReadingBackupPending> = snapshot().pending
+
+    private fun parseDayBookKey(key: String, prefix: String): Pair<String, String>? {
+        if (!key.startsWith(prefix)) return null
+        val rest = key.substring(prefix.length)
+        val separator = rest.indexOf('|')
+        if (separator <= 0 || separator >= rest.length - 1) return null
+        return rest.substring(0, separator) to rest.substring(separator + 1)
+    }
 
     companion object {
         fun pendingKey(name: String, size: Long?, fingerprint: String?): String =

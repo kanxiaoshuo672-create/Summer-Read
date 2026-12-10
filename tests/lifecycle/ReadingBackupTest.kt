@@ -1,5 +1,6 @@
 package com.dsh.watchreader.backup
 
+import com.dsh.watchreader.Limits
 import com.dsh.watchreader.ReadingDays
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.data.preferences.ReadingCollectionsCodec
@@ -42,6 +43,7 @@ class ReadingBackupTest {
         days: List<ReadingBackupDay> = listOf(ReadingBackupDay(today, 60)),
         total: Int = books.sumOf { it.seconds },
         last: ReadingBackupLastBook? = null,
+        dayBooks: List<ReadingBackupDayBook> = emptyList(),
     ) = ReadingBackup(
         format = ReadingBackupFormat.CURRENT,
         backupId = "backup-1234",
@@ -55,6 +57,7 @@ class ReadingBackupTest {
             ReadingBackupLastBook(it.name, it.progress)
         },
         pending = emptyList(),
+        dayBooks = dayBooks,
     )
 
     private fun parse(value: ReadingBackup): ReadingBackup {
@@ -93,6 +96,96 @@ class ReadingBackupTest {
         assertEquals(2, parsed.days.size)
         assertEquals(200, parsed.days.first { it.date == "2026-12-08" }.seconds)
         assertEquals(300, parsed.days.first { it.date == today }.seconds)
+    }
+
+    @Test
+    fun dailyBookDetailsRoundTrip() {
+        val source = backup(
+            listOf(book("a.txt", 500, progress())),
+            days = listOf(ReadingBackupDay(today, 500)),
+            dayBooks = listOf(ReadingBackupDayBook(today, "a.txt", 500, 15)),
+        )
+        val parsed = parse(source)
+        assertEquals(1, parsed.dayBooks.size)
+        assertEquals(today, parsed.dayBooks.single().date)
+        assertEquals("a.txt", parsed.dayBooks.single().name)
+        assertEquals(500, parsed.dayBooks.single().seconds)
+        assertEquals(15, parsed.dayBooks.single().progress)
+    }
+
+    @Test
+    fun badDailyBookDetailsAreRejected() {
+        val unknown = backup(
+            listOf(book("a.txt", 10, progress())),
+            dayBooks = listOf(ReadingBackupDayBook(today, "b.txt", 10, 1)),
+        )
+        assertTrue(
+            ReadingBackupValidator.parse(ReadingBackupExporter.toJson(unknown), now)
+                is ReadingBackupValidator.ParseResult.Failure,
+        )
+        val badProgress = backup(
+            listOf(book("a.txt", 10, progress())),
+            dayBooks = listOf(
+                ReadingBackupDayBook(today, "a.txt", 10, Limits.MAX_READING_BACKUP_DAY_PROGRESS + 1),
+            ),
+        )
+        assertTrue(
+            ReadingBackupValidator.parse(ReadingBackupExporter.toJson(badProgress), now)
+                is ReadingBackupValidator.ParseResult.Failure,
+        )
+    }
+
+    @Test
+    fun snapshotReadsDailyDetailsForExport() {
+        val store = FakeStore(mutableMapOf(
+            "dbs:$today|a.txt" to 30,
+            "dbp:$today|a.txt" to 3,
+            "dbs:$today|b.txt" to 20,
+        ))
+        val snapshot = ReadingBackupRepository(store).snapshot()
+        assertEquals(2, snapshot.dayBooks.size)
+        val a = snapshot.dayBooks.first { it.name == "a.txt" }
+        assertEquals(30, a.seconds)
+        assertEquals(3, a.progress)
+        assertEquals(20, snapshot.dayBooks.first { it.name == "b.txt" }.seconds)
+    }
+
+    @Test
+    fun v2RestoreWritesDailyDetailsAndDropsStaleOnes() {
+        val source = backup(
+            listOf(book("a.txt", 100, progress(1, 10))),
+            days = listOf(ReadingBackupDay(today, 100)),
+            dayBooks = listOf(ReadingBackupDayBook(today, "a.txt", 100, 9)),
+        )
+        val parsed = parse(source)
+        val store = FakeStore(mutableMapOf(
+            "dbs:$today|old.txt" to 30,
+            "dbp:$today|old.txt" to 4,
+        ))
+        val repository = ReadingBackupRepository(store)
+        val local = mapOf("a.txt" to LocalBookInfo("a.txt", "TXT", 1024L, "a".repeat(64), 10))
+        val plan = ReadingBackupImporter.plan(parsed, local, setOf("a.txt"), emptyList(), now)
+        assertTrue(repository.apply(plan))
+        assertEquals(100, store.snapshotValue["dbs:$today|a.txt"])
+        assertEquals(9, store.snapshotValue["dbp:$today|a.txt"])
+        assertNull(store.snapshotValue["dbs:$today|old.txt"])
+        assertNull(store.snapshotValue["dbp:$today|old.txt"])
+    }
+
+    @Test
+    fun sanitizerClampsDetailSecondsToDayTotal() {
+        val normalized = ReadingBackupSanitizer.normalize(
+            storedTotalSeconds = 120,
+            days = linkedMapOf("2026-12-08" to 80, today to 60),
+            bookSeconds = listOf(100),
+            dayBooks = listOf(
+                ReadingBackupDayBook("2026-12-08", "a.txt", 70, 5),
+                ReadingBackupDayBook(today, "a.txt", 50, 4),
+            ),
+        )
+        assertEquals(2, normalized.dayBooks.size)
+        assertEquals(60, normalized.dayBooks.first { it.date == "2026-12-08" }.seconds)
+        assertEquals(50, normalized.dayBooks.first { it.date == today }.seconds)
     }
 
     @Test

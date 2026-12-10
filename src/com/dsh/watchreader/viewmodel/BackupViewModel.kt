@@ -57,7 +57,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
                 mutableState.value = State(
                     phase = Phase.DONE,
                     message = "已导出到 $path",
-                    details = listOf("文件包含阅读进度、每本书时长、每日统计和累计时长"),
+                    details = listOf("文件包含阅读进度、每本书时长、每日统计、每日明细和累计时长"),
                 )
             } catch (cancelled: CancellationException) {
                 idle()
@@ -184,6 +184,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
         }
         lines.add("v${preview.format} · ${formatTime(preview.exportedAt)} · ${preview.backupId?.take(8) ?: "无 ID"}")
         lines.add("书 ${preview.bookCount} · 进度 ${preview.progressCount} · ${preview.dayCount} 天 · ${com.dsh.watchreader.ReadingDuration.duration(preview.totalSeconds)}")
+        if (preview.dayBookCount > 0) lines.add("每日明细 ${preview.dayBookCount} 条")
         val match = StringBuilder("匹配 ${preview.matched} · 缺失 ${preview.missing} · 不符 ${preview.mismatch}")
         if (preview.pendingCount > 0) match.append(" · 待恢复 ${preview.pendingCount}")
         if (preview.localOnly > 0) match.append(" · 清 ${preview.localOnly} 本独有")

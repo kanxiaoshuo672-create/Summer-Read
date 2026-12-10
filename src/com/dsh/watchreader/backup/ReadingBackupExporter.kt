@@ -32,6 +32,19 @@ internal object ReadingBackupExporter {
         root.put("books", JSONArray().also { array ->
             for (book in backup.books) array.put(bookJson(book, includeProgress = true))
         })
+        if (backup.dayBooks.isNotEmpty()) {
+            root.put("dayBooks", JSONArray().also { array ->
+                for (detail in backup.dayBooks) {
+                    array.put(
+                        JSONObject()
+                            .put("date", detail.date)
+                            .put("name", detail.name)
+                            .put("seconds", detail.seconds)
+                            .put("progress", detail.progress),
+                    )
+                }
+            })
+        }
         backup.lastBook?.let { last ->
             val item = JSONObject().put("name", last.name)
             last.progress?.let { item.put("progress", progressJson(it)) }

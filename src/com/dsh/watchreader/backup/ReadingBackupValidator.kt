@@ -140,6 +140,11 @@ internal object ReadingBackupValidator {
         }
 
         val collections = if (format == ReadingBackupFormat.CURRENT) parseCollections(root) else null
+        val dayBooks = if (format == ReadingBackupFormat.CURRENT) {
+            parseDayBooks(root, books, zone)
+        } else {
+            emptyList()
+        }
 
         return ReadingBackup(
             format = format,
@@ -153,7 +158,53 @@ internal object ReadingBackupValidator {
             lastBook = lastBook,
             pending = pending,
             collections = collections,
+            dayBooks = dayBooks,
         )
+    }
+
+    /**
+     * 可选的每日 × 单书明细。字段缺失时返回空列表，旧备份仍按原来的聚合数据恢复；
+     * 一旦出现，就必须引用 books 中存在的书籍，日期/秒数/百分点都要在范围内。
+     */
+    private fun parseDayBooks(
+        root: JSONObject,
+        books: List<ReadingBackupBook>,
+        zone: ZoneId,
+    ): List<ReadingBackupDayBook> {
+        val array = optionalArray(
+            root, "dayBooks", Limits.MAX_READING_BACKUP_DAY_BOOKS, "每日明细",
+        ) ?: return emptyList()
+        val known = books.mapTo(HashSet()) { it.name }
+        val today = LocalDate.now(zone).plusDays(CLOCK_SKEW_DAYS)
+        val seen = HashSet<String>()
+        val result = ArrayList<ReadingBackupDayBook>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: throw InvalidBackup("每日明细第 ${index + 1} 项不是对象")
+            val date = requiredString(item, "date", "每日明细日期", 10)
+            if (!DATE_PATTERN.matches(date)) throw InvalidBackup("每日明细日期格式无效：$date")
+            val parsedDate = try {
+                LocalDate.parse(date, ISO_DATE)
+            } catch (_: DateTimeParseException) {
+                throw InvalidBackup("每日明细日期无效：$date")
+            }
+            if (parsedDate.isBefore(MIN_DATE) || parsedDate.isAfter(today)) {
+                throw InvalidBackup("每日明细日期超出范围：$date")
+            }
+            val name = validateBookName(
+                requiredString(item, "name", "每日明细文件名", Limits.MAX_READING_BOOK_NAME),
+                "每日明细",
+            )
+            if (name !in known) throw InvalidBackup("每日明细引用了不存在的书籍：$name")
+            if (!seen.add("$date|$name")) throw InvalidBackup("每日明细重复：$date / $name")
+            val seconds = requiredInt(
+                item, "seconds", 0, Limits.MAX_READING_BACKUP_DAY_SECONDS, "每日明细时长",
+            )
+            val progress = requiredInt(
+                item, "progress", 0, Limits.MAX_READING_BACKUP_DAY_PROGRESS, "每日明细进度",
+            )
+            result.add(ReadingBackupDayBook(date, name, seconds, progress))
+        }
+        return result.sortedWith(compareBy({ it.date }, { it.name }))
     }
 
     /** 可选的手动合集；字段缺失返回 null（恢复时保留本机合集）。 */
