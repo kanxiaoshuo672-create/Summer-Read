@@ -2,23 +2,26 @@ package com.dsh.watchreader
 
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.text.TextPaint
 import com.dsh.watchreader.repository.ShelfBook
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.ui.library.LibraryLayout
 import com.dsh.watchreader.ui.library.ShelfMetrics
+import com.dsh.watchreader.viewmodel.ShelfRow
 import com.dsh.watchreader.viewmodel.title
 import github.summer_moon.dsh.R
-import kotlin.math.ceil
-import kotlin.math.floor
-import kotlin.math.roundToInt
 
 /**
  * 书架绘制：只读 RenderState 并画 Canvas，不修改 ViewModel、不做触摸判定。
+ *
+ * 三种行：普通书卡（98dp）、合集头（98dp，带展开箭头和卷数/已读）、展开后的
+ * 分卷（54dp，紧凑、无按钮）。
  */
 internal class LibraryRenderer(private val act: MainActivity) {
     val rowHeight: Float = 98 * Ui.unit(act)
+    val childHeight: Float = 54 * Ui.unit(act)
     val listTop: Float = 83 * Ui.unit(act)
 
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
@@ -29,6 +32,8 @@ internal class LibraryRenderer(private val act: MainActivity) {
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
     private val accent = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val arrow = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val arrowPath = Path()
     private val cardRect = RectF()
     private val pinRect = RectF()
     private val deleteRect = RectF()
@@ -44,8 +49,9 @@ internal class LibraryRenderer(private val act: MainActivity) {
         private set
 
     data class RenderState(
-        val books: List<ShelfBook>,
+        val rows: List<ShelfRow>,
         val allCount: Int,
+        val collectionCount: Int,
         val query: String,
         val totalSeconds: Int,
         val wordCounts: Map<String, Long>,
@@ -54,6 +60,8 @@ internal class LibraryRenderer(private val act: MainActivity) {
         val listBottom: Float,
         val width: Int,
         val height: Int,
+        val offsets: FloatArray,
+        val expanded: Set<String>,
     )
 
     fun setTabScroll(value: Float) {
@@ -62,20 +70,30 @@ internal class LibraryRenderer(private val act: MainActivity) {
 
     fun tabIndexAt(x: Float, y: Float): Int = tabRects.indexOfFirst { it.contains(x, y) }
 
-    fun actionBounds(index: Int, scroll: Int, listBottom: Float, width: Int, height: Int): LibraryLayout.ActionBounds? {
+    fun actionBounds(
+        index: Int,
+        scroll: Int,
+        listBottom: Float,
+        width: Int,
+        height: Int,
+        offsets: FloatArray,
+    ): LibraryLayout.ActionBounds? {
+        if (index < 0 || index + 1 >= offsets.size) return null
         val d = Ui.unit(act)
         action.textSize = Ui.sp(act, 9.5f)
         action.typeface = Ui.LABEL_FACE
+        val top = listTop - scroll + offsets[index]
+        val rowHeight = offsets[index + 1] - offsets[index]
         return LibraryLayout.actionBounds(
             width = width,
             d = d,
-            rowTop = listTop - scroll + index * rowHeight,
+            rowTop = top,
             rowHeight = rowHeight,
             textAscent = action.fontMetrics.top,
             textDescent = action.fontMetrics.bottom,
             deleteLabelWidth = action.measureText("确认删除"),
-            insetAt = { top, bottom ->
-                LibraryGeometry.bandInset(width, height, listTop, listBottom, top, bottom, d)
+            insetAt = { bandTop, bandBottom ->
+                LibraryGeometry.bandInset(width, height, listTop, listBottom, bandTop, bandBottom, d)
             },
         )
     }
@@ -87,18 +105,19 @@ internal class LibraryRenderer(private val act: MainActivity) {
         drawHeader(canvas, state, colors, d)
         canvas.save()
         canvas.clipRect(0f, listTop, state.width.toFloat(), state.listBottom)
-        if (state.books.isEmpty()) {
+        if (state.rows.isEmpty()) {
             drawEmpty(canvas, state, colors, d)
         } else {
-            val first = maxOf(0, floor(state.scroll / rowHeight).toInt() - 1)
-            val last = minOf(
-                state.books.lastIndex,
-                ceil((state.scroll + state.listBottom - listTop) / rowHeight).toInt() + 1,
-            )
-            var y = listTop - state.scroll + first * rowHeight
-            for (index in first..last) {
-                drawBook(canvas, state, colors, d, state.books[index], index, y)
-                y += rowHeight
+            for (index in state.rows.indices) {
+                val top = listTop - state.scroll + state.offsets[index]
+                val height = state.offsets[index + 1] - state.offsets[index]
+                if (top + height < listTop || top > state.listBottom) continue
+                val row = state.rows[index]
+                when {
+                    row.fold -> drawGroup(canvas, state, colors, d, row, index, top, height)
+                    row.child -> row.book?.let { drawChild(canvas, state.width, colors, d, it, top, height) }
+                    else -> row.book?.let { drawBook(canvas, state, colors, d, it, index, top, height) }
+                }
             }
         }
         canvas.restore()
@@ -122,9 +141,13 @@ internal class LibraryRenderer(private val act: MainActivity) {
             LibraryGeometry.roundInset(state.width, state.height, headingY + title.fontMetrics.top, 2 * d),
         )
         val summary = if (state.query.isEmpty()) {
-            "${state.books.size} 本 · 累计 ${ReadingDuration.short(state.totalSeconds)}"
+            buildString {
+                append(state.allCount).append(" 本")
+                if (state.collectionCount > 0) append(" · ").append(state.collectionCount).append(" 合集")
+                append(" · 累计 ").append(ReadingDuration.short(state.totalSeconds))
+            }
         } else {
-            "${state.books.size}/${state.allCount} 本 · 搜索：${state.query}"
+            "${state.rows.size}/${state.allCount} 本 · 搜索：${state.query}"
         }
         val summaryInset = maxOf(
             LibraryGeometry.contentInset(state.width, state.height, d),
@@ -144,14 +167,15 @@ internal class LibraryRenderer(private val act: MainActivity) {
         book: ShelfBook,
         index: Int,
         top: Float,
+        height: Float,
     ) {
         val left = 8 * d
         val right = state.width - 8 * d
-        val bottom = top + rowHeight
+        val bottom = top + height
         card.color = colors[Ui.C_SURFACE_LOW]
         cardRect.set(left, top, right, bottom)
-        Ui.drawSurface(act, canvas, cardRect, card, index == 0, index == state.books.lastIndex)
-        if (index < state.books.lastIndex) {
+        Ui.drawSurface(act, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
+        if (index < state.rows.lastIndex) {
             accent.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 55)
             canvas.drawRect(left + 16 * d, bottom - maxOf(1f, d * .5f), right - 16 * d, bottom, accent)
         }
@@ -160,7 +184,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
         val percent = book.progress.percent.coerceIn(0, 100)
         drawBookHeading(canvas, state, colors, d, top + 20 * d, book, percent)
         drawBookProgress(canvas, state, colors, d, book, percent, top + 47 * d, top + 52 * d)
-        val bounds = actionBounds(index, state.scroll, state.listBottom, state.width, state.height)
+        val bounds = actionBounds(index, state.scroll, state.listBottom, state.width, state.height, state.offsets)
         if (bounds != null) {
             pinRect.set(bounds.pinLeft, bounds.pinTop, bounds.pinRight, bounds.pinBottom)
             deleteRect.set(bounds.deleteLeft, bounds.deleteTop, bounds.deleteRight, bounds.deleteBottom)
@@ -168,6 +192,139 @@ internal class LibraryRenderer(private val act: MainActivity) {
             val armed = book.name == state.deleteArmed
             drawChip(canvas, colors, deleteRect, if (armed) "确认删除" else "删除", armed)
         }
+        canvas.restore()
+    }
+
+    /** 合集头：展开箭头、合集名、已读卷数、进度条，以及整组置顶/解散两个动作。 */
+    private fun drawGroup(
+        canvas: Canvas,
+        state: RenderState,
+        colors: IntArray,
+        d: Float,
+        row: ShelfRow,
+        index: Int,
+        top: Float,
+        height: Float,
+    ) {
+        val left = 8 * d
+        val right = state.width - 8 * d
+        val bottom = top + height
+        card.color = colors[Ui.C_SURFACE_LOW]
+        cardRect.set(left, top, right, bottom)
+        Ui.drawSurface(act, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
+        if (index < state.rows.lastIndex) {
+            accent.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 55)
+            canvas.drawRect(left + 16 * d, bottom - maxOf(1f, d * .5f), right - 16 * d, bottom, accent)
+        }
+        canvas.save()
+        canvas.clipRect(left, top, right, bottom)
+
+        val group = row.group
+        val expanded = group.key in state.expanded
+        val centerY = top + 20 * d
+        val bandLeft = LibraryGeometry.bandInset(
+            state.width, state.height, listTop, state.listBottom,
+            centerY - 10 * d, centerY + 10 * d, d,
+        )
+        val bandRight = state.width - bandLeft
+        drawChevron(canvas, bandLeft + 8 * d, centerY, expanded, colors[Ui.C_ON_SURFACE_VARIANT], d)
+        val textLeft = bandLeft + 20 * d
+
+        value.textSize = 11.5f * d
+        value.color = colors[Ui.C_PRIMARY]
+        val progress = if (group.percent > 0) "${group.percent}%" else "未读"
+        val progressWidth = value.measureText(progress)
+        val progressRight = bandRight - 10 * d
+        canvas.drawText(
+            progress, progressRight - progressWidth,
+            LibraryGeometry.baseline(value.ascent(), value.descent(), centerY), value,
+        )
+
+        item.textSize = 14.5f * d
+        item.typeface = Ui.TITLE_FACE
+        item.color = colors[Ui.C_ON_SURFACE]
+        val nameWidth = progressRight - progressWidth - textLeft - 8 * d
+        canvas.drawText(
+            Ui.ellipsis(item, group.title, nameWidth), textLeft,
+            LibraryGeometry.baseline(item.ascent(), item.descent(), centerY), item,
+        )
+
+        small.textSize = Ui.sp(act, 10f)
+        small.typeface = Ui.BODY_FACE
+        small.color = colors[Ui.C_ON_SURFACE_VARIANT]
+        val kind = if (group.manual) "合集" else "自动合并"
+        val meta = buildString {
+            append(kind).append(" · ").append(group.books.size).append(" 卷 · 已读 ")
+                .append(group.readCount).append(" 本")
+            val counts = group.books.mapNotNull { state.wordCounts[it.name] }
+            if (counts.size == group.books.size && counts.isNotEmpty()) {
+                append(" · ").append(Ui.wordCountLabel(counts.sum()))
+            }
+        }
+        val metaY = top + 47 * d
+        val metaLeft = LibraryGeometry.bandInset(
+            state.width, state.height, listTop, state.listBottom,
+            metaY + small.ascent(), metaY + small.descent(), d,
+        )
+        canvas.drawText(Ui.ellipsis(small, meta, state.width - metaLeft - bandLeft - 8 * d), metaLeft, metaY, small)
+
+        val barTop = top + 52 * d
+        val barBottom = barTop + 4 * d
+        val barLeft = LibraryGeometry.bandInset(
+            state.width, state.height, listTop, state.listBottom, barTop, barBottom, d,
+        )
+        Ui.drawProgressBar(
+            act, canvas, barLeft, barTop, state.width - barLeft, barBottom, group.percent / 100f,
+            Ui.withAlpha(colors[Ui.C_OUTLINE], 70), colors[Ui.C_PRIMARY],
+        )
+
+        val bounds = actionBounds(index, state.scroll, state.listBottom, state.width, state.height, state.offsets)
+        if (bounds != null) {
+            pinRect.set(bounds.pinLeft, bounds.pinTop, bounds.pinRight, bounds.pinBottom)
+            deleteRect.set(bounds.deleteLeft, bounds.deleteTop, bounds.deleteRight, bounds.deleteBottom)
+            drawChip(canvas, colors, pinRect, if (group.pinned) "取消置顶" else "置顶", danger = false)
+            val label = if (group.manual) "移出合集" else "取消合并"
+            drawChip(canvas, colors, deleteRect, label, danger = false)
+        }
+        canvas.restore()
+    }
+
+    /** 展开后的分卷：紧凑一行，点开阅读，长按进书籍详情。 */
+    private fun drawChild(
+        canvas: Canvas,
+        width: Int,
+        colors: IntArray,
+        d: Float,
+        book: ShelfBook,
+        top: Float,
+        height: Float,
+    ) {
+        val left = 18 * d
+        val right = width - 18 * d
+        card.color = colors[Ui.C_SURFACE]
+        cardRect.set(left, top + d, right, top + height - d)
+        val radius = 4 * d
+        canvas.drawRoundRect(cardRect, radius, radius, card)
+        canvas.save()
+        canvas.clipRect(cardRect)
+        val centerY = top + height / 2f
+        val percent = book.progress.percent.coerceIn(0, 100)
+        value.textSize = 10.5f * d
+        value.color = colors[Ui.C_ON_SURFACE_VARIANT]
+        val progress = if (percent == 0) "未读" else "$percent%"
+        val progressWidth = value.measureText(progress)
+        canvas.drawText(
+            progress, right - 12 * d - progressWidth,
+            LibraryGeometry.baseline(value.ascent(), value.descent(), centerY), value,
+        )
+        item.textSize = 12.5f * d
+        item.typeface = Ui.TITLE_FACE
+        item.color = colors[Ui.C_ON_SURFACE]
+        val nameRight = right - 12 * d - progressWidth - 8 * d
+        canvas.drawText(
+            Ui.ellipsis(item, book.title, nameRight - left - 12 * d), left + 12 * d,
+            LibraryGeometry.baseline(item.ascent(), item.descent(), centerY), item,
+        )
         canvas.restore()
     }
 
@@ -261,6 +418,23 @@ internal class LibraryRenderer(private val act: MainActivity) {
         )
     }
 
+    private fun drawChevron(canvas: Canvas, cx: Float, cy: Float, expanded: Boolean, color: Int, d: Float) {
+        val s = 3.4f * d
+        arrowPath.reset()
+        if (expanded) {
+            arrowPath.moveTo(cx - s, cy - s * 0.45f)
+            arrowPath.lineTo(cx + s, cy - s * 0.45f)
+            arrowPath.lineTo(cx, cy + s * 0.75f)
+        } else {
+            arrowPath.moveTo(cx - s * 0.45f, cy - s)
+            arrowPath.lineTo(cx + s * 0.75f, cy)
+            arrowPath.lineTo(cx - s * 0.45f, cy + s)
+        }
+        arrowPath.close()
+        arrow.color = color
+        canvas.drawPath(arrowPath, arrow)
+    }
+
     private fun drawChip(canvas: Canvas, colors: IntArray, rect: RectF, label: String, danger: Boolean) {
         if (rect.isEmpty) return
         chip.color = colors[if (danger) Ui.C_ERROR else Ui.C_SECONDARY_CONTAINER]
@@ -325,7 +499,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
     fun tabLabel(index: Int): String = if (index == 1) "搜索" else act.getString(TABS[index])
 
     private fun maxScroll(state: RenderState): Int =
-        ShelfMetrics.maxScroll(state.books.size, rowHeight, listTop, state.listBottom, state.height)
+        ShelfMetrics.maxScroll(state.offsets, listTop, state.listBottom, state.height)
 
     private companion object {
         val TABS = intArrayOf(R.string.all_books, 0, R.string.bookmarks, R.string.statistics, R.string.settings, R.string.import_books)

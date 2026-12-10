@@ -1,0 +1,105 @@
+package com.dsh.watchreader.viewmodel
+
+import com.dsh.watchreader.SeriesTitle
+import com.dsh.watchreader.data.preferences.ReadingCollection
+import com.dsh.watchreader.repository.ShelfBook
+import java.util.Locale
+
+/**
+ * 一组书：单本、手动合集，或按文件名自动合并的同系列分卷。
+ *
+ * 统计页和书架共用这一份分组结果，区别只在排序和行样式。组里的 [books] 保持
+ * 调用方传入的顺序（书架顺序），统计页需要固定顺序时自己再排。
+ */
+internal data class BookGroup(
+    val key: String,
+    val title: String,
+    val books: List<ShelfBook>,
+    val auto: Boolean,
+    val manual: Boolean,
+) {
+    /** 只有多卷才折成一行；单卷手动合集在书架按普通书显示。 */
+    val foldable: Boolean get() = books.size > 1
+
+    /** 任一成员置顶，整组上浮；组行的「置顶」作用于整个合集。 */
+    val pinned: Boolean get() = books.any { it.pinned }
+
+    val seconds: Int get() = books.sumOf { it.seconds }
+
+    val readCount: Int get() = books.count { it.progress.percent > 0 }
+
+    /** 合集显示“已读卷数 / 总卷数”，和统计页的胶囊/进度条保持同一含义。 */
+    val percent: Int
+        get() = if (books.size == 1) {
+            books.first().progress.percent.coerceIn(0, 100)
+        } else {
+            (readCount * 100 + books.size / 2) / books.size
+        }
+}
+
+/**
+ * 书架与统计页共用的分组规则，纯函数。
+ *
+ * 手动合集优先，跨合集重复的书归第一个合集；其余按 [SeriesTitle] 的系列名自动
+ * 合并，导入器产生的重复副本（`书名-1.epub`、`书名 (1).epub`）保持单本。
+ * 返回顺序按组内第一本书在输入里的位置，书架可以直接照此排列。
+ */
+internal object BookGrouping {
+    fun group(
+        books: List<ShelfBook>,
+        collections: List<ReadingCollection>,
+        autoIgnored: Set<String>,
+    ): List<BookGroup> {
+        if (books.isEmpty()) return emptyList()
+        val byName = books.associateBy { it.name }
+        val position = books.withIndex().associate { (index, book) -> book.name to index }
+        val groupOf = HashMap<String, BookGroup>(books.size)
+        val usedKeys = HashSet<String>(collections.size)
+
+        for (collection in collections) {
+            val key = "c:" + collection.name.lowercase(Locale.ROOT)
+            if (!usedKeys.add(key)) continue
+            // 成员顺序跟书架一致，展开后的分卷不会被合集里的归入顺序打乱。
+            val names = collection.books.toHashSet()
+            val members = books.filter { it.name in names && it.name !in groupOf }
+                .sortedBy { position[it.name] ?: Int.MAX_VALUE }
+            if (members.isEmpty()) continue
+            val group = BookGroup(key, collection.name, members, auto = false, manual = true)
+            for (book in members) groupOf[book.name] = group
+        }
+
+        val buckets = LinkedHashMap<String, MutableList<ShelfBook>>()
+        for (book in books) {
+            if (book.name in groupOf) continue
+            if (book.name in autoIgnored) continue
+            buckets.getOrPut(SeriesTitle.key(book.name)) { mutableListOf() }.add(book)
+        }
+        for ((key, members) in buckets) {
+            val bases = members.mapTo(HashSet()) { SeriesTitle.baseTitle(it.name) }
+            val duplicates = members.filter { book ->
+                SeriesTitle.duplicateBase(book.name)?.let { it in bases } == true
+            }.toSet()
+            val volumes = members.filterNot { it in duplicates }
+            if (volumes.size <= 1 || volumes.none { SeriesTitle.of(it.name).stripped }) continue
+            val title = volumes.firstOrNull { SeriesTitle.of(it.name).stripped }
+                ?.let { SeriesTitle.of(it.name).title }
+                ?: key
+            val group = BookGroup("a:$key", title, volumes, auto = true, manual = false)
+            for (book in volumes) groupOf[book.name] = group
+        }
+
+        val result = ArrayList<BookGroup>(books.size)
+        val emitted = HashSet<String>(books.size)
+        for (book in books) {
+            val group = groupOf[book.name] ?: BookGroup(
+                key = "b:${book.name}",
+                title = SeriesTitle.baseTitle(book.name),
+                books = listOf(book),
+                auto = false,
+                manual = false,
+            )
+            if (emitted.add(group.key)) result.add(group)
+        }
+        return result
+    }
+}

@@ -31,16 +31,24 @@ internal class LibraryViewModel(
     private val catalog: BookCatalog,
     private val shelf: ShelfPreferencesStore,
     private val stats: ReadingStatisticsSource,
+    private val collections: ReadingCollectionSource,
+    initiallyExpanded: Set<String> = emptySet(),
 ) : ViewModel() {
     data class State(
         val all: List<ShelfBook> = emptyList(),
         val books: List<ShelfBook> = emptyList(),
+        val groups: List<BookGroup> = emptyList(),
+        val rows: List<ShelfRow> = emptyList(),
         val query: String = "",
         val totalSeconds: Int = 0,
         val wordCounts: Map<String, Long> = emptyMap(),
+        val expanded: Set<String> = emptySet(),
+        val collectionCount: Int = 0,
     )
 
-    private val mutableState = MutableStateFlow(State(query = shelf.shelfQuery))
+    private val mutableState = MutableStateFlow(
+        State(query = shelf.shelfQuery, expanded = initiallyExpanded.toSet()),
+    )
     val state = mutableState.asStateFlow()
     private var wordCountJob: Job? = null
     private var refreshJob: Job? = null
@@ -49,14 +57,14 @@ internal class LibraryViewModel(
         val all: List<ShelfBook>,
         val cached: Map<String, Long>,
         val totalSeconds: Int,
+        val groups: List<BookGroup>,
     )
 
     /**
      * 书架数据和字数缓存都走 IO 线程。
      *
-     * 旧实现直接在调用线程（主线程）里列目录、逐本读 SharedPreferences 取字数缓存，
-     * 书多或有几十 MiB 的大文件时首屏明显卡顿。这里只把组装好的快照切回主线程，
-     * 并在过期时丢弃结果。
+     * 合集分组也在这里完成：手动合集和自动合并的结果与统计页共用
+     * [BookGrouping]，书架只额外按自己的顺序组装行。
      */
     fun refresh() {
         refreshJob?.cancel()
@@ -72,11 +80,33 @@ internal class LibraryViewModel(
                 val cached = all.mapNotNull { book ->
                     catalog.cachedWordCount(book.name)?.let { book.name to it }
                 }.toMap()
-                Snapshot(all, cached, stats.totalSeconds())
+                Snapshot(
+                    all = all,
+                    cached = cached,
+                    totalSeconds = stats.totalSeconds(),
+                    groups = BookGrouping.group(all, collections.collections(), collections.autoIgnored()),
+                )
             }
             if (!isActive) return@launch
             val query = shelf.shelfQuery
-            mutableState.value = State(snapshot.all, snapshot.all.matching(query), query, snapshot.totalSeconds, snapshot.cached)
+            val filtered = snapshot.all.matching(query)
+            val expanded = mutableState.value.expanded
+                .filterTo(LinkedHashSet()) { key -> snapshot.groups.any { it.key == key && it.foldable } }
+            mutableState.value = State(
+                all = snapshot.all,
+                books = filtered,
+                groups = snapshot.groups,
+                rows = if (query.isEmpty()) {
+                    ShelfRows.build(snapshot.groups, expanded)
+                } else {
+                    ShelfRows.flatten(filtered)
+                },
+                query = query,
+                totalSeconds = snapshot.totalSeconds,
+                wordCounts = snapshot.cached,
+                expanded = expanded,
+                collectionCount = snapshot.groups.count { it.foldable },
+            )
             loadMissingWordCounts(snapshot.all, snapshot.cached.keys)
         }
     }
@@ -113,6 +143,42 @@ internal class LibraryViewModel(
     fun togglePin(book: ShelfBook) {
         catalog.setPinned(book.name, !book.pinned)
         refresh()
+    }
+
+    /** 合集行整组置顶/取消；只要有一卷置顶，点一下就是整组取消。 */
+    fun togglePin(group: BookGroup) {
+        val pinned = !group.pinned
+        for (book in group.books) catalog.setPinned(book.name, pinned)
+        refresh()
+    }
+
+    fun toggleGroup(key: String) {
+        val current = mutableState.value
+        if (current.groups.none { it.key == key && it.foldable }) return
+        val expanded = if (key in current.expanded) {
+            current.expanded - key
+        } else {
+            current.expanded + key
+        }
+        mutableState.value = current.copy(
+            expanded = expanded,
+            rows = if (current.query.isEmpty()) ShelfRows.build(current.groups, expanded) else current.rows,
+        )
+    }
+
+    /**
+     * 解散合集：自动合并写 auto-ignore，手动合集把成员逐本移出。
+     * 删除书本身仍走 [delete]。
+     */
+    fun detach(group: BookGroup): Boolean {
+        val ok = if (group.manual) {
+            group.books.fold(true) { result, book -> collections.assign(book.name, null) && result }
+        } else {
+            for (book in group.books) collections.setAutoIgnored(book.name, true)
+            true
+        }
+        refresh()
+        return ok
     }
 
     fun delete(name: String): Boolean = catalog.deleteBook(name).also { refresh() }

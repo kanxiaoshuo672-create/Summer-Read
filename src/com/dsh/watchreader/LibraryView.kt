@@ -11,32 +11,46 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.Toast
 import com.google.android.material.button.MaterialButton
 import com.dsh.watchreader.ui.library.LibraryGeometry
+import com.dsh.watchreader.ui.library.LibraryLayout
 import com.dsh.watchreader.ui.library.ShelfMetrics
 import com.dsh.watchreader.viewmodel.LibraryViewModel
+import com.dsh.watchreader.viewmodel.ShelfRow
+import com.dsh.watchreader.viewmodel.ShelfRows
 import kotlin.math.roundToInt
 
-/** 书架：ViewModel 绑定、页面导航和触摸入口；绘制/几何分别由 Renderer/Geometry 负责。 */
+/**
+ * 书架：ViewModel 绑定、页面导航和触摸入口；绘制/几何分别由 Renderer/Geometry 负责。
+ *
+ * 多卷同名书和手动合集折成一行（合集头），点行展开分卷、点分卷打开；分卷是紧凑
+ * 行，长按进书籍详情，那里仍可删除或重新归入合集。
+ */
 open class LibraryView(a: MainActivity) : Screen(a) {
-    private val model = screenModel { LibraryViewModel(a.repository.catalog, a.repository.shelf, a.repository.stats) }
+    private val model = screenModel {
+        LibraryViewModel(a.repository.catalog, a.repository.shelf, a.repository.stats, a.repository.collections, a.libraryExpanded)
+    }
     private val all get() = model.state.value.all
-    private val books get() = model.state.value.books
+    private val rows get() = model.state.value.rows
     private val wordCounts get() = model.state.value.wordCounts
     private val searchQuery get() = model.state.value.query
+    private val collectionCount get() = model.state.value.collectionCount
     private val renderer = LibraryRenderer(a)
     private val handler = Handler(Looper.getMainLooper())
     private val rowH get() = renderer.rowHeight
+    private val childH get() = renderer.childHeight
     private val listTop get() = renderer.listTop
     private var listBottom = 0f
     private var scroll = 0
+    private var rowOffsets = FloatArray(0)
+    private var laidOutKeys: List<String>? = null
+    private var laidOutQuery: String? = null
     private var emptyButton: MaterialButton? = null
     private val emptyRect = RectF()
 
     private var shelfDialog: Dialog? = null
     private var deleteArmed: String? = null
-    private var laidOutBooks: List<String>? = null
-    private var laidOutQuery: String? = null
     private val clearDelete = Runnable {
         deleteArmed = null
         invalidate()
@@ -53,10 +67,14 @@ open class LibraryView(a: MainActivity) : Screen(a) {
             override fun maxScroll() = this@LibraryView.maxScroll()
             override fun touchGain() = act.settings.current.touchGain
             override fun indexAt(y: Float) = this@LibraryView.indexAt(y)
-            override fun actionBounds(index: Int) = renderer.actionBounds(
-                index, this@LibraryView.scroll, this@LibraryView.listBottom,
-                this@LibraryView.width, this@LibraryView.height,
-            )
+            override fun actionBounds(index: Int): LibraryLayout.ActionBounds? {
+                val row = rows.getOrNull(index) ?: return null
+                if (row.child) return null
+                return renderer.actionBounds(
+                    index, this@LibraryView.scroll, this@LibraryView.listBottom,
+                    this@LibraryView.width, this@LibraryView.height, this@LibraryView.rowOffsets,
+                )
+            }
             override fun tabScroll() = renderer.tabScroll
             override fun setTabScroll(value: Float) = renderer.setTabScroll(value)
             override fun tabIndexAt(x: Float, y: Float) = renderer.tabIndexAt(x, y)
@@ -65,25 +83,33 @@ open class LibraryView(a: MainActivity) : Screen(a) {
             override fun emptyButtonVisible() = emptyButton?.visibility == View.VISIBLE
             override fun emptyRectContains(x: Float, y: Float) = emptyRect.contains(x, y)
             override fun onLongPress(index: Int) {
-                if (index !in books.indices) return
+                val row = rows.getOrNull(index) ?: return
+                // 合集行没有自己的详情页，长按进第一卷的书籍详情（可关闭自动合并、
+                // 移出合集）；分卷行直接进自己的详情。
+                val book = row.book ?: row.group.books.firstOrNull() ?: return
                 deleteArmed = null
                 handler.removeCallbacks(clearDelete)
-                val details = books[index]
                 saveScrollAnchor()
                 Haptics.tick(act)
-                act.setScreen(BookMenuView(act, details.name))
+                act.setScreen(BookMenuView(act, book.name))
             }
             override fun onOpenBook(index: Int) {
-                if (index in books.indices) act.openBook(books[index].name)
+                val row = rows.getOrNull(index) ?: return
+                if (row.fold) {
+                    toggleGroup(row)
+                } else {
+                    row.book?.let { act.openBook(it.name) }
+                }
             }
             override fun onTogglePin(index: Int) {
-                if (index !in books.indices) return
+                val row = rows.getOrNull(index) ?: return
                 deleteArmed = null
-                model.togglePin(books[index])
+                if (row.fold) model.togglePin(row.group) else row.book?.let { model.togglePin(it) }
                 invalidate()
             }
             override fun onDelete(index: Int) {
-                if (index in books.indices) askDelete(books[index].name)
+                val row = rows.getOrNull(index) ?: return
+                if (row.fold) detachGroup(row) else row.book?.let { askDelete(it.name) }
             }
             override fun onTab(index: Int) = handleTab(index)
             override fun onPressCancelled() {
@@ -97,22 +123,68 @@ open class LibraryView(a: MainActivity) : Screen(a) {
         LibraryTouchController.HandlerScheduler(handler),
     )
 
+    /**
+     * 行集合变化时尽量保持「顶部那一行 + 行内偏移」不动：
+     * 展开/收起合集、删除书、字数补齐都不会让视口跳走。
+     */
     private fun renderShelf(state: LibraryViewModel.State) {
-        // 字数在后台陆续补齐时会反复刷新，此时不能重置滚动位置。
-        val names = state.books.map { it.name }
-        if (names != laidOutBooks || state.query != laidOutQuery) {
-            val anchor = state.books.indexOfFirst { it.name == act.libraryAnchor }
-            scroll = when {
-                state.query.isNotEmpty() || state.books.isEmpty() -> 0
-                anchor >= 0 -> ((anchor + act.libraryAnchorFraction) * rowH).roundToInt()
-                else -> act.libraryScroll
-            }
-            laidOutBooks = names
+        val currentRows = state.rows
+        // 首屏还没读到目录时不要清掉恢复用的滚动锚点。
+        if (currentRows.isEmpty() && state.all.isEmpty()) {
+            laidOutKeys = emptyList()
             laidOutQuery = state.query
+            rowOffsets = ShelfMetrics.offsets(FloatArray(0))
+            updateEmptyButton()
+            invalidate()
+            return
+        }
+        val heights = FloatArray(currentRows.size) { if (currentRows[it].child) childH else rowH }
+        val offsets = ShelfMetrics.offsets(heights)
+        val keys = currentRows.map { it.key }
+        if (currentRows.isEmpty()) {
+            scroll = 0
+            act.libraryScroll = 0
+            act.libraryAnchor = null
+            act.libraryAnchorFraction = 0f
+        }
+        val queryChanged = state.query != laidOutQuery
+        if (keys != laidOutKeys || queryChanged) {
+            val previous = if (!queryChanged) topAnchor() else null
+            scroll = when {
+                state.query.isNotEmpty() -> 0
+                previous != null -> {
+                    val index = keys.indexOf(previous.first)
+                    if (index >= 0) (offsets[index] + previous.second).roundToInt()
+                    else anchorScroll(currentRows, offsets, heights)
+                }
+                else -> anchorScroll(currentRows, offsets, heights)
+            }
+            laidOutKeys = keys
+            laidOutQuery = state.query
+        }
+        rowOffsets = offsets
+        if (state.expanded != act.libraryExpanded) {
+            act.libraryExpanded = LinkedHashSet(state.expanded)
         }
         clampScroll()
         updateEmptyButton()
         invalidate()
+    }
+
+    /** 当前视口顶部那一行的 key 与行内偏移；旧行集合为空时返回 null。 */
+    private fun topAnchor(): Pair<String, Int>? {
+        val keys = laidOutKeys ?: return null
+        if (keys.isEmpty() || rowOffsets.size < 2) return null
+        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, rowOffsets, scroll)
+        if (index !in keys.indices) return null
+        return keys[index] to (scroll - rowOffsets[index]).toInt()
+    }
+
+    private fun anchorScroll(currentRows: List<ShelfRow>, offsets: FloatArray, heights: FloatArray): Int {
+        val index = ShelfRows.indexOf(currentRows, act.libraryAnchor)
+        if (index < 0) return act.libraryScroll
+        val fraction = act.libraryAnchorFraction.coerceIn(0f, 1f)
+        return (offsets[index] + heights[index] * fraction).roundToInt()
     }
 
     override fun onAttachedToWindow() {
@@ -128,7 +200,7 @@ open class LibraryView(a: MainActivity) : Screen(a) {
     }
 
     private fun updateEmptyButton() {
-        if (books.isNotEmpty()) {
+        if (rows.isNotEmpty()) {
             emptyButton?.visibility = View.GONE
             return
         }
@@ -177,8 +249,9 @@ open class LibraryView(a: MainActivity) : Screen(a) {
 
     protected override fun onDraw(c: Canvas) {
         renderer.draw(c, LibraryRenderer.RenderState(
-            books = books,
+            rows = rows,
             allCount = all.size,
+            collectionCount = collectionCount,
             query = searchQuery,
             totalSeconds = model.state.value.totalSeconds,
             wordCounts = wordCounts,
@@ -187,11 +260,13 @@ open class LibraryView(a: MainActivity) : Screen(a) {
             listBottom = listBottom,
             width = width,
             height = height,
+            offsets = rowOffsets,
+            expanded = model.state.value.expanded,
         ))
     }
 
     private fun indexAt(y: Float): Int =
-        ShelfMetrics.indexAt(y, listTop, listBottom, rowH, scroll, books.size)
+        ShelfMetrics.indexAt(y, listTop, listBottom, rowOffsets, scroll)
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         if (touch.intercept(e.toLibraryTouch())) return true
@@ -262,26 +337,51 @@ open class LibraryView(a: MainActivity) : Screen(a) {
         invalidate()
     }
 
+    private fun toggleGroup(row: ShelfRow) {
+        Haptics.click(act)
+        model.toggleGroup(row.group.key)
+        act.libraryExpanded = model.state.value.expanded.toMutableSet()
+    }
+
+    private fun detachGroup(row: ShelfRow) {
+        val label = if (row.group.manual) "已移出合集" else "已取消自动合并"
+        if (model.detach(row.group)) {
+            Haptics.success(act)
+            Toast.makeText(act, label, Toast.LENGTH_SHORT).show()
+        } else {
+            Haptics.warning(act)
+            Toast.makeText(act, "保存失败", Toast.LENGTH_SHORT).show()
+        }
+        act.libraryExpanded = model.state.value.expanded.toMutableSet()
+    }
+
     private fun maxScroll(): Int =
-        ShelfMetrics.maxScroll(books.size, rowH, listTop, listBottom, height)
+        ShelfMetrics.maxScroll(rowOffsets, listTop, listBottom, height)
 
     private fun clampScroll() {
-        if (height <= 0 || listBottom <= listTop) return
-        scroll = ShelfMetrics.clamp(scroll, books.size, rowH, listTop, listBottom, height)
+        // 还没量出行时不要落盘锚点，否则首屏会把恢复位置清成 0。
+        if (rowOffsets.size < 2 || height <= 0 || listBottom <= listTop) return
+        scroll = ShelfMetrics.clamp(scroll, rowOffsets, listTop, listBottom, height)
         saveScrollAnchor()
     }
 
     private fun saveScrollAnchor() {
+        if (rows.isEmpty() || rowOffsets.size < 2) return
         act.libraryScroll = scroll
-        if (scroll == 0 || books.isEmpty()) {
+        if (scroll <= 0) {
             act.libraryAnchor = null
             act.libraryAnchorFraction = 0f
             return
         }
-        val position = scroll / rowH
-        val index = position.toInt().coerceIn(0, books.lastIndex)
-        act.libraryAnchor = books[index].name
-        act.libraryAnchorFraction = position - index
+        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, rowOffsets, scroll)
+            .takeIf { it in rows.indices } ?: 0
+        act.libraryAnchor = rows[index].anchorName
+        val height = rowOffsets[index + 1] - rowOffsets[index]
+        act.libraryAnchorFraction = if (height > 0f) {
+            ((scroll - rowOffsets[index]) / height).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
     }
 
     private fun cancelShelfPress() {
