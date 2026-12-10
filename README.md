@@ -29,6 +29,16 @@
 - 未来不会添加 TTS / 听书功能；需要的话请自行拉取代码修改。
 - 这是个人项目：不会添加我个人不需要的功能，也不保证持续更新。
 
+## 手表适配与推荐
+
+| 级别 | 设备 / 条件 |
+| --- | --- |
+| 完全适配 | OPPO Watch X2、OPPO Watch X3 |
+| 理论可用 | 其他 466×466 圆屏、Android 11（API 30）及以上的 Wear OS / ColorOS 手表 |
+| 需要自行适配 | 其他分辨率、方形屏或非 Android 手表；圆屏边缘、DPI、表冠、后台传书和续航需实测 |
+
+完全适配指项目按这两款手表的 466×466 圆屏、表冠和 ColorOS / Wear OS 交互调校；理论可用仍需在具体设备上验证。
+
 ## 下载
 
 最新正式包从 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 下载。裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表；自 8.9.3 起只提供这一种体积最小的构建，不再另发未裁剪的大包。
