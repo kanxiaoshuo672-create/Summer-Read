@@ -66,10 +66,9 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         val ncxPath = packageInfo.tocId?.let { packageInfo.manifest[it]?.href }
             ?: packageInfo.manifest.values.firstOrNull { "dtbncx" in it.mediaType }?.href
         if (ncxPath != null) parseNcx(ncxPath, titles)
-        if (titles.isEmpty()) {
-            val navPath = packageInfo.manifest.values.firstOrNull { "nav" in it.properties }?.href
-            if (navPath != null) parseNav(navPath, titles)
-        }
+        // EPUB3 常同时带 NCX 与 nav；NCX 只有部分条目时也要用 nav 补齐，不能整份跳过。
+        val navPath = packageInfo.manifest.values.firstOrNull { "nav" in it.properties }?.href
+        if (navPath != null && navPath != ncxPath) parseNav(navPath, titles)
         for (item in spine) {
             item.title = titles[item.href]?.takeIf { it.isNotEmpty() }
         }
@@ -118,17 +117,25 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
 
     override fun chapterCount(): Int = spine.size
 
-    internal fun chapterResourceExists(index: Int): Boolean =
-        spine.getOrNull(index.coerceIn(0, spine.lastIndex))?.href?.let(archive::has) == true
+    internal fun chapterResourceExists(index: Int): Boolean {
+        if (spine.isEmpty()) return false
+        val item = spine.getOrNull(index.coerceIn(0, spine.lastIndex)) ?: return false
+        return archive.has(item.href)
+    }
 
     override fun chapterTitle(index: Int): String {
-        val clamped = maxOf(0, minOf(index, spine.size - 1))
+        // spine 为空时 coerceIn(0, -1) 会抛异常；这里给出稳定标题而不是崩溃。
+        if (spine.isEmpty()) return "第 1 节"
+        val clamped = index.coerceIn(0, spine.lastIndex)
         return spine[clamped].title ?: "第 ${clamped + 1} 节"
     }
 
     override fun chapter(index: Int): Chapter {
         check(!closed.get()) { "EPUB archive already closed" }
-        val clamped = maxOf(0, minOf(index, chapterCount() - 1))
+        if (spine.isEmpty()) {
+            return Chapter().apply { title = chapterTitle(index) }
+        }
+        val clamped = index.coerceIn(0, spine.lastIndex)
         synchronized(chapterCache) { chapterCache[clamped] }?.let { return it }
         val chapter = Chapter()
         chapter.title = chapterTitle(clamped)
@@ -136,10 +143,9 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         chapter.weight = item.size
         if (archive.has(item.href)) {
             try {
-                // Stream the spine document: a single huge XHTML must not be copied onto the heap.
-                archive.openStream(item.href)?.use {
-                    content.parse(it, EpubPathResolver.directory(item.href), chapter)
-                }
+                // 两遍流式解析：本章 XHTML 各打开一次，不把整棵树或整份文件读进堆。
+                val path = item.href
+                content.parse({ archive.openStream(path) }, EpubPathResolver.directory(path), chapter)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -181,17 +187,31 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     private var characterCount = -1L
 
     override fun charCount(): Long {
-        var count = characterCount
-        if (count >= 0) return count
-        count = 0
-        for (item in spine) {
+        val cached = characterCount
+        if (cached >= 0) return cached
+        val count = charCountResumable(0, 0L) { _, _ -> }
+        characterCount = count
+        return count
+    }
+
+    /**
+     * 从 [startChapter] 续算全书字数，每算完一章回调一次进度。
+     *
+     * 被中断时抛 [CancellationException]，但已经回调的进度仍然有效；调用方把
+     * (下一章, 累计字数) 落盘后，下次可以接着算，不必从头解压整本书。
+     */
+    internal fun charCountResumable(startChapter: Int, startCount: Long, onProgress: (Int, Long) -> Unit): Long {
+        check(!closed.get()) { "EPUB archive already closed" }
+        var count = startCount
+        val from = startChapter.coerceIn(0, spine.size)
+        for (index in from until spine.size) {
             checkChapterInterrupted()
-            val input = if (archive.has(item.href)) archive.openStream(item.href) else null
+            val input = if (archive.has(spine[index].href)) archive.openStream(spine[index].href) else null
             if (input != null) {
                 input.use { count += EpubTextCounter.count(it) { checkChapterInterrupted() } }
             }
+            onProgress(index + 1, count)
         }
-        characterCount = count
         return count
     }
 

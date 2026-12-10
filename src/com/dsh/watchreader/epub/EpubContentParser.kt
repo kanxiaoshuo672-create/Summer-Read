@@ -9,13 +9,14 @@ import com.dsh.watchreader.Block
 import com.dsh.watchreader.Chapter
 import java.io.InputStream
 import java.util.Locale
-import java.util.regex.Pattern
+import org.xmlpull.v1.XmlPullParser
 
 /**
  * XHTML → Chapter 的内容转换：收集样式、执行级联、按块输出文本/标题/图片/分隔线。
  *
- * DOM 与 CSS 级联分别在 EpubDom / EpubStyleResolver；这里只保留 Android Spannable
- * 和块模型相关的代码，因此样式与结构可独立测试，内容转块行为保持原实现。
+ * 生产路径是两遍流式解析：第一遍只收 `<style>`/`<link>`，第二遍边解析边渲染，
+ * 不再构建整棵 DOM，因此峰值内存与文档大小无关（只与嵌套深度和单块大小有关）。
+ * 级联与选择器匹配在 EpubStyleResolver，样式表缓存由 EpubCssCache 负责。
  */
 internal class EpubContentParser(
     private val archive: EpubArchive,
@@ -24,16 +25,19 @@ internal class EpubContentParser(
     private class CachedCss(val rules: List<CssRule>, val bytes: Int)
 
     private val cssCache = EpubCssCache<String, CachedCss>(
-        CSS_CACHE_MAX_ENTRIES, CSS_CACHE_MAX_BYTES, CSS_CACHE_MAX_RULES, CSS_CACHE_SHEET_MAX_BYTES,
+        CSS_CACHE_MAX_ENTRIES, CSS_CACHE_MAX_BYTES, CSS_CACHE_MAX_RULES, CSS_CACHE_MAX_SHEET_MAX_BYTES,
         CachedCss::bytes, { it.rules.size },
     )
 
-    fun parse(input: InputStream, baseDir: String, chapter: Chapter) {
-        val root = EpubDom.parse(input, checkCancelled)
+    /**
+     * @param open 本章 XHTML 的流工厂；两遍解析各打开一次，调用方负责保证返回新的流。
+     */
+    fun parse(open: () -> InputStream?, baseDir: String, chapter: Chapter) {
         val rules = mutableListOf<CssRule>()
-        collectCss(root, baseDir, rules)
+        open()?.use { collectCss(it, baseDir, rules) }
+        val cascade = Cascade(CssIndex(rules))
         val output = TextBlocks(chapter)
-        renderNode(root, emptyMap(), rules, output, null, 0, baseDir)
+        open()?.use { render(it, cascade, output, baseDir) }
         output.flush()
     }
 
@@ -52,28 +56,202 @@ internal class EpubContentParser(
         return rules
     }
 
-    private fun collectCss(node: EpubHtmlNode, baseDir: String, rules: MutableList<CssRule>) {
-        checkCancelled()
-        if (node.tag == "style") {
-            val css = StringBuilder()
-            for (child in node.children) if (child is String) css.append(child)
-            EpubCssParser.parse(css.toString(), rules, checkCancelled)
-        } else if (node.tag == "link" && EpubCssParser.hasWord(node.attr("rel").lowercase(Locale.US), "stylesheet")) {
-            val href = node.attr("href")
-            // EPUB assets only: never fetch network stylesheets.
-            if (href.isNotEmpty() && ':' !in href && !href.startsWith("//")) {
-                rules.addAll(externalCss(EpubPathResolver.resolve(baseDir, href)))
+    /** 第一遍：只关心样式表，正文一律跳过。 */
+    private fun collectCss(input: InputStream, baseDir: String, rules: MutableList<CssRule>) {
+        val parser = EpubXml.parser()
+        parser.setInput(input, null)
+        val attributes = Attributes()
+        val sheet = StringBuilder()
+        var inStyle = false
+        var event = parser.next()
+        while (event != XmlPullParser.END_DOCUMENT) {
+            checkCancelled()
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    val tag = EpubXml.lowerLocal(parser.name)
+                    if (tag == "style") {
+                        inStyle = true
+                        sheet.setLength(0)
+                    } else if (!inStyle && tag == "link") {
+                        attributes.read(parser)
+                        if (EpubCssParser.hasWord(attributes.rel.lowercase(Locale.US), "stylesheet")) {
+                            val href = attributes.href
+                            // EPUB assets only: never fetch network stylesheets.
+                            if (href.isNotEmpty() && ':' !in href && !href.startsWith("//")) {
+                                rules.addAll(externalCss(EpubPathResolver.resolve(baseDir, href)))
+                            }
+                        }
+                    }
+                }
+                XmlPullParser.TEXT, XmlPullParser.CDSECT, XmlPullParser.ENTITY_REF ->
+                    if (inStyle) sheet.append(parser.text ?: "")
+                XmlPullParser.END_TAG -> if (inStyle && EpubXml.lowerLocal(parser.name) == "style") {
+                    EpubCssParser.parse(sheet.toString(), rules, checkCancelled)
+                    inStyle = false
+                }
             }
+            event = parser.next()
         }
-        for (child in node.children) {
-            if (child is EpubHtmlNode) collectCss(child, baseDir, rules)
+    }
+
+    /** 第二遍：边解析边出块，祖先链只保留当前深度。 */
+    private fun render(input: InputStream, cascade: Cascade, output: TextBlocks, baseDir: String) {
+        val parser = EpubXml.parser()
+        parser.setInput(input, null)
+        val stack = ArrayList<Frame>(24)
+        val attributes = Attributes()
+        var rootStyle: ComputedStyle? = null
+        var event = parser.next()
+        while (event != XmlPullParser.END_DOCUMENT) {
+            checkCancelled()
+            when (event) {
+                XmlPullParser.START_TAG -> {
+                    val tag = EpubXml.lowerLocal(parser.name)
+                    attributes.read(parser)
+                    val parent = stack.lastOrNull()
+                    val skipping = (parent?.skipping == true) || isSkipped(tag)
+                    val frame = Frame(tag, attributes, parent, skipping)
+                    if (!skipping) {
+                        val style = cascade.compute(frame, parent?.style)
+                        frame.style = style
+                        val block = blockTag(tag)
+                        frame.block = block
+                        frame.owner = if (block) style else parent?.owner
+                        frame.heading = if (block) EpubStyleResolver.headingLevel(tag) else (parent?.heading ?: 0)
+                        if (block) output.flush()
+                        when (tag) {
+                            "br" -> {
+                                output.append("\n", style, frame.owner, frame.heading)
+                                // 与旧实现一致：br/hr/img 是叶子，不再处理子节点。
+                                frame.skipping = true
+                            }
+                            "hr" -> {
+                                output.flush()
+                                val line = Block.hr()
+                                applyBlockStyle(line, style)
+                                output.chapter.blocks.add(line)
+                                frame.skipping = true
+                            }
+                            "img", "image" -> {
+                                output.flush()
+                                // <img src> 与 SVG 包装的 <image xlink:href> 都是正文插图；DOM 已去掉
+                                // 命名空间前缀，xlink:href 在这里就是 href。片段引用 (#id) 不是图片。
+                                val src = attributes.src.ifEmpty { attributes.href }
+                                if (src.isNotEmpty() && !src.startsWith("#") && ':' !in src && !src.startsWith("//")) {
+                                    val image = Block.image(EpubPathResolver.resolve(baseDir, src))
+                                    applyBlockStyle(image, style)
+                                    output.chapter.blocks.add(image)
+                                }
+                                frame.skipping = true
+                            }
+                        }
+                    }
+                    stack.add(frame)
+                }
+                XmlPullParser.TEXT, XmlPullParser.CDSECT, XmlPullParser.ENTITY_REF -> {
+                    val frame = stack.lastOrNull()
+                    if (frame == null) {
+                        if (rootStyle == null) rootStyle = cascade.compute(RootTarget, null)
+                        appendText(parser.text, rootStyle, null, 0, output)
+                    } else if (!frame.skipping) {
+                        val style = frame.style
+                        if (style != null) appendText(parser.text, style, frame.owner, frame.heading, output)
+                    }
+                }
+                XmlPullParser.END_TAG -> {
+                    if (stack.isNotEmpty()) {
+                        val frame = stack.removeAt(stack.lastIndex)
+                        if (frame.block) output.flush()
+                    }
+                }
+            }
+            event = parser.next()
+        }
+    }
+
+    private fun appendText(
+        raw: String?,
+        style: ComputedStyle,
+        owner: ComputedStyle?,
+        heading: Int,
+        output: TextBlocks,
+    ) {
+        var text = collapse(raw)
+        if (text.isEmpty()) return
+        val last = output.buffer.lastOrNull()
+        if (text[0] == ' ' && (last == null || last == ' ' || last == '\n')) {
+            text = text.substring(1)
+        }
+        output.append(text, style, owner, heading)
+    }
+
+    /** 渲染栈的一帧，同时充当选择器匹配的祖先节点。 */
+    private class Frame(
+        override val tag: String,
+        override val elementId: String,
+        override val classList: String,
+        override val inlineStyle: String,
+        override val parentTarget: Frame?,
+        var skipping: Boolean,
+    ) : MatchTarget {
+        var style: ComputedStyle? = null
+        var owner: ComputedStyle? = null
+        var heading = 0
+        var block = false
+
+        constructor(tag: String, attributes: Attributes, parent: Frame?, skipping: Boolean) : this(
+            tag, attributes.id, attributes.classes, attributes.style, parent, skipping,
+        )
+    }
+
+    /** 一次只取需要的属性，避免为每个标签建一张 Map。 */
+    private class Attributes {
+        var id = ""
+        var classes = ""
+        var style = ""
+        var src = ""
+        var href = ""
+        var rel = ""
+
+        fun read(parser: XmlPullParser) {
+            id = ""
+            classes = ""
+            style = ""
+            src = ""
+            href = ""
+            rel = ""
+            for (index in 0 until parser.attributeCount) {
+                val name = EpubXml.local(parser.getAttributeName(index))
+                val value = parser.getAttributeValue(index) ?: continue
+                when {
+                    name.equals("id", true) -> id = value
+                    name.equals("class", true) -> classes = value
+                    name.equals("style", true) -> style = value
+                    name.equals("src", true) -> src = value
+                    name.equals("href", true) -> href = value
+                    name.equals("rel", true) -> rel = value
+                }
+            }
         }
     }
 
     /** StyleSpan normally ORs with the base font; an exact span also permits normal inside bold headings. */
     private class ComputedStyleSpan(private val exactStyle: Int) : StyleSpan(exactStyle) {
+        // 绘制/测量时同一章节通常复用同一套 TextPaint，记忆化避免每帧重建 Typeface。
+        private var cachedBase: Typeface? = null
+        private var cachedFace: Typeface? = null
+
         private fun apply(paint: TextPaint) {
-            paint.setTypeface(Typeface.create(paint.typeface, exactStyle))
+            val base = paint.typeface
+            val face = if (base === cachedBase && cachedFace != null) {
+                cachedFace
+            } else {
+                Typeface.create(base, exactStyle).also {
+                    cachedBase = base
+                    cachedFace = it
+                }
+            }
+            paint.typeface = face
             paint.setFakeBoldText(false)
             paint.setTextSkewX(0f)
         }
@@ -85,96 +263,56 @@ internal class EpubContentParser(
 
     private class TextBlocks(val chapter: Chapter) {
         val buffer = SpannableStringBuilder()
-        private var blockStyle: Map<String, String?> = emptyMap()
+        private var blockStyle: ComputedStyle? = null
         private var heading = 0
+        private var spanStart = 0
+        private var spanStyle = -1
 
-        fun append(text: String, style: Map<String, String?>, owner: Map<String, String?>?, level: Int) {
+        fun append(text: String, style: ComputedStyle, owner: ComputedStyle?, level: Int) {
             if (text.isEmpty()) return
             if (buffer.isEmpty()) {
                 blockStyle = owner ?: style
                 heading = level
+                spanStart = 0
+                spanStyle = -1
             }
-            val start = buffer.length
+            val exact = exactStyleOf(style)
+            if (spanStyle == -1) {
+                spanStyle = exact
+                spanStart = buffer.length
+            } else if (exact != spanStyle) {
+                buffer.setSpan(
+                    ComputedStyleSpan(spanStyle), spanStart, buffer.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                spanStart = buffer.length
+                spanStyle = exact
+            }
             buffer.append(text) // CSS indentation never inserts characters into the searchable text.
-            val weight = if (style.getValue("font-weight")!!.toInt() >= 600) Typeface.BOLD else Typeface.NORMAL
-            val slant = if (style["font-style"] != "normal") Typeface.ITALIC else Typeface.NORMAL
-            buffer.setSpan(ComputedStyleSpan(weight or slant), start, buffer.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
 
         fun flush() {
+            // 相邻同样式文本合并成一个 span，段落内不必每个文本节点都建 span。
+            if (spanStyle != -1 && spanStart < buffer.length) {
+                buffer.setSpan(
+                    ComputedStyleSpan(spanStyle), spanStart, buffer.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
             // 直接用字符扫描判断“这一块有没有正文”，避免为每个段落先 toString()
             // 复制一份完整字符串（大章节下是成百上千次无谓分配）。
             if (hasVisibleText(buffer)) {
                 val copy = SpannableStringBuilder(buffer)
                 val block = if (heading > 0) Block.heading(copy, heading) else Block.text(copy)
-                applyBlockStyle(block, blockStyle)
+                blockStyle?.let { applyBlockStyle(block, it) }
                 chapter.blocks.add(block)
                 chapter.chars += copy.length
             }
             buffer.clear()
             buffer.clearSpans()
+            blockStyle = null
+            heading = 0
+            spanStart = 0
+            spanStyle = -1
         }
-
-        private fun hasVisibleText(text: CharSequence): Boolean {
-            for (index in text.indices) {
-                if (text[index] > ' ') return true
-            }
-            return false
-        }
-    }
-
-    private fun renderNode(
-        node: EpubHtmlNode,
-        parent: Map<String, String?>,
-        rules: List<CssRule>,
-        output: TextBlocks,
-        owner: Map<String, String?>?,
-        heading: Int,
-        baseDir: String,
-    ) {
-        checkCancelled()
-        val tag = node.tag
-        when (tag) {
-            "head", "style", "script", "title", "link", "meta" -> return
-        }
-        val style = EpubStyleResolver.computed(node, parent, rules)
-        val block = blockTag(tag)
-        if (block) output.flush()
-        val blockOwner = if (block) style else owner
-        val blockHeading = if (block) EpubStyleResolver.headingLevel(tag) else heading
-        when (tag) {
-            "br" -> output.append("\n", style, blockOwner, blockHeading)
-            "hr", "img", "image" -> {
-                output.flush()
-                if (tag == "hr") {
-                    val line = Block.hr()
-                    applyBlockStyle(line, style)
-                    output.chapter.blocks.add(line)
-                } else {
-                    // <img src> 与 SVG 包装的 <image xlink:href> 都是正文插图；DOM 已去掉
-                    // 命名空间前缀，xlink:href 在这里就是 href。片段引用 (#id) 不是图片。
-                    val src = node.attr("src").ifEmpty { node.attr("href") }
-                    if (src.isNotEmpty() && !src.startsWith("#") && ':' !in src && !src.startsWith("//")) {
-                        val image = Block.image(EpubPathResolver.resolve(baseDir, src))
-                        applyBlockStyle(image, style)
-                        output.chapter.blocks.add(image)
-                    }
-                }
-            }
-            else -> for (child in node.children) {
-                if (child is String) {
-                    var text = HTML_SPACE.matcher(child).replaceAll(" ")
-                    val last = output.buffer.lastOrNull()
-                    if (text.startsWith(' ') && (last == null || last == ' ' || last == '\n')) {
-                        text = text.substring(1)
-                    }
-                    output.append(text, style, blockOwner, blockHeading)
-                } else {
-                    renderNode(child as EpubHtmlNode, style, rules, output, blockOwner, blockHeading, baseDir)
-                }
-            }
-        }
-        if (block) output.flush()
     }
 
     private companion object {
@@ -182,21 +320,77 @@ internal class EpubContentParser(
         const val CSS_CACHE_MAX_ENTRIES = 8
         const val CSS_CACHE_MAX_BYTES = 256 * 1024
         const val CSS_CACHE_MAX_RULES = 2048
-        const val CSS_CACHE_SHEET_MAX_BYTES = 64 * 1024
-        val HTML_SPACE = Pattern.compile("[\\t\\n\\r\\f ]+")
+        const val CSS_CACHE_MAX_SHEET_MAX_BYTES = 64 * 1024
 
-        fun blockTag(tag: String): Boolean = EpubStyleResolver.headingLevel(tag) > 0 ||
-            " body p div li blockquote section article header footer main aside nav "
-                .plus("ul ol dl dt dd pre figure figcaption table tr td th address ").contains(" $tag ")
+        val BLOCK_TAGS = hashSetOf(
+            "body", "p", "div", "li", "blockquote", "section", "article", "header", "footer",
+            "main", "aside", "nav", "ul", "ol", "dl", "dt", "dd", "pre", "figure", "figcaption",
+            "table", "tr", "td", "th", "address",
+        )
 
-        fun applyBlockStyle(block: Block, style: Map<String, String?>) {
-            block.alignment = style["text-align"]
-            block.center = block.alignment == "center"
-            block.textIndent = style["text-indent"]
-            block.marginLeft = style["margin-left"]
-            block.marginRight = style["margin-right"]
-            block.marginTop = style["margin-top"]
-            block.marginBottom = style["margin-bottom"]
+        val RootTarget: MatchTarget = object : MatchTarget {
+            override val tag = ""
+            override val elementId = ""
+            override val classList = ""
+            override val inlineStyle = ""
+            override val parentTarget: MatchTarget? = null
         }
+
+        fun isSkipped(tag: String): Boolean = when (tag) {
+            "head", "style", "script", "title", "link", "meta" -> true
+            else -> false
+        }
+
+        fun blockTag(tag: String): Boolean = EpubStyleResolver.headingLevel(tag) > 0 || tag in BLOCK_TAGS
+
+        fun exactStyleOf(style: ComputedStyle): Int =
+            (if (style.bold) Typeface.BOLD else Typeface.NORMAL) or
+                (if (style.italic) Typeface.ITALIC else Typeface.NORMAL)
+
+        fun applyBlockStyle(block: Block, style: ComputedStyle) {
+            block.alignment = style.textAlign
+            block.center = block.alignment == "center"
+            block.textIndent = style.textIndent
+            block.marginLeft = style.marginLeft
+            block.marginRight = style.marginRight
+            block.marginTop = style.marginTop
+            block.marginBottom = style.marginBottom
+        }
+
+        fun hasVisibleText(text: CharSequence): Boolean {
+            for (index in text.indices) {
+                if (!text[index].isWhitespace()) return true
+            }
+            return false
+        }
+
+        /** 与 `[\\t\\n\\r\\f ]+ → " "` 等价；没有需要折叠的空白时直接返回原串。 */
+        fun collapse(raw: String?): String {
+            if (raw.isNullOrEmpty()) return ""
+            var index = 0
+            while (index < raw.length) {
+                val ch = raw[index]
+                if (isHtmlSpace(ch) && (ch != ' ' || (index > 0 && isHtmlSpace(raw[index - 1])))) break
+                index++
+            }
+            if (index == raw.length) return raw
+            val out = StringBuilder(raw.length)
+            var pendingSpace = false
+            for (ch in raw) {
+                if (isHtmlSpace(ch)) {
+                    if (!pendingSpace) {
+                        out.append(' ')
+                        pendingSpace = true
+                    }
+                } else {
+                    out.append(ch)
+                    pendingSpace = false
+                }
+            }
+            return out.toString()
+        }
+
+        fun isHtmlSpace(ch: Char): Boolean =
+            ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\u000c'
     }
 }
