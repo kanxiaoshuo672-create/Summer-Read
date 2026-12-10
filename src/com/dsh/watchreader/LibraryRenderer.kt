@@ -80,7 +80,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
     ): LibraryLayout.ActionBounds? {
         if (index < 0 || index + 1 >= offsets.size) return null
         val d = Ui.unit(act)
-        action.textSize = Ui.sp(act, 9.5f)
+        action.textSize = Ui.sp(act, 10.5f)
         action.typeface = Ui.LABEL_FACE
         val top = listTop - scroll + offsets[index]
         val rowHeight = offsets[index + 1] - offsets[index]
@@ -115,7 +115,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
                 val row = state.rows[index]
                 when {
                     row.fold -> drawGroup(canvas, state, colors, d, row, index, top, height)
-                    row.child -> row.book?.let { drawChild(canvas, state.width, colors, d, it, top, height) }
+                    row.child -> row.book?.let { drawChild(canvas, state, colors, d, row, it, top, height) }
                     else -> row.book?.let { drawBook(canvas, state, colors, d, it, index, top, height) }
                 }
             }
@@ -209,7 +209,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
         val left = 8 * d
         val right = state.width - 8 * d
         val bottom = top + height
-        card.color = colors[Ui.C_SURFACE_LOW]
+        card.color = colors[Ui.C_SURFACE_HIGH]
         cardRect.set(left, top, right, bottom)
         Ui.drawSurface(act, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
         if (index < state.rows.lastIndex) {
@@ -230,26 +230,34 @@ internal class LibraryRenderer(private val act: MainActivity) {
         drawChevron(canvas, bandLeft + 8 * d, centerY, expanded, colors[Ui.C_ON_SURFACE_VARIANT], d)
         val textLeft = bandLeft + 20 * d
 
-        value.textSize = 11.5f * d
-        value.color = colors[Ui.C_PRIMARY]
+        // M3E 的进度胶囊：primaryContainer 底 + onPrimaryContainer 字。
+        value.textSize = 10f * d
+        value.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
         val progress = if (group.percent > 0) "${group.percent}%" else "未读"
         val progressWidth = value.measureText(progress)
-        val progressRight = bandRight - 10 * d
+        val pillHeight = 18 * d
+        val pillRight = bandRight - 8 * d
+        val pillLeft = pillRight - progressWidth - 10 * d
+        chip.color = colors[Ui.C_PRIMARY_CONTAINER]
+        canvas.drawRoundRect(
+            pillLeft, centerY - pillHeight / 2f, pillRight, centerY + pillHeight / 2f,
+            pillHeight / 2f, pillHeight / 2f, chip,
+        )
         canvas.drawText(
-            progress, progressRight - progressWidth,
+            progress, pillLeft + 5 * d,
             LibraryGeometry.baseline(value.ascent(), value.descent(), centerY), value,
         )
 
-        item.textSize = 14.5f * d
+        item.textSize = 15f * d
         item.typeface = Ui.TITLE_FACE
         item.color = colors[Ui.C_ON_SURFACE]
-        val nameWidth = progressRight - progressWidth - textLeft - 8 * d
+        val nameWidth = pillLeft - textLeft - 8 * d
         canvas.drawText(
             Ui.ellipsis(item, group.title, nameWidth), textLeft,
             LibraryGeometry.baseline(item.ascent(), item.descent(), centerY), item,
         )
 
-        small.textSize = Ui.sp(act, 10f)
+        small.textSize = Ui.sp(act, 10.5f)
         small.typeface = Ui.BODY_FACE
         small.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val kind = if (group.manual) "合集" else "自动合并"
@@ -261,14 +269,14 @@ internal class LibraryRenderer(private val act: MainActivity) {
                 append(" · ").append(Ui.wordCountLabel(counts.sum()))
             }
         }
-        val metaY = top + 47 * d
+        val metaY = top + 46 * d
         val metaLeft = LibraryGeometry.bandInset(
             state.width, state.height, listTop, state.listBottom,
             metaY + small.ascent(), metaY + small.descent(), d,
         )
         canvas.drawText(Ui.ellipsis(small, meta, state.width - metaLeft - bandLeft - 8 * d), metaLeft, metaY, small)
 
-        val barTop = top + 52 * d
+        val barTop = top + 51 * d
         val barBottom = barTop + 4 * d
         val barLeft = LibraryGeometry.bandInset(
             state.width, state.height, listTop, state.listBottom, barTop, barBottom, d,
@@ -289,25 +297,36 @@ internal class LibraryRenderer(private val act: MainActivity) {
         canvas.restore()
     }
 
-    /** 展开后的分卷：紧凑一行，点开阅读，长按进书籍详情。 */
+    /** 展开后的分卷：M3E 中圆角行 + 卷序号，点开阅读，长按进书籍详情。 */
     private fun drawChild(
         canvas: Canvas,
-        width: Int,
+        state: RenderState,
         colors: IntArray,
         d: Float,
+        row: ShelfRow,
         book: ShelfBook,
         top: Float,
         height: Float,
     ) {
-        val left = 18 * d
-        val right = width - 18 * d
-        card.color = colors[Ui.C_SURFACE]
+        val left = 16 * d
+        val right = state.width - 16 * d
+        card.color = colors[Ui.C_SURFACE_LOW]
         cardRect.set(left, top + d, right, top + height - d)
-        val radius = 4 * d
+        val radius = 12 * d
         canvas.drawRoundRect(cardRect, radius, radius, card)
         canvas.save()
         canvas.clipRect(cardRect)
         val centerY = top + height / 2f
+        val volume = row.group.books.indexOfFirst { it.name == book.name } + 1
+        value.textSize = 9.5f * d
+        value.color = colors[Ui.C_PRIMARY]
+        val indexLabel = String.format(java.util.Locale.ROOT, "%02d", volume)
+        val indexWidth = value.measureText(indexLabel)
+        canvas.drawText(
+            indexLabel, left + 12 * d,
+            LibraryGeometry.baseline(value.ascent(), value.descent(), centerY), value,
+        )
+
         val percent = book.progress.percent.coerceIn(0, 100)
         value.textSize = 10.5f * d
         value.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -317,12 +336,13 @@ internal class LibraryRenderer(private val act: MainActivity) {
             progress, right - 12 * d - progressWidth,
             LibraryGeometry.baseline(value.ascent(), value.descent(), centerY), value,
         )
-        item.textSize = 12.5f * d
+        item.textSize = 13.5f * d
         item.typeface = Ui.TITLE_FACE
         item.color = colors[Ui.C_ON_SURFACE]
+        val nameLeft = left + 12 * d + indexWidth + 10 * d
         val nameRight = right - 12 * d - progressWidth - 8 * d
         canvas.drawText(
-            Ui.ellipsis(item, book.title, nameRight - left - 12 * d), left + 12 * d,
+            Ui.ellipsis(item, book.title, nameRight - nameLeft), nameLeft,
             LibraryGeometry.baseline(item.ascent(), item.descent(), centerY), item,
         )
         canvas.restore()

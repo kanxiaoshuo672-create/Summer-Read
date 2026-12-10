@@ -5,6 +5,7 @@ import com.dsh.watchreader.Book
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.Chapter
 import com.dsh.watchreader.data.preferences.FakeSharedPreferences
+import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.data.preferences.PreferenceFiles
 import com.dsh.watchreader.data.preferences.ReaderStores
 import com.dsh.watchreader.reading.ReaderSessionCoordinator
@@ -13,7 +14,9 @@ import com.dsh.watchreader.reading.ReadingSessionRegistry
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.BookmarkStore
 import com.dsh.watchreader.repository.ReaderSettings
+import com.dsh.watchreader.repository.ReadingCollectionSource
 import com.dsh.watchreader.repository.ReadingProgress
+import com.dsh.watchreader.repository.ShelfBook
 import com.dsh.watchreader.repository.ReadingSessionFactory
 import com.dsh.watchreader.repository.ReadingSettings
 import com.dsh.watchreader.repository.ReadingStateStore
@@ -43,6 +46,7 @@ class ReaderHostViewModelTest {
     private val events = Collections.synchronizedList(mutableListOf<String>())
     private lateinit var stores: ReaderStores
     private lateinit var catalog: FakeCatalog
+    private lateinit var collections: FakeCollections
     private lateinit var host: ReaderHostViewModel
 
     @Before
@@ -52,6 +56,7 @@ class ReaderHostViewModelTest {
         events.clear()
         stores = ReaderStores.withAccess(PreferenceFiles.of(FakeSharedPreferences()))
         catalog = FakeCatalog()
+        collections = FakeCollections()
         val sessions = ReadingSessionFactory { name ->
             ReaderSessionCoordinator(
                 name,
@@ -60,7 +65,7 @@ class ReaderHostViewModelTest {
                 ReadingSessionClock({ 1_000L }, { 1_000L }),
             )
         }
-        host = ReaderHostViewModel(catalog, FakeReading(), FakeBookmarks(), FakeSettings(), sessions)
+        host = ReaderHostViewModel(catalog, collections, FakeReading(), FakeBookmarks(), FakeSettings(), sessions)
     }
 
     @After
@@ -86,6 +91,16 @@ class ReaderHostViewModelTest {
         val openIndex = events.indexOf("open:b.txt")
         assertTrue("old close must be recorded", closeIndex >= 0)
         assertTrue("old book must close before the new one opens: $events", closeIndex < openIndex)
+    }
+
+    @Test
+    fun readyCarriesTheNextUnreadVolumeOfAManualCollection() = runBlocking {
+        catalog.shelf = listOf(shelfBook("a.txt", 100), shelfBook("b.txt", 0), shelfBook("c.txt", 0))
+        collections.list = listOf(ReadingCollection("系列", listOf("a.txt", "b.txt", "c.txt")))
+        host.openBook("a.txt", -1, 0)
+        val ready = awaitReady("a.txt")
+        assertEquals("b.txt", ready.next)
+        assertEquals("b", ready.nextTitle)
     }
 
     @Test
@@ -129,12 +144,20 @@ class ReaderHostViewModelTest {
         }
     }
 
+    private fun shelfBook(name: String, percent: Int) = ShelfBook(
+        name = name,
+        pinned = false,
+        progress = ReadingProgress(0, 0, percent, "", 0L),
+        seconds = 0,
+    )
+
     private inner class FakeCatalog : BookCatalog {
+        var shelf: List<ShelfBook> = emptyList()
         val booksClosed = Collections.synchronizedMap(mutableMapOf<String, Boolean>())
         override fun bookExists(name: String) = true
         override fun bookSize(name: String) = 0L
         override fun epubTitle(name: String): String? = null
-        override fun books(): List<com.dsh.watchreader.repository.ShelfBook> = emptyList()
+        override fun books(): List<ShelfBook> = shelf
         override fun setPinned(name: String, pinned: Boolean) = Unit
         override fun deleteBook(name: String) = false
         override fun openBook(name: String): Book {
@@ -146,6 +169,17 @@ class ReaderHostViewModelTest {
         override fun countWords(name: String): Long? = null
         override fun cacheWordCount(name: String, count: Long) = Unit
         override fun bookSeconds(name: String) = 0
+    }
+
+    private class FakeCollections : ReadingCollectionSource {
+        var list: List<ReadingCollection> = emptyList()
+        var ignored: Set<String> = emptySet()
+        override fun collections(): List<ReadingCollection> = list
+        override fun collectionOf(book: String): ReadingCollection? =
+            list.firstOrNull { book in it.books }
+        override fun assign(book: String, collection: String?): Boolean = true
+        override fun autoIgnored(): Set<String> = ignored
+        override fun setAutoIgnored(book: String, ignored: Boolean) = Unit
     }
 
     private class FakeReading : ReadingStateStore {
