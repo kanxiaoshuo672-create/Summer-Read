@@ -4,7 +4,7 @@
 
 ‼️此项目完全由AI编写，我不审计代码，如有介意请勿使用该项目‼️
 
-当前版本：**9.0.1**（versionCode 88）。
+当前版本：**9.0.1**（versionCode 88）。更新记录见 [CHANGELOG](CHANGELOG.md)。
 
 > 本仓库不保留提交历史：早期提交记录比较混乱，因此 `main` 只保存最新代码快照，
 > 版本变化以 tag 和 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准。
@@ -25,51 +25,6 @@
 - 阅读数据备份：统一导出/恢复阅读进度、每本书与每日时长、每日每书的明细（分钟/字数/速度）、累计时长和最近阅读书籍；兼容旧版备份，保留 CSV 导出
 - 外观：M3E 风格、5 套主题、应用内 DPI 240–440、震动强度可调。M3E 的按钮、搜索框及部分进度条直接使用 Material Components for Android；指示开关自绘并以同一套几何同时供设置页和阅读菜单使用，正文排版与圆屏阅读交互使用原生 Canvas。
 - 有 bug 请提 issue
-
-## 架构
-
-8.7-B 起，导航与页面重建在 `navigation/`，外部导入在 `import/`，阅读会话在
-`reading/ReaderSessionCoordinator`，设置/进度/统计/会话/书签分别由
-`data/preferences/` 下的 Store 管理。`MainActivity` 只保留生命周期、输入分发和
-系统服务协调。完整依赖图、事务策略和测试说明见
-[docs/8.7-B-architecture.md](docs/8.7-B-architecture.md)。
-
-8.8-A 起，书籍资源由 `reading/BookLease` 统一持有：章节读取与关闭串行化，关闭任务
-放在进程级清理作用域，ViewModel 销毁不会提前取消必要的资源清理；页面与对话框使用
-`lifecycle/LifecycleScope` 管理附着期间的收集；传书服务改为有界线程池、连接上限和
-整请求总时限。审计结论、并发参数和测试结果见
-[docs/8.8-A-stability.md](docs/8.8-A-stability.md)。
-
-8.8-B 继续做渐进拆分：上传体解析移到 `TransferUploadBody`，EPUB 目录解析移到
-`epub/EpubNavigation`，书架/设置页的纯几何分别移到 `ui/library/LibraryLayout` 与
-`ui/settings/SettingsCardLayout`；HTTP 解析、上传边界、关闭失败兜底和备份回滚提示同步
-收紧。`Prefs` 仅保留为兼容门面。架构见
-[docs/8.8-B-architecture.md](docs/8.8-B-architecture.md)，稳定性与测试见
-[docs/8.8-B-stability.md](docs/8.8-B-stability.md) 和
-[docs/8.8-B-test-report.md](docs/8.8-B-test-report.md)，数据兼容见
-[docs/8.8-B-compatibility.md](docs/8.8-B-compatibility.md)。
-
-8.9 把传书拆为 Session/Token/Connection/Router/File/Upload/Stats 处理器，阅读页拆出
-Geometry/State/ChromeRenderer/GestureHandler，EPUB 拆出 Package/Dom/Style/Content/
-Image/Text 模块，书架与设置各自拆出 Renderer/TouchController；阅读数据移除旧的直写
-接口，备份文件 I/O 与指纹独立。架构、重构、测试、兼容与设备验证见
-[docs/8.9-architecture.md](docs/8.9-architecture.md) 等 8.9 文档。
-
-8.9.1 修复圆屏设置页的 Material 子控件在整页重建后消失、点一次才恢复的问题，并避免
-点按开关时整页重建。8.9.2 给设置页开关加上 M3E 状态图标：选中显示勾、未选中显示叉，
-图标取轨道色形成镂空效果，并随开关动画同步换色。8.9.5 修复读完整本仍显示 99%：
-末章滚到底即记为 100%，重新打开仍停在全书末尾。8.9.6 把阅读菜单的自动滚动开关换成
-与设置页同一个 M3E 指示开关。8.9.7 给阅读统计加入自动/手动合集，分卷时长不再被拆散，
-合集随阅读数据备份一起恢复。8.9.8 把合集带进书架：合集头显示卷数和已读本数，
-点开分卷、长按进详情；合集行可整组置顶或就地解散，搜索时自动拍平。8.9.9 加入合集内续读：
-末章末尾的 M3E「下一本」按钮可直接进入下一卷，自动滚屏到末尾时 3 秒倒计时自动切换。
-9.0 汇总 8.9.10 的全部更新并作为新的正式版发布：设置页和阅读菜单的开关统一为同一个
-自绘 M3E 开关（52×44 布局、完整胶囊轨道，阅读菜单不再缩放和贴边）；合集进度收紧为
-只有读到 100% 才算读完一卷、合集总进度取各卷进度平均值；阅读统计新增每天每本书的
-时长与进度明细，双击书籍/合集进入阅读记录页，可看近 14 天分钟柱状图、每分钟字数
-折线图和完成度进度环。9.0 同时包含 8.9.10 合并进来的省电与落盘改动。
-9.0.1 把阅读记录页的每日每书明细纳入 JSON 备份/恢复，旧版备份和旧版 App 仍可互相读取。
-注意：旧数据只能补上从 9.0 开始的新增进度，升级前的字数速度无法回溯。
 
 ## 下载
 
