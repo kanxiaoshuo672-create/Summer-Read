@@ -36,6 +36,13 @@ open class ReaderMenuView(
         const val ORIGIN = ReaderMenuSection.ORIGIN
         const val FONT_SIZE = ReaderMenuSection.FONT
         const val SEARCH = ReaderMenuSection.SEARCH
+
+        /**
+         * 菜单行只有 48 单位高，套用设置页的 52×44 开关会几乎顶满整行、贴住行卡圆角，
+         * 看起来像被行边和圆屏遮住。这里按比例收一档再往行内让出一点。
+         */
+        const val AUTO_SWITCH_SCALE = 0.8f
+        const val AUTO_SWITCH_INSET = 16f
     }
 
     private var autoOn = initialAuto
@@ -149,6 +156,12 @@ open class ReaderMenuView(
             MeasureSpec.makeMeasureSpec(th, MeasureSpec.EXACTLY),
         )
         autoSwitch.layout(tx, ty, tx + tw, ty + th)
+        // 只缩绘制和触摸范围，布局仍按 MaterialSwitch 原生 52×44 占位，
+        // 轨道和拇指按原尺寸画完再整体缩放，圆角不会糊。
+        autoSwitch.pivotX = tw.toFloat()
+        autoSwitch.pivotY = th / 2f
+        autoSwitch.scaleX = AUTO_SWITCH_SCALE
+        autoSwitch.scaleY = AUTO_SWITCH_SCALE
         updateActionPositions()
     }
 
@@ -162,15 +175,18 @@ open class ReaderMenuView(
             if (autoSwitch.bottom - scroll > headerTop && autoSwitch.top - scroll < height) VISIBLE else INVISIBLE
     }
 
-    /** 自动滚动行右侧的开关位置，与设置页开关同尺寸（52dp 宽，至少 44dp 高）。 */
+    /** 自动滚动行右侧的开关位置：占位仍是设置页开关的 52×44，绘制时按比例缩小。 */
     private fun autoSwitchBounds(): RectF {
-        val r = rects[1]
+        val r = rects[ReaderMenuSection.AUTO]
         val d = Ui.unit(act)
         val width = Ui.switchWidth(act)
         val height = maxOf(Ui.switchHeight(act), 44 * d)
-        val right = r.right - 14 * d
+        val right = r.right - AUTO_SWITCH_INSET * d
         return RectF(right - width, r.centerY() - height / 2, right, r.centerY() + height / 2)
     }
+
+    /** 开关收一档后实际占用的宽度：文字让位和行内排版都按这个算。 */
+    private fun shownSwitchWidth(): Float = Ui.switchWidth(act) * AUTO_SWITCH_SCALE
 
     private fun maxScroll(): Int = layout.maxScroll(height, Ui.unit(act))
 
@@ -259,7 +275,11 @@ open class ReaderMenuView(
         row.color = colors[Ui.C_ON_SURFACE]
         row.textSize = Ui.sp(act, 14f)
         val textLeft = r.left + 14 * d
-        val textRight = if (value == null) r.right - 18 * d - Ui.switchWidth(act) else speed.minus.left - 4 * d
+        val textRight = if (value == null) {
+            r.right - (AUTO_SWITCH_INSET + 6) * d - shownSwitchWidth()
+        } else {
+            speed.minus.left - 4 * d
+        }
         val labelY = if (value == null) r.centerY() + row.textSize * .35f else r.top + 21 * d
         c.drawText(Ui.ellipsis(row, label, textRight - textLeft), textLeft, labelY, row)
         if (value != null) {
