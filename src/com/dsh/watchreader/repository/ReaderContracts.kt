@@ -76,7 +76,7 @@ internal interface ReadingStatisticsSource {
     fun weekSecondsByDay(): List<Int>
     fun todayIndex(): Int
 
-    /** 最近 30 天的每日 × 单书明细，供阅读记录详情页使用。 */
+    /** 全部每日 × 单书明细（永久保留），供阅读记录详情页使用。 */
     fun dayBookStats(): List<DayBookReading>
 }
 

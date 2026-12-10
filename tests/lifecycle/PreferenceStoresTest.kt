@@ -139,6 +139,28 @@ class PreferenceStoresTest {
     }
 
     @Test
+    fun oldDailyDetailsAreKeptForever() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val oldStart = ZonedDateTime.of(2026, 1, 2, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(stores.statistics.ensureLastPercent("a.txt", 0))
+        assertTrue(
+            stores.statistics.recordReading(
+                "a.txt", 30, oldStart, nowMs = oldStart + 30_000, zone = zone, percent = 10,
+            ),
+        )
+        val future = ZonedDateTime.of(2032, 1, 2, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(
+            stores.statistics.recordReading(
+                "a.txt", 30, future, nowMs = future + 30_000, zone = zone, percent = 11,
+            ),
+        )
+        assertEquals(30, stores.statistics.daySeconds("2026-01-02"))
+        val old = stores.statistics.dayBookStats().first { it.date == "2026-01-02" }
+        assertEquals(30, old.seconds)
+        assertEquals(10, old.progress)
+    }
+
+    @Test
     fun sameChunkIdIsNeverCountedTwice() {
         val zone = ZoneId.of("Asia/Shanghai")
         val now = ZonedDateTime.of(2026, 12, 9, 12, 0, 0, 0, zone).toInstant().toEpochMilli()

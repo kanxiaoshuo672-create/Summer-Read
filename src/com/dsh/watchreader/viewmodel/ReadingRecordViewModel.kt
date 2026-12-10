@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.roundToLong
 
 /**
- * 一本书或一个合集近 14 天的阅读记录。
+ * 一本书或一个合集的全部阅读记录（永久保留，不再裁剪 14/30 天）。
  *
  * 字数来自「当天新增百分点 × 已缓存全书字数」：只有进度向前时累计，
  * 回看/跳章不会重复算字数；全书字数未统计时先显示“—”，后台补齐后再刷新。
@@ -89,13 +89,10 @@ internal class ReadingRecordViewModel(
         val words = books.associate { it.name to catalog.cachedWordCount(it.name) }
         val days = stats.dayBookStats().filter { it.book in targets }
         val today = LocalDate.now()
-        val keys = (13 downTo 0).map { today.minusDays(it.toLong()).toString() }
-        val keySet = keys.toHashSet()
 
         val secondsByDay = HashMap<String, Int>()
         val charsByDay = HashMap<String, Long>()
         for (entry in days) {
-            if (entry.date !in keySet) continue
             val count = words[entry.book] ?: 0L
             secondsByDay[entry.date] = (secondsByDay[entry.date] ?: 0) + entry.seconds
             if (count > 0 && entry.progress > 0) {
@@ -112,8 +109,11 @@ internal class ReadingRecordViewModel(
             chars = charsByDay[key] ?: 0L,
         )
 
-        val chart = keys.takeLast(7).map(::day)
-        val rows = keys.asReversed()
+        // 图表仍看最近 7 天；下面的明细列出全部历史（永久记录）。
+        val chart = (6 downTo 0).map { today.minusDays(it.toLong()).toString() }.map(::day)
+        val rows = (secondsByDay.keys + charsByDay.keys)
+            .distinct()
+            .sortedDescending()
             .map(::day)
             .filter { it.seconds > 0 || it.chars > 0 }
 
@@ -150,7 +150,7 @@ internal class ReadingRecordViewModel(
             group = books.size > 1,
             bookCount = books.size,
             totalSeconds = totalSeconds,
-            todaySeconds = secondsByDay[keys.last()] ?: 0,
+            todaySeconds = secondsByDay[today.toString()] ?: 0,
             weekSeconds = days.filter { it.date in weekKeys }.sumOf { it.seconds },
             percent = percent,
             readCount = books.count { it.progress.percent >= 100 },
