@@ -43,7 +43,9 @@ open class LibraryView(a: MainActivity) : Screen(a) {
     private val listTop get() = renderer.listTop
     private var listBottom = 0f
     private var scroll = 0
-    private var rowOffsets = FloatArray(0)
+    private var cachedRows: List<ShelfRow>? = null
+    private var cachedOffsets = FloatArray(0)
+    private var laidOutOffsets = FloatArray(0)
     private var laidOutKeys: List<String>? = null
     private var laidOutQuery: String? = null
     private var emptyButton: MaterialButton? = null
@@ -72,7 +74,7 @@ open class LibraryView(a: MainActivity) : Screen(a) {
                 if (row.child) return null
                 return renderer.actionBounds(
                     index, this@LibraryView.scroll, this@LibraryView.listBottom,
-                    this@LibraryView.width, this@LibraryView.height, this@LibraryView.rowOffsets,
+                    this@LibraryView.width, this@LibraryView.height, offsetsOf(rows),
                 )
             }
             override fun tabScroll() = renderer.tabScroll
@@ -133,7 +135,6 @@ open class LibraryView(a: MainActivity) : Screen(a) {
         if (currentRows.isEmpty() && state.all.isEmpty()) {
             laidOutKeys = emptyList()
             laidOutQuery = state.query
-            rowOffsets = ShelfMetrics.offsets(FloatArray(0))
             updateEmptyButton()
             invalidate()
             return
@@ -162,7 +163,7 @@ open class LibraryView(a: MainActivity) : Screen(a) {
             laidOutKeys = keys
             laidOutQuery = state.query
         }
-        rowOffsets = offsets
+        laidOutOffsets = offsets
         if (state.expanded != act.libraryExpanded) {
             act.libraryExpanded = LinkedHashSet(state.expanded)
         }
@@ -174,10 +175,10 @@ open class LibraryView(a: MainActivity) : Screen(a) {
     /** 当前视口顶部那一行的 key 与行内偏移；旧行集合为空时返回 null。 */
     private fun topAnchor(): Pair<String, Int>? {
         val keys = laidOutKeys ?: return null
-        if (keys.isEmpty() || rowOffsets.size < 2) return null
-        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, rowOffsets, scroll)
+        if (keys.isEmpty() || laidOutOffsets.size < 2) return null
+        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, laidOutOffsets, scroll)
         if (index !in keys.indices) return null
-        return keys[index] to (scroll - rowOffsets[index]).toInt()
+        return keys[index] to (scroll - laidOutOffsets[index]).toInt()
     }
 
     private fun anchorScroll(currentRows: List<ShelfRow>, offsets: FloatArray, heights: FloatArray): Int {
@@ -260,13 +261,13 @@ open class LibraryView(a: MainActivity) : Screen(a) {
             listBottom = listBottom,
             width = width,
             height = height,
-            offsets = rowOffsets,
+            offsets = offsetsOf(rows),
             expanded = model.state.value.expanded,
         ))
     }
 
     private fun indexAt(y: Float): Int =
-        ShelfMetrics.indexAt(y, listTop, listBottom, rowOffsets, scroll)
+        ShelfMetrics.indexAt(y, listTop, listBottom, offsetsOf(rows), scroll)
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         if (touch.intercept(e.toLibraryTouch())) return true
@@ -356,29 +357,41 @@ open class LibraryView(a: MainActivity) : Screen(a) {
     }
 
     private fun maxScroll(): Int =
-        ShelfMetrics.maxScroll(rowOffsets, listTop, listBottom, height)
+        ShelfMetrics.maxScroll(offsetsOf(rows), listTop, listBottom, height)
+
+    /** 行集合可能先于一次绘制更新，按当前 rows 现算，避免旧偏移量越界。 */
+    private fun offsetsOf(current: List<ShelfRow>): FloatArray {
+        if (current === cachedRows) return cachedOffsets
+        val heights = FloatArray(current.size) { if (current[it].child) childH else rowH }
+        return ShelfMetrics.offsets(heights).also {
+            cachedRows = current
+            cachedOffsets = it
+        }
+    }
 
     private fun clampScroll() {
+        val offsets = offsetsOf(rows)
         // 还没量出行时不要落盘锚点，否则首屏会把恢复位置清成 0。
-        if (rowOffsets.size < 2 || height <= 0 || listBottom <= listTop) return
-        scroll = ShelfMetrics.clamp(scroll, rowOffsets, listTop, listBottom, height)
+        if (offsets.size < 2 || height <= 0 || listBottom <= listTop) return
+        scroll = ShelfMetrics.clamp(scroll, offsets, listTop, listBottom, height)
         saveScrollAnchor()
     }
 
     private fun saveScrollAnchor() {
-        if (rows.isEmpty() || rowOffsets.size < 2) return
+        val offsets = offsetsOf(rows)
+        if (rows.isEmpty() || offsets.size < 2) return
         act.libraryScroll = scroll
         if (scroll <= 0) {
             act.libraryAnchor = null
             act.libraryAnchorFraction = 0f
             return
         }
-        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, rowOffsets, scroll)
+        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, offsets, scroll)
             .takeIf { it in rows.indices } ?: 0
         act.libraryAnchor = rows[index].anchorName
-        val height = rowOffsets[index + 1] - rowOffsets[index]
+        val height = offsets[index + 1] - offsets[index]
         act.libraryAnchorFraction = if (height > 0f) {
-            ((scroll - rowOffsets[index]) / height).coerceIn(0f, 1f)
+            ((scroll - offsets[index]) / height).coerceIn(0f, 1f)
         } else {
             0f
         }
