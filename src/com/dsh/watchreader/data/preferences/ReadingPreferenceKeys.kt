@@ -28,6 +28,15 @@ internal object ReadingPreferenceKeys {
     const val TOTAL_SECONDS = "sec_total"
     const val DAY_PREFIX = "d:"
     const val BOOK_SECONDS_PREFIX = "sec:"
+
+    /** 每日 × 单书明细：键形如 dbs:2026-12-10|书名。 */
+    const val DAY_BOOK_SECONDS_PREFIX = "dbs:"
+
+    /** 每日 × 单书新增进度（百分点）：用来估算当天读了多少字。 */
+    const val DAY_BOOK_PROGRESS_PREFIX = "dbp:"
+
+    /** 单书最近一次结算时的百分比，用于计算下一次的进度增量。 */
+    const val BOOK_LAST_PERCENT_PREFIX = "lp:"
     const val BOOKMARK_PREFIX = "bm:"
     const val PINNED_PREFIX = "pin:"
     const val LEGACY_OFFSET_PREFIX = "p:"

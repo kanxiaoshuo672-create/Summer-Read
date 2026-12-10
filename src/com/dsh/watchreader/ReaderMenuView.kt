@@ -11,7 +11,6 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
-import com.google.android.material.materialswitch.MaterialSwitch
 import com.dsh.watchreader.viewmodel.BookWordCountViewModel
 import com.dsh.watchreader.ui.reader.ReaderMenuLayout
 import com.dsh.watchreader.ui.reader.ReaderMenuSection
@@ -36,13 +35,6 @@ open class ReaderMenuView(
         const val ORIGIN = ReaderMenuSection.ORIGIN
         const val FONT_SIZE = ReaderMenuSection.FONT
         const val SEARCH = ReaderMenuSection.SEARCH
-
-        /**
-         * 菜单行只有 48 单位高，套用设置页的 52×44 开关会几乎顶满整行、贴住行卡圆角，
-         * 看起来像被行边和圆屏遮住。这里按比例收一档再往行内让出一点。
-         */
-        const val AUTO_SWITCH_SCALE = 0.8f
-        const val AUTO_SWITCH_INSET = 16f
     }
 
     private var autoOn = initialAuto
@@ -85,8 +77,8 @@ open class ReaderMenuView(
         ),
     )
 
-    /** 与设置页共用同一个 M3E 指示开关；整行点按或直接点开关都切换自动滚动。 */
-    private val autoSwitch: MaterialSwitch = M3eControls.toggle(
+    /** 与设置页共用同一个 M3E 指示开关与几何；整行点按或直接点开关都切换自动滚动。 */
+    private val autoSwitch: M3eSwitchView = M3eControls.toggle(
         a, a.getString(R.string.auto_scroll), initialAuto,
     ) { setAuto(!autoOn) }.apply {
         // 阅读页一直只有震动反馈，开关不额外放提示音。
@@ -146,22 +138,9 @@ open class ReaderMenuView(
             button.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
             button.layout(x, y, x + w, y + h)
         }
-        val toggle = autoSwitchBounds()
-        val tx = toggle.left.roundToInt()
-        val ty = toggle.top.roundToInt()
-        val tw = (toggle.right.roundToInt() - tx).coerceAtLeast(0)
-        val th = (toggle.bottom.roundToInt() - ty).coerceAtLeast(0)
-        autoSwitch.measure(
-            MeasureSpec.makeMeasureSpec(tw, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(th, MeasureSpec.EXACTLY),
-        )
-        autoSwitch.layout(tx, ty, tx + tw, ty + th)
-        // 只缩绘制和触摸范围，布局仍按 MaterialSwitch 原生 52×44 占位，
-        // 轨道和拇指按原尺寸画完再整体缩放，圆角不会糊。
-        autoSwitch.pivotX = tw.toFloat()
-        autoSwitch.pivotY = th / 2f
-        autoSwitch.scaleX = AUTO_SWITCH_SCALE
-        autoSwitch.scaleY = AUTO_SWITCH_SCALE
+        // 与设置页完全同一套 52×44 几何，不再缩放绘制；开关右移 2 单位，
+        // 左侧不再贴住行卡的文字区。
+        M3eControls.placeSwitch(autoSwitch, autoSwitchBounds())
         updateActionPositions()
     }
 
@@ -175,18 +154,11 @@ open class ReaderMenuView(
             if (autoSwitch.bottom - scroll > headerTop && autoSwitch.top - scroll < height) VISIBLE else INVISIBLE
     }
 
-    /** 自动滚动行右侧的开关位置：占位仍是设置页开关的 52×44，绘制时按比例缩小。 */
+    /** 自动滚动行右侧的开关位置：与设置页同尺寸、同右侧留白。 */
     private fun autoSwitchBounds(): RectF {
         val r = rects[ReaderMenuSection.AUTO]
-        val d = Ui.unit(act)
-        val width = Ui.switchWidth(act)
-        val height = maxOf(Ui.switchHeight(act), 44 * d)
-        val right = r.right - AUTO_SWITCH_INSET * d
-        return RectF(right - width, r.centerY() - height / 2, right, r.centerY() + height / 2)
+        return M3eControls.switchBounds(act, r.right, r.centerY(), Ui.unit(act))
     }
-
-    /** 开关收一档后实际占用的宽度：文字让位和行内排版都按这个算。 */
-    private fun shownSwitchWidth(): Float = Ui.switchWidth(act) * AUTO_SWITCH_SCALE
 
     private fun maxScroll(): Int = layout.maxScroll(height, Ui.unit(act))
 
@@ -276,7 +248,7 @@ open class ReaderMenuView(
         row.textSize = Ui.sp(act, 14f)
         val textLeft = r.left + 14 * d
         val textRight = if (value == null) {
-            r.right - (AUTO_SWITCH_INSET + 6) * d - shownSwitchWidth()
+            r.right - (M3eControls.SWITCH_END_INSET + 6) * d - Ui.switchWidth(act)
         } else {
             speed.minus.left - 4 * d
         }

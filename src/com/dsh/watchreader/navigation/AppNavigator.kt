@@ -13,6 +13,7 @@ import com.dsh.watchreader.MainActivity
 import com.dsh.watchreader.OnboardingView
 import com.dsh.watchreader.ReaderMenuView
 import com.dsh.watchreader.ReaderView
+import com.dsh.watchreader.ReadingRecordView
 import com.dsh.watchreader.ReadingStatsView
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.SettingsView
@@ -146,6 +147,9 @@ internal class AppNavigator(
             is BookMenuView -> ScreenSnapshot("bookMenu", book = page.name)
             is CollectionPickerView -> ScreenSnapshot("collectionPicker", book = page.name)
             is ReadingStatsView -> ScreenSnapshot("stats")
+            is ReadingRecordView -> ScreenSnapshot(
+                "record", title = page.recordTitle, books = page.recordBooks,
+            )
             is SettingsView -> ScreenSnapshot("settings", settingsScroll = page.scrollRatio())
             is BackupView -> ScreenSnapshot("backup")
             is TransferHubView -> ScreenSnapshot("transfer")
@@ -219,6 +223,9 @@ internal class AppNavigator(
             "bookMenu" -> snapshot.book?.let { name -> BookMenuView(activity, name) }
             "collectionPicker" -> snapshot.book?.let { name -> CollectionPickerView(activity, name) }
             "stats" -> ReadingStatsView(activity)
+            "record" -> if (snapshot.books.isEmpty()) null else ReadingRecordView(
+                activity, snapshot.title ?: "阅读记录", snapshot.books,
+            )
             "settings" -> settingsPage()
             "backup" -> BackupView(activity, Runnable { setScreen(settingsPage()) })
             "guide" -> OnboardingView(activity, Runnable { setScreen(settingsPage()) })

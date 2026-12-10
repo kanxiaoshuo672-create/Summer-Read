@@ -18,6 +18,9 @@ internal data class ScreenSnapshot(
     val offset: Int = 0,
     val auto: Boolean = false,
     val settingsScroll: Float = -1f,
+    /** 阅读记录页：标题与要统计的书名（单本或合集分卷）。 */
+    val title: String? = null,
+    val books: List<String> = emptyList(),
 )
 
 internal data class RestoredUiState(
@@ -74,6 +77,8 @@ internal class ScreenStateManager {
         putInt(STATE_OFFSET, snapshot.offset)
         putBoolean(STATE_AUTO, snapshot.auto)
         putFloat(STATE_SETTINGS_SCROLL, snapshot.settingsScroll)
+        snapshot.title?.let { putString(STATE_TITLE, it) }
+        if (snapshot.books.isNotEmpty()) putStringArrayList(STATE_BOOKS, ArrayList(snapshot.books))
     }
 
     fun fromBundle(bundle: Bundle): ScreenSnapshot? {
@@ -86,6 +91,8 @@ internal class ScreenStateManager {
             offset = bundle.getInt(STATE_OFFSET, 0),
             auto = bundle.getBoolean(STATE_AUTO, false),
             settingsScroll = bundle.getFloat(STATE_SETTINGS_SCROLL, -1f),
+            title = bundle.getString(STATE_TITLE),
+            books = bundle.getStringArrayList(STATE_BOOKS)?.toList() ?: emptyList(),
         )
     }
 
@@ -99,6 +106,8 @@ internal class ScreenStateManager {
         const val STATE_OFFSET = "offset"
         const val STATE_AUTO = "auto"
         const val STATE_SETTINGS_SCROLL = "settingsScroll"
+        const val STATE_TITLE = "recordTitle"
+        const val STATE_BOOKS = "recordBooks"
         const val STATE_LIBRARY_SCROLL = "libraryScroll"
         const val STATE_LIBRARY_ANCHOR = "libraryAnchor"
         const val STATE_LIBRARY_FRACTION = "libraryFraction"

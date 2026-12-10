@@ -171,6 +171,7 @@ internal class ReadingStatsRepository(private val store: com.dsh.watchreader.dat
     override fun totalSeconds() = store.totalSeconds()
     override fun weekSecondsByDay() = store.weekSecondsByDay()
     override fun todayIndex() = ReadingDays.todayIndex()
+    override fun dayBookStats() = store.dayBookStats()
 }
 
 internal class BookImportRepository(private val app: Context, private val files: BookFiles) : BookImportStore {

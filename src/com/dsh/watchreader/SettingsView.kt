@@ -164,14 +164,10 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
                         T_HAPTIC -> act.getString(R.string.haptic_feedback)
                         else -> "反转表冠方向"
                     }
-                    val x = spec.bounds.right - 14 * d
                     val y = if (spec.stackedSwitch) spec.bounds.top + 82 * d else spec.bounds.centerY
-                    val h = maxOf(Ui.switchHeight(act), 44 * d)
-                    controls.toggle(
-                        type,
-                        RectF(x - Ui.switchWidth(act), y - h / 2, x, y + h / 2),
-                        label, isChecked(type),
-                    ) { handle(type) }
+                    // 与阅读菜单共用同一套开关几何（52×44，右侧 14 留白）。
+                    val bounds = M3eControls.switchBounds(act, spec.bounds.right, y, d)
+                    controls.toggle(type, bounds, label, isChecked(type)) { handle(type) }
                 }
             }
         }

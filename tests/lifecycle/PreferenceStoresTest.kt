@@ -93,6 +93,52 @@ class PreferenceStoresTest {
     }
 
     @Test
+    fun dailyBookDetailTracksSecondsAndForwardProgress() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val start = ZonedDateTime.of(2026, 12, 9, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(stores.statistics.ensureLastPercent("a.txt", 0))
+        assertTrue(stores.statistics.recordReading("a.txt", 30, start, nowMs = start + 30_000, zone = zone, percent = 4))
+        assertTrue(stores.statistics.recordReading("a.txt", 30, start + 30_000, nowMs = start + 60_000, zone = zone, percent = 6))
+
+        val day = stores.statistics.dayBookStats().single()
+        assertEquals("2026-12-09", day.date)
+        assertEquals("a.txt", day.book)
+        assertEquals(60, day.seconds)
+        assertEquals(6, day.progress)
+    }
+
+    @Test
+    fun dailyProgressSplitsAcrossMidnight() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val start = ZonedDateTime.of(2026, 12, 9, 23, 59, 30, 0, zone).toInstant().toEpochMilli()
+        assertTrue(stores.statistics.ensureLastPercent("a.txt", 0))
+        assertTrue(
+            stores.statistics.recordReading(
+                "a.txt", 90, start, nowMs = start + 90_000, zone = zone, percent = 9,
+            ),
+        )
+        val days = stores.statistics.dayBookStats().associateBy { it.date }
+        assertEquals(30, days.getValue("2026-12-09").seconds)
+        assertEquals(3, days.getValue("2026-12-09").progress)
+        assertEquals(60, days.getValue("2026-12-10").seconds)
+        assertEquals(6, days.getValue("2026-12-10").progress)
+    }
+
+    @Test
+    fun baselineIsWrittenOnlyOnceAndProgressDoesNotDoubleCount() {
+        assertTrue(stores.statistics.ensureLastPercent("a.txt", 5))
+        assertTrue(stores.statistics.ensureLastPercent("a.txt", 40))
+        val zone = ZoneId.of("Asia/Shanghai")
+        val start = ZonedDateTime.of(2026, 12, 9, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(
+            stores.statistics.recordReading(
+                "a.txt", 30, start, nowMs = start + 30_000, zone = zone, percent = 7,
+            ),
+        )
+        assertEquals(2, stores.statistics.dayBookStats().single().progress)
+    }
+
+    @Test
     fun sameChunkIdIsNeverCountedTwice() {
         val zone = ZoneId.of("Asia/Shanghai")
         val now = ZonedDateTime.of(2026, 12, 9, 12, 0, 0, 0, zone).toInstant().toEpochMilli()

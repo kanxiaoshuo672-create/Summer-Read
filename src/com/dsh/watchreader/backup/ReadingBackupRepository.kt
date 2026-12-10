@@ -67,6 +67,9 @@ internal object ReadingKeys {
             key == ReadingPreferenceKeys.APPLIED_CHUNKS ||
             key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) ||
             key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) ||
+            key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) ||
+            key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) ||
+            key.startsWith(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX) ||
             key.startsWith(CHAPTER) ||
             key.startsWith(OFFSET) ||
             key.startsWith(PERCENT) ||
@@ -150,6 +153,9 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
             before.keys.filterTo(LinkedHashSet()) { key ->
                 key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) ||
                     key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) ||
+                    key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) ||
+                    key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) ||
+                    key.startsWith(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX) ||
                     key == ReadingPreferenceKeys.TOTAL_SECONDS
             }
         }

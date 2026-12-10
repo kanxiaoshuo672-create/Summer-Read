@@ -7,6 +7,9 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.text.TextPaint
 import android.view.MotionEvent
 import com.dsh.watchreader.repository.ShelfBook
@@ -70,6 +73,10 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
     private var scroll = 0
     private var downY = 0f
     private var dragged = false
+    private val tapHandler = Handler(Looper.getMainLooper())
+    private var pendingTap: Runnable? = null
+    private var lastTapKey: String? = null
+    private var lastTapAt = 0L
 
     private fun textPaint(size: Float, face: Typeface) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = Ui.sp(act, size)
@@ -234,7 +241,7 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
         val heading = "按书籍"
         section.color = Ui.sectionColor(act, colors)
         canvas.drawText(heading, rowPad + 8 * d, y, section)
-        val info = "共 ${model.state.value.bookCount} 本 · 已读 ${model.state.value.readCount} 本"
+        val info = "共 ${model.state.value.bookCount} 本 · 已读 ${model.state.value.readCount} 本 · 双击看记录"
         tiny.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val infoRight = w - rowPad - 8 * d
         val infoMax = infoRight - (rowPad + 16 * d + section.measureText(heading))
@@ -363,7 +370,10 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
             }
             MotionEvent.ACTION_MOVE -> {
                 val dy = event.y - downY
-                if (!dragged && abs(dy) > 6 * Ui.unit(act)) dragged = true
+                if (!dragged && abs(dy) > 6 * Ui.unit(act)) {
+                    dragged = true
+                    cancelPendingTap()
+                }
                 if (dragged) {
                     scrollByAmount(dy * act.settings.current.touchGain)
                     downY = event.y
@@ -373,22 +383,77 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
                 if (!dragged) handleTap(event.y)
                 dragged = false
             }
-            MotionEvent.ACTION_CANCEL -> dragged = false
+            MotionEvent.ACTION_CANCEL -> {
+                dragged = false
+                cancelPendingTap()
+            }
         }
         return true
     }
 
+    /**
+     * 双击书籍进入详细记录；单击仍保留原动作（合集展开、分卷/单本打开阅读）。
+     * 单击延后到双击窗口结束再执行，第二次点按会取消它，不会先开书再进详情。
+     */
     private fun handleTap(screenY: Float) {
         val entry = entryAt(screenY) ?: return
+        val key = entryKey(entry)
+        val now = SystemClock.uptimeMillis()
+        if (key == lastTapKey && now - lastTapAt <= DOUBLE_TAP_MS) {
+            cancelPendingTap()
+            lastTapKey = null
+            lastTapAt = 0L
+            Haptics.click(act)
+            openRecord(entry)
+            return
+        }
+        lastTapKey = key
+        lastTapAt = now
+        cancelPendingTap()
+        val action = Runnable {
+            pendingTap = null
+            performSingleTap(entry)
+        }
+        pendingTap = action
+        tapHandler.postDelayed(action, DOUBLE_TAP_MS)
+    }
+
+    private fun performSingleTap(entry: Entry) {
         val child = entry.child
+        Haptics.tick(act)
         if (child != null) {
-            Haptics.tick(act)
             act.openBook(child.name)
             return
         }
-        if (!entry.row.isGroup) return
-        Haptics.tick(act)
-        model.toggle(entry.row.key)
+        if (entry.row.isGroup) {
+            model.toggle(entry.row.key)
+            return
+        }
+        entry.row.books.firstOrNull()?.let { act.openBook(it.name) }
+    }
+
+    private fun openRecord(entry: Entry) {
+        val child = entry.child
+        if (child != null) {
+            act.setScreen(ReadingRecordView(act, SeriesTitle.baseTitle(child.name), listOf(child.name)))
+            return
+        }
+        val row = entry.row
+        act.setScreen(ReadingRecordView(act, row.title, row.books.map { it.name }))
+    }
+
+    private fun entryKey(entry: Entry): String =
+        entry.child?.let { "c:${it.name}" } ?: "r:${entry.row.key}"
+
+    private fun cancelPendingTap() {
+        pendingTap?.let { tapHandler.removeCallbacks(it) }
+        pendingTap = null
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelPendingTap()
+        tapHandler.removeCallbacksAndMessages(null)
+        super.onDetachedFromWindow()
     }
 
     private fun scrollByAmount(amount: Float) {
@@ -418,6 +483,7 @@ open class ReadingStatsView(activity: MainActivity) : Screen(activity) {
         const val ROW_HEIGHT = 44f
         const val CHILD_HEIGHT = 32f
         const val BOTTOM_PAD = 26f
+        const val DOUBLE_TAP_MS = 300L
         val METRIC_LABELS = listOf("今日", "本周", "累计")
     }
 }

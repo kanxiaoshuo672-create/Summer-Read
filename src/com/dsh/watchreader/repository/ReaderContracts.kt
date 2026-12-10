@@ -5,6 +5,7 @@ import com.dsh.watchreader.Book
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.BookSearch
 import com.dsh.watchreader.backup.ReadingBackupPreview
+import com.dsh.watchreader.data.preferences.DayBookReading
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.backup.ReadingRestorePreparation
 import com.dsh.watchreader.backup.ReadingRestoreResult
@@ -74,6 +75,9 @@ internal interface ReadingStatisticsSource {
     fun totalSeconds(): Int
     fun weekSecondsByDay(): List<Int>
     fun todayIndex(): Int
+
+    /** 最近 30 天的每日 × 单书明细，供阅读记录详情页使用。 */
+    fun dayBookStats(): List<DayBookReading>
 }
 
 internal interface ReadingBackupStore {

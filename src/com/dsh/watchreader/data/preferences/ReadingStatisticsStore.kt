@@ -4,10 +4,18 @@ import com.dsh.watchreader.ReadingDays
 import org.json.JSONArray
 import java.time.ZoneId
 
+/** 某一天、某一本书的阅读明细；progress 是当天新增的百分点。 */
+internal data class DayBookReading(
+    val date: String,
+    val book: String,
+    val seconds: Int,
+    val progress: Int,
+)
+
 /**
  * 阅读时长的唯一写入入口。
  *
- * 总计、单书、每日三个键必须一起落盘；写入使用同一个 Editor.commit。
+ * 总计、单书、每日、每日单书四个维度必须一起落盘；写入使用同一个 Editor.commit。
  * [recordReading] 接受可选 chunkId：同一次会话增量重放时不会二次累计，用于
  * “统计已写入但待结算日志尚未删除”的崩溃场景。
  */
@@ -43,6 +51,43 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
         result
     }
 
+    /** 每日 × 单书的时长和新增进度；解析失败或旧键直接跳过。 */
+    fun dayBookStats(): List<DayBookReading> = access.read { prefs ->
+        val seconds = HashMap<Pair<String, String>, Int>()
+        val progress = HashMap<Pair<String, String>, Int>()
+        for ((key, value) in prefs.all) {
+            if (value !is Int || value < 0) continue
+            when {
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) -> {
+                    val entry = parseDayBook(key, ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX)
+                    if (entry != null) seconds[entry] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) -> {
+                    val entry = parseDayBook(key, ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX)
+                    if (entry != null) progress[entry] = value
+                }
+            }
+        }
+        val keys = LinkedHashSet<Pair<String, String>>(seconds.size + progress.size)
+        keys.addAll(seconds.keys)
+        keys.addAll(progress.keys)
+        keys.map { (date, book) ->
+            DayBookReading(date, book, seconds[date to book] ?: 0, progress[date to book] ?: 0)
+        }.sortedWith(compareBy<DayBookReading> { it.date }.thenBy { it.book })
+    }
+
+    /**
+     * 开卷时写入一次进度基线，只在键不存在时生效。这样未统计过的新功能用户第一次
+     * 结算不会把“当前已经读到的百分比”整段算成今天新读的字数。
+     */
+    fun ensureLastPercent(book: String, percent: Int): Boolean {
+        if (percent !in 0..100) return true
+        val key = ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX + book
+        return access.transaction { prefs, editor ->
+            if (!prefs.contains(key)) editor.putInt(key, percent)
+        }
+    }
+
     /** 已确认结算的增量 id；用于崩溃后避免重复累计。 */
     fun isSettled(chunkId: String): Boolean = access.read { prefs ->
         chunkId in decodeApplied(prefs.getString(ReadingPreferenceKeys.APPLIED_CHUNKS, null))
@@ -59,6 +104,8 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
     /**
      * 累积一段阅读。返回 false 表示本次写入未被确认，调用方必须保留增量并重试；
      * 如果同一 chunkId 已经落盘，则即使 commit 报错也返回 true。
+     *
+     * [percent] 是这段阅读结束时的整书进度；用它和上一次结算的差值估算当天新增字数。
      */
     fun recordReading(
         book: String,
@@ -67,6 +114,7 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
         chunkId: String? = null,
         nowMs: Long = System.currentTimeMillis(),
         zone: ZoneId = ReadingDays.zone(),
+        percent: Int = -1,
     ): Boolean {
         if (seconds <= 0) return true
         val start = if (startWallMs <= 0 || startWallMs > nowMs) nowMs - seconds * 1000L else startWallMs
@@ -91,7 +139,10 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
             for ((key, part) in parts) {
                 val dayKey = ReadingPreferenceKeys.DAY_PREFIX + key
                 editor.putInt(dayKey, prefs.getInt(dayKey, 0) + part)
+                val dayBookKey = ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX + key + "|" + book
+                editor.putInt(dayBookKey, prefs.getInt(dayBookKey, 0) + part)
             }
+            recordProgress(prefs, editor, book, percent, parts, seconds)
             pruneDays(prefs, editor, nowMs, zone)
             if (chunkId != null) {
                 val next = (applied + chunkId).takeLast(MAX_APPLIED)
@@ -106,6 +157,48 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
         }
     }
 
+    /**
+     * 把一次结算中前进的百分点按经过的每一天拆开。只统计向前的新进度，
+     * 回看/跳章不会产生新字数；`lastPercent` 仍会更新，避免下一次前进重复计数。
+     */
+    private fun recordProgress(
+        prefs: android.content.SharedPreferences,
+        editor: android.content.SharedPreferences.Editor,
+        book: String,
+        percent: Int,
+        parts: LinkedHashMap<String, Int>,
+        seconds: Int,
+    ) {
+        if (percent !in 0..100 || parts.isEmpty()) return
+        val lastKey = ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX + book
+        val last = prefs.getInt(lastKey, percent)
+        if (last != percent) editor.putInt(lastKey, percent)
+        val growth = (percent - last).coerceAtLeast(0)
+        if (growth <= 0) return
+        var remaining = growth
+        val entries = parts.entries.toList()
+        for ((index, entry) in entries.withIndex()) {
+            val share = if (index == entries.lastIndex) {
+                remaining
+            } else {
+                (growth.toLong() * entry.value / seconds).toInt().coerceAtMost(remaining)
+            }
+            if (share > 0) {
+                val key = ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX + entry.key + "|" + book
+                editor.putInt(key, prefs.getInt(key, 0) + share)
+            }
+            remaining -= share
+        }
+    }
+
+    private fun parseDayBook(key: String, prefix: String): Pair<String, String>? {
+        if (!key.startsWith(prefix)) return null
+        val rest = key.substring(prefix.length)
+        val separator = rest.indexOf('|')
+        if (separator <= 0 || separator >= rest.length - 1) return null
+        return rest.substring(0, separator) to rest.substring(separator + 1)
+    }
+
     private fun pruneDays(
         prefs: android.content.SharedPreferences,
         editor: android.content.SharedPreferences.Editor,
@@ -114,10 +207,21 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
     ) {
         val cutoff = ReadingDays.cutoffKey(nowMs, ReadingDays.KEEP_DAYS, zone)
         for (key in prefs.all.keys) {
-            if (key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) &&
-                key.substring(ReadingPreferenceKeys.DAY_PREFIX.length) < cutoff
-            ) {
-                editor.remove(key)
+            when {
+                key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) -> {
+                    val date = key.substring(ReadingPreferenceKeys.DAY_PREFIX.length)
+                    if (date.isNotEmpty() && date < cutoff) editor.remove(key)
+                }
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) -> {
+                    val date = key.substring(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX.length)
+                        .substringBefore('|')
+                    if (date < cutoff) editor.remove(key)
+                }
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) -> {
+                    val date = key.substring(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX.length)
+                        .substringBefore('|')
+                    if (date < cutoff) editor.remove(key)
+                }
             }
         }
     }

@@ -47,9 +47,35 @@ class ReadingStatsGroupsTest {
         assertEquals("我的系列", manual.title)
         assertEquals(30, manual.seconds)
         assertEquals(2, manual.books.size)
-        assertEquals(50, manual.percent)
+        // A 读了 5%、B 还没开始：合集总进度是平均值 2%，不是“打开过一本 = 50%”。
+        assertEquals(2, manual.percent)
+        assertEquals(0, manual.readCount)
         // C 没有第二个分卷，保持单本。
         assertTrue(rows.any { it.key == "b:C 01.epub" && !it.isGroup })
+    }
+
+    @Test
+    fun onlyHundredPercentCountsAsReadVolume() {
+        val rows = StatsGroups.build(
+            listOf(book("A", percent = 99), book("B", percent = 100), book("C", percent = 0)),
+            listOf(ReadingCollection("合集", listOf("A", "B", "C"))),
+            emptySet(),
+        )
+        val row = rows.single()
+        assertEquals(1, row.readCount)
+        assertEquals(66, row.percent)
+    }
+
+    @Test
+    fun mostlyFinishedCollectionDoesNotRoundUpToOneHundred() {
+        val rows = StatsGroups.build(
+            listOf(book("A", percent = 99), book("B", percent = 99)),
+            listOf(ReadingCollection("合集", listOf("A", "B"))),
+            emptySet(),
+        )
+        val row = rows.single()
+        assertEquals(99, row.percent)
+        assertEquals(0, row.readCount)
     }
 
     @Test

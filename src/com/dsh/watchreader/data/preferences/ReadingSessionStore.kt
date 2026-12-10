@@ -9,6 +9,8 @@ internal data class PendingReadingChunk(
     val book: String,
     val seconds: Int,
     val startWallMs: Long,
+    /** 本段结束时的整书百分比；旧日志没有该字段时为 -1。 */
+    val percent: Int = -1,
 )
 
 /**
@@ -78,7 +80,8 @@ internal class ReadingSessionStore(private val access: PreferenceAccess) {
                     .put("id", chunk.id)
                     .put("book", chunk.book)
                     .put("seconds", chunk.seconds)
-                    .put("start", chunk.startWallMs),
+                    .put("start", chunk.startWallMs)
+                    .put("pct", chunk.percent),
             )
         }
         return array.toString()
@@ -93,7 +96,9 @@ internal class ReadingSessionStore(private val access: PreferenceAccess) {
                 val id = item.optString("id", "").takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val book = item.optString("book", "").takeIf { it.isNotBlank() } ?: return@mapNotNull null
                 val seconds = item.optInt("seconds", 0).takeIf { it > 0 } ?: return@mapNotNull null
-                PendingReadingChunk(id, book, seconds, item.optLong("start", 0L))
+                PendingReadingChunk(
+                    id, book, seconds, item.optLong("start", 0L), item.optInt("pct", -1),
+                )
             }
         } catch (_: Exception) {
             emptyList()

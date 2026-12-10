@@ -26,12 +26,22 @@ internal class ReaderSessionCoordinator(
     private val lock = Any()
     private val unwritten = ArrayDeque<PendingReadingChunk>()
     private var registered = false
+    private var baselineWritten = false
+
+    /** 阅读页每次保存进度时顺手更新；结算时带进增量日志，用来估算当天字数。 */
+    @Volatile
+    private var positionPercent = -1
 
     /**
      * 菜单每帧都会读取展示时长；不能在绘制路径里解析 SharedPreferences JSON。
      * 日志只在启动/结算时同步一次，正常情况下这里为空。
      */
     private var journal: List<PendingReadingChunk> = sessions.pendingChunks()
+
+    /** 阅读页保存进度时调用；不写盘，只在结算时带上当前百分比。 */
+    fun notePercent(percent: Int) {
+        if (percent in 0..100) positionPercent = percent
+    }
 
     /** 打开书籍：只记录最近阅读和会话标记，不启动计时。 */
     fun open(): Boolean = sessions.start(book)
@@ -40,6 +50,10 @@ internal class ReaderSessionCoordinator(
     fun start(): Boolean = synchronized(lock) {
         if (clock.isRunning()) return true
         val recovered = recoverLocked() && flushUnwrittenLocked()
+        if (!baselineWritten && positionPercent in 0..100) {
+            statistics.ensureLastPercent(book, positionPercent)
+            baselineWritten = true
+        }
         refreshJournalLocked()
         if (recovered && clock.start()) {
             if (!registered) {
@@ -87,7 +101,9 @@ internal class ReaderSessionCoordinator(
         if (!clock.isRunning()) return recoverLocked() && flushUnwrittenLocked()
         val chunk = clock.checkpoint()
         if (chunk != null && chunk.seconds > 0) {
-            unwritten.addLast(PendingReadingChunk(newId(), book, chunk.seconds, chunk.startWallMs))
+            unwritten.addLast(
+                PendingReadingChunk(newId(), book, chunk.seconds, chunk.startWallMs, positionPercent),
+            )
         }
         val settled = recoverLocked() && flushUnwrittenLocked()
         refreshJournalLocked()
@@ -97,7 +113,9 @@ internal class ReaderSessionCoordinator(
     private fun stopLocked(): Boolean {
         val chunk = clock.stop()
         if (chunk != null && chunk.seconds > 0) {
-            unwritten.addLast(PendingReadingChunk(newId(), book, chunk.seconds, chunk.startWallMs))
+            unwritten.addLast(
+                PendingReadingChunk(newId(), book, chunk.seconds, chunk.startWallMs, positionPercent),
+            )
         }
         if (registered) {
             registered = false
@@ -116,7 +134,10 @@ internal class ReaderSessionCoordinator(
         while (unwritten.isNotEmpty()) {
             val chunk = unwritten.first()
             if (!sessions.appendPending(chunk)) return false
-            if (!statistics.recordReading(book, chunk.seconds, chunk.startWallMs, chunk.id)) return false
+            if (!statistics.recordReading(
+                    book, chunk.seconds, chunk.startWallMs, chunk.id, percent = chunk.percent,
+                )
+            ) return false
             // 统计已经确认落盘，日志清理失败可以留到下次重放；此时返回 true，
             // 因为备份看到的数据已经是一致的。
             sessions.removePending(chunk.id)
