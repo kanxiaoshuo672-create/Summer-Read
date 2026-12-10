@@ -76,6 +76,9 @@ internal class ReadingViewModel(
 
     private var checkpointJob: Job? = null
 
+    /** 表冠调速的未落盘草稿；null 表示没有待写值。 */
+    private var draftAutoSpeed: Int? = null
+
     init {
         ReadingSessionRegistry.registerOpen()
     }
@@ -198,15 +201,30 @@ internal class ReadingViewModel(
 
     fun setAuto(active: Boolean) { mutableState.value = current.copy(auto = active) }
 
+    /**
+     * 自动滚屏速度：表冠拖动期间的草稿值优先。
+     *
+     * 表冠每格都会触发一次调速，直接写回设置等于每次都重写整份 reader prefs；
+     * 草稿只留在内存里，由 [flushAutoSpeed] 在停自动滚屏/退出阅读时落盘一次。
+     */
+    fun autoSpeed(): Int = draftAutoSpeed ?: preferences.autoSpeed
+
     fun adjustRotarySpeed(direction: Int): Boolean {
-        val before = preferences.autoSpeed
+        val before = autoSpeed()
         val after = (before + direction * 5).coerceIn(
             SettingsDataStore.AUTO_SPEED_MIN,
             SettingsDataStore.AUTO_SPEED_MAX,
         )
         if (after == before) return false
-        settings.setAutoSpeed(after)
+        draftAutoSpeed = after
         return true
+    }
+
+    /** 把表冠调速写回设置；没有草稿或数值未变时不产生任何磁盘写入。 */
+    fun flushAutoSpeed() {
+        val value = draftAutoSpeed ?: return
+        draftAutoSpeed = null
+        if (value != preferences.autoSpeed) settings.setAutoSpeed(value)
     }
 
     fun startSession() {
@@ -283,6 +301,7 @@ internal class ReadingViewModel(
             // Durable save runs before the lease is released, so a subsequent close cannot
             // drop the final reading position.
             if (jumpPending) saveDurable(current.offset)
+            flushAutoSpeed()
             checkpointJob?.cancel()
             checkpointJob = null
             session.end()
@@ -298,6 +317,7 @@ internal class ReadingViewModel(
 
     private companion object {
         const val TAG = "Reading"
-        const val SESSION_CHECKPOINT_MS = 30_000L
+        // 会话中途只需防丢，30 秒一次 commit 对表盘闪存和电量都太密；退出时仍会同步结算。
+        const val SESSION_CHECKPOINT_MS = 60_000L
     }
 }

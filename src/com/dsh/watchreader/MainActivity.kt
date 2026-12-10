@@ -364,7 +364,8 @@ open class MainActivity : ComponentActivity() {
 
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
             canvas.drawText("正在打开…", w / 2f, top + 26 * d, hint)
-            postInvalidateOnAnimation()
+            // 打开书籍时才会出现；30fps 已足够，没必要跟着 60/120Hz 屏幕全速重绘。
+            postInvalidateDelayed(33L)
         }
     }
 

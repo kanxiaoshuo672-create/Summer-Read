@@ -42,6 +42,9 @@ final class ReaderAutoScroll {
         void onReachedEnd();
     }
 
+    /** 进度落盘间隔：滚动本身很连续，没必要每 5 秒重写一次整份 prefs。 */
+    private static final long SAVE_INTERVAL_MS = 15_000L;
+
     private final Handler handler;
     private final Host host;
     private long lastTick;
@@ -70,12 +73,12 @@ final class ReaderAutoScroll {
                 return;
             }
             long now2 = SystemClock.uptimeMillis();
-            if (now2 - lastSave > 5000) {
+            if (now2 - lastSave >= SAVE_INTERVAL_MS) {
                 lastSave = now2;
                 host.saveProgress();
             }
             host.invalidateReader();
-            handler.postDelayed(this, 30);
+            handler.postDelayed(this, ReaderPacing.tickDelayMs(host.speedPx()));
         }
     };
 

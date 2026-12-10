@@ -113,8 +113,21 @@ class Ui private constructor() {
         @JvmStatic
         fun isDark(theme: Int): Boolean = theme <= 1
 
+        /**
+         * 主题色板缓存：阅读页自动滚屏每帧都会取一次，不能每次新建 20 元素的 int[]。
+         * 返回的是进程内共享的只读数组，调用方不得修改元素。
+         */
+        private val paletteCache = arrayOfNulls<IntArray>(6)
+
         @JvmStatic
-        fun palette(c: Context): IntArray = theme(SettingsRepository.get(c).current.theme)
+        fun palette(c: Context): IntArray {
+            val themeIndex = SettingsRepository.get(c).current.theme
+            val slot = if (themeIndex in 0..4) themeIndex else 5
+            paletteCache[slot]?.let { return it }
+            val created = theme(themeIndex)
+            paletteCache[slot] = created
+            return created
+        }
 
         @JvmStatic
         fun cardRadius(c: Context): Float = R_CARD * unit(c)
