@@ -86,7 +86,7 @@ Image/Text 模块，书架与设置各自拆出 Renderer/TouchController；阅�
 adb install -r "$(./build.sh --print-apk)"
 ```
 
-第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（8.9.10 基线 281 项）；
+第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`（8.9.10 基线 286 项）；
 Android 仪器冒烟：`./gradlew assembleStandardDebugAndroidTest`，设备上用
 `am instrument` 运行 `DeviceSmokeRunner`（当前环境无设备，未执行）。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
 正式包开启 R8 代码与资源裁剪、只保留中英语言资源、dex 压缩存储（见 `proguard-rules.pro`），
