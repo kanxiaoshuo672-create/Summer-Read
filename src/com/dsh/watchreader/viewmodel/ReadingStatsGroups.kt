@@ -7,8 +7,8 @@ import java.util.Locale
 /**
  * 统计页的一行：单本书，或由手动合集/自动合并形成的合集。
  *
- * [percent] 对单本书是阅读进度；对合集是“已读卷数 / 总卷数”，这样圆屏上的
- * 胶囊和进度条仍然是一个含义一致的比例。
+ * [percent] 对单本书是阅读进度；对合集是各分卷进度的平均值。只有读到 100%
+ * 才计入 [readCount]（已读本数），读过一点不会再被当成读完一卷。
  */
 internal data class StatsRow(
     val key: String,

@@ -6,7 +6,6 @@ import android.util.TypedValue
 import android.view.View
 import android.widget.FrameLayout
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.materialswitch.MaterialSwitch
 import kotlin.math.roundToInt
 
 /**
@@ -60,8 +59,8 @@ class SettingsMaterialControls(private val page: FrameLayout, private val act: M
 
     /** 开关写回后只改状态，不重建控件。 */
     fun setToggleChecked(type: Int, checked: Boolean) {
-        items.firstOrNull { it.type == type && it.view is MaterialSwitch }?.let {
-            (it.view as MaterialSwitch).isChecked = checked
+        items.firstOrNull { it.type == type && it.view is M3eSwitchView }?.let {
+            (it.view as M3eSwitchView).isChecked = checked
         }
     }
 

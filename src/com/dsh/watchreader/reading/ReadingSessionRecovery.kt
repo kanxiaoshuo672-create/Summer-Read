@@ -16,7 +16,10 @@ internal object ReadingSessionRecovery {
                 sessions.removePending(chunk.id)
                 continue
             }
-            if (!statistics.recordReading(chunk.book, chunk.seconds, chunk.startWallMs, chunk.id)) {
+            if (!statistics.recordReading(
+                    chunk.book, chunk.seconds, chunk.startWallMs, chunk.id, percent = chunk.percent,
+                )
+            ) {
                 return false
             }
             sessions.removePending(chunk.id)

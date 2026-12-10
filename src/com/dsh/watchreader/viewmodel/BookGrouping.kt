@@ -26,14 +26,23 @@ internal data class BookGroup(
 
     val seconds: Int get() = books.sumOf { it.seconds }
 
-    val readCount: Int get() = books.count { it.progress.percent > 0 }
+    /**
+     * 只有读到 100% 才算“已读一本”。读过 1% 或刚打开都不算读完，
+     * 避免合集里一本还没看完就显示“已读 1 本”。
+     */
+    val readCount: Int get() = books.count { it.progress.percent >= 100 }
 
-    /** 合集显示“已读卷数 / 总卷数”，和统计页的胶囊/进度条保持同一含义。 */
+    /**
+     * 合集总进度：所有分卷进度的平均值（向下取整）。
+     *
+     * 不是“已读卷数 / 总卷数”的整卷跳变：只读了一半也如实显示一半，
+     * 只有每本都到 100% 才会显示 100%，所以不会因为打开过一本就提前记成读完。
+     */
     val percent: Int
         get() = if (books.size == 1) {
             books.first().progress.percent.coerceIn(0, 100)
         } else {
-            (readCount * 100 + books.size / 2) / books.size
+            (books.sumOf { it.progress.percent.coerceIn(0, 100) } / books.size).coerceIn(0, 100)
         }
 }
 

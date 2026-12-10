@@ -83,6 +83,8 @@ internal class ReadingViewModel(
     private data class SearchHighlight(val chapter: Int, val offset: Int, val length: Int)
 
     fun beginReading() {
+        // 旧版本没有每段进度，先把开卷位置作为基线，避免第一次结算把已读部分算进今天。
+        session.notePercent(saved.percent)
         session.open()
     }
 
@@ -186,11 +188,13 @@ internal class ReadingViewModel(
 
     private fun save(offset: Int, atEnd: Boolean, durable: Boolean) {
         rememberOffset(offset)
+        val pct = percent(offset, atEnd)
+        session.notePercent(pct)
         reading.saveProgress(
             name,
             current.chapter,
             offset,
-            percent(offset, atEnd),
+            pct,
             book.chapterTitle(current.chapter).orEmpty(),
             durable,
         )
@@ -210,6 +214,8 @@ internal class ReadingViewModel(
     }
 
     fun startSession() {
+        // 不在这里覆盖 beginReading 记下的开卷百分比：首次排版前 chapterChars 还是 0，
+        // 按章首算会低估，反而把本章已读部分算成新进度。
         if (!session.start()) {
             AppLog.w(TAG, "session start failed")
             return
