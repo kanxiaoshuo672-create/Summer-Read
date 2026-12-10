@@ -13,12 +13,14 @@ internal object ReadingBackupSanitizer {
     data class Normalized(
         val totalSeconds: Int,
         val days: List<ReadingBackupDay>,
+        val dayBooks: List<ReadingBackupDayBook> = emptyList(),
     )
 
     fun normalize(
         storedTotalSeconds: Int,
         days: Map<String, Int>,
         bookSeconds: List<Int>,
+        dayBooks: List<ReadingBackupDayBook> = emptyList(),
     ): Normalized {
         val bookSum = bookSeconds.sumOf { it.toLong() }
         if (bookSum > Int.MAX_VALUE) throw ReadingBackupException("累计阅读时长超出范围")
@@ -35,6 +37,20 @@ internal object ReadingBackupSanitizer {
             kept.add(ReadingBackupDay(date, part.toInt()))
             remaining -= part
         }
-        return Normalized(total.toInt(), kept.asReversed())
+        // 每日明细必须落在保留下来的日期里，且同一天各书的秒数不能超过该天总量；
+        // 否则恢复后会出现“明细比每日统计还多”的不一致。
+        val limits = kept.associate { it.date to it.seconds }
+        val normalizedDetails = ArrayList<ReadingBackupDayBook>()
+        for ((date, items) in dayBooks.groupBy { it.date }) {
+            var remaining = limits[date] ?: continue
+            for (item in items.sortedBy { it.name }) {
+                val seconds = minOf(item.seconds.coerceAtLeast(0), remaining)
+                if (seconds > 0 || item.progress > 0) {
+                    normalizedDetails.add(item.copy(seconds = seconds))
+                }
+                remaining -= seconds
+            }
+        }
+        return Normalized(total.toInt(), kept.asReversed(), normalizedDetails)
     }
 }

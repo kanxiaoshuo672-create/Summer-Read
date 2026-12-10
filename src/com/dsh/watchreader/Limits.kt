@@ -20,6 +20,8 @@ class Limits private constructor() {
         const val MAX_READING_BACKUP_BYTES = 2L * 1024L * 1024L
         const val MAX_READING_BACKUP_DAYS = 10000
         const val MAX_READING_BACKUP_BOOKS = 10000
+        const val MAX_READING_BACKUP_DAY_BOOKS = 20000
+        const val MAX_READING_BACKUP_DAY_PROGRESS = 10000
         const val MAX_READING_BACKUP_DAY_SECONDS = 366 * 24 * 3600
         const val MAX_READING_PENDING = 1000
         const val MAX_READING_BOOK_NAME = 512

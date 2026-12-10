@@ -28,6 +28,7 @@ internal object ReadingBackupImporter {
                 lastBookName = null,
                 pendingCount = existingPending.size,
                 warnings = listOf("旧版备份只恢复阅读时长，本机阅读进度不会改动"),
+                dayBookCount = 0,
             )
             return ReadingRestorePlan(
                 format = backup.format,
@@ -45,6 +46,7 @@ internal object ReadingBackupImporter {
                 localOnly = emptyList(),
                 preview = preview,
                 collections = null,
+                dayBooks = emptyList(),
             )
         }
 
@@ -104,6 +106,7 @@ internal object ReadingBackupImporter {
             localOnly = localOnly.size,
             pendingCount = pending.size,
             warnings = warnings,
+            dayBookCount = backup.dayBooks.size,
         )
 
         return ReadingRestorePlan(
@@ -122,6 +125,7 @@ internal object ReadingBackupImporter {
             localOnly = localOnly,
             preview = preview,
             collections = backup.collections,
+            dayBooks = backup.dayBooks,
         )
     }
 
@@ -135,6 +139,7 @@ internal object ReadingBackupImporter {
         progressCount = backup.books.count { it.progress != null },
         lastBookName = backup.lastBook?.name,
         pendingCount = backup.pending.size,
+        dayBookCount = backup.dayBooks.size,
     )
 
     private fun matchBook(book: ReadingBackupBook, local: LocalBookInfo?): BookMatch {

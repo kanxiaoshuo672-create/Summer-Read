@@ -24,6 +24,14 @@ internal data class ReadingBackupProgress(
     val lastReadAt: Long,
 )
 
+/** 某天某本书的明细：秒数和当天新增百分点，用于恢复阅读记录页的速度统计。 */
+internal data class ReadingBackupDayBook(
+    val date: String,
+    val name: String,
+    val seconds: Int,
+    val progress: Int,
+)
+
 internal data class ReadingBackupBook(
     val name: String,
     val format: String?,
@@ -75,6 +83,8 @@ internal data class ReadingBackup(
     val pending: List<ReadingBackupPending>,
     /** 手动合集；null = 旧备份没有该字段，恢复时保留本机合集。 */
     val collections: List<ReadingCollection>? = null,
+    /** 每日 × 单书明细；null/空 = 旧备份没有明细，只恢复聚合数据。 */
+    val dayBooks: List<ReadingBackupDayBook> = emptyList(),
 ) {
     val isLegacy: Boolean get() = format == ReadingBackupFormat.LEGACY
 }
@@ -97,6 +107,7 @@ internal data class LocalReadingSnapshot(
     val readingActive: Boolean,
     val pending: List<ReadingBackupPending>,
     val collections: List<ReadingCollection> = emptyList(),
+    val dayBooks: List<ReadingBackupDayBook> = emptyList(),
 )
 
 internal data class LocalBookSnapshot(
@@ -129,6 +140,7 @@ internal data class ReadingRestorePlan(
     val preview: ReadingBackupPreview,
     /** null = 不改动本机手动合集；空列表 = 清空。 */
     val collections: List<ReadingCollection>? = null,
+    val dayBooks: List<ReadingBackupDayBook> = emptyList(),
 ) {
     val isLegacy: Boolean get() = format == ReadingBackupFormat.LEGACY
 }
@@ -149,6 +161,7 @@ internal data class ReadingBackupPreview(
     val localOnly: Int = 0,
     val pendingCount: Int = 0,
     val warnings: List<String> = emptyList(),
+    val dayBookCount: Int = 0,
 ) {
     val isLegacy: Boolean get() = format == ReadingBackupFormat.LEGACY
 }
