@@ -15,7 +15,8 @@ import java.util.Locale;
  * 阅读页的 chrome 绘制：圆屏上缘章节名、左右侧进度/时间、底部自动滚屏胶囊、
  * 排版中/失败提示。
  *
- * 只读状态并绘制，不修改阅读进度，也不触发持久化。
+ * 只读状态并绘制，不修改阅读进度，也不触发持久化。自动滚屏期间这里每帧都会被
+ * 调用一次，所以章节名、时间文案和胶囊几何都按输入缓存，避免每帧重新测量/格式化。
  */
 final class ReaderChromeRenderer {
     private final MainActivity act;
@@ -24,13 +25,44 @@ final class ReaderChromeRenderer {
     private final PathMeasure arcMeasure = new PathMeasure();
     private final TextPaint arcPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF pillRect = new RectF();
+    private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm", Locale.US);
 
     private float arcLength;
 
+    // 章节名缓存：同一章、同一缩放下只做一次省略与测量。
+    private String titleHead;
+    private float titleUnit = -1f;
+    private float titleArcLength = -1f;
+    private String titleShown = "";
+    private float titleWidth;
+
+    // 胶囊缓存：几何与文案只在速度/尺寸/自动状态变化时重建。
+    private boolean pillBuilt;
+    private boolean pillAuto;
+    private int pillSpeed;
+    private int pillWidthPx;
+    private int pillHeightPx;
+    private int pillPadBottom;
+    private float pillUnit = -1f;
+    private String pillLabel = "";
+    private float pillTextWidth;
+    private float pillTextSize;
+    private float pillCenterY;
+    private float pillRadius;
+
+    // 侧边时间缓存：按分钟更新，不再每帧走一遍 SimpleDateFormat。
+    private long clockMinute = -1L;
+    private String clockText = "";
+
     ReaderChromeRenderer(MainActivity act) {
         this.act = act;
         arcPaint.setTypeface(Ui.TITLE_FACE);
+        try {
+            arcPaint.setLetterSpacing(0.08f);
+        } catch (Exception ignored) {
+            // 旧设备可能不支持 letterSpacing；保持默认字距即可。
+        }
     }
 
     void buildArc(int width, int height, float unit) {
@@ -42,29 +74,32 @@ final class ReaderChromeRenderer {
         arcPath.addArc(arcRect, 195f, 150f);
         arcMeasure.setPath(arcPath, false);
         arcLength = arcMeasure.getLength();
+        titleArcLength = -1f;
     }
 
     /** 沿圆屏上缘弧线绘制章节名，宽度按弧长收敛，避免长标题溢出弧线。 */
     void drawChapterTitle(Canvas canvas, int[] colors, float unit, String head) {
-        arcPaint.setTextSize(Ui.sp(act, 12f));
-        arcPaint.setColor(Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 210));
-        try {
-            arcPaint.setLetterSpacing(0.08f);
-        } catch (Exception ignored) {
-            // 旧设备可能不支持 letterSpacing；保持默认字距即可。
+        float textSize = 12f * unit;
+        arcPaint.setTextSize(textSize);
+        if (!head.equals(titleHead) || unit != titleUnit || arcLength != titleArcLength) {
+            float maxWidth = ReaderGeometry.chapterTitleMaxWidth(arcLength);
+            titleShown = Ui.ellipsis(arcPaint, head, maxWidth);
+            titleWidth = arcPaint.measureText(titleShown);
+            titleHead = head;
+            titleUnit = unit;
+            titleArcLength = arcLength;
         }
-        float maxWidth = ReaderGeometry.chapterTitleMaxWidth(arcLength);
-        String shown = Ui.ellipsis(arcPaint, head, maxWidth);
-        float textWidth = arcPaint.measureText(shown);
-        canvas.drawTextOnPath(shown, arcPath, Math.max(0f, (arcLength - textWidth) / 2f), 16 * unit, arcPaint);
+        arcPaint.setColor(Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 210));
+        canvas.drawTextOnPath(titleShown, arcPath, Math.max(0f, (arcLength - titleWidth) / 2f),
+                16 * unit, arcPaint);
     }
 
     void drawSide(Canvas canvas, int[] colors, float unit, int width, int height, int percent, TextPaint small) {
         float centerX = width / 2f;
         float centerY = height / 2f;
         float radius = Math.min(width, height) / 2f - 7 * unit;
-        Paint.FontMetrics metrics = small.getFontMetrics();
-        float center = ((metrics.descent - metrics.ascent) / 2f) - metrics.descent;
+        small.getFontMetrics(fontMetrics);
+        float center = ((fontMetrics.descent - fontMetrics.ascent) / 2f) - fontMetrics.descent;
         float step = (10.5f * unit * 1.05f) / radius;
 
         String percentText = percent + "%";
@@ -82,7 +117,7 @@ final class ReaderChromeRenderer {
             canvas.restore();
         }
 
-        String time = clock.format(new Date());
+        String time = clockText();
         small.setColor(Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 195));
         int timeLength = time.length();
         for (int i = 0; i < timeLength; i++) {
@@ -101,27 +136,10 @@ final class ReaderChromeRenderer {
 
     void drawPill(Canvas canvas, int[] colors, float unit, boolean auto, int speed,
                   int width, int height, int padBottom, TextPaint small, Paint panelPaint) {
-        float radius = Math.min(width, height) / 2f;
-        float pillHeight = (auto ? 24 : 20) * unit;
-        float centerY = height - padBottom + (auto ? 8 : 10) * unit + pillHeight / 2f;
-        float deltaY = Math.abs(centerY - height / 2f) + pillHeight / 2f;
-        float chord = 2f * (float) Math.sqrt(Math.max(0, radius * radius - deltaY * deltaY));
-        float maxText = Math.max(1, chord - 22 * unit);
-        String label;
-        if (auto) {
-            label = "❚❚ 自动滚屏 · " + speed + " px/s";
-            small.setTextSize(9.5f * unit);
-            if (small.measureText(label) > maxText) label = "❚❚ " + speed + " px/s";
-        } else {
-            label = "▶ 自动滚屏";
-            small.setTextSize(9f * unit);
+        if (!pillBuilt || pillAuto != auto || pillSpeed != speed || pillWidthPx != width
+                || pillHeightPx != height || pillPadBottom != padBottom || pillUnit != unit) {
+            buildPill(auto, speed, width, height, padBottom, unit, small);
         }
-        // 宽度不够时只省略文案，不缩小字号，避免文字被挤扁。
-        if (small.measureText(label) > maxText) label = Ui.ellipsis(small, label, maxText);
-        float textWidth = small.measureText(label);
-        float pillWidth = Math.min(textWidth + (auto ? 18 : 16) * unit, Math.max(1, chord - 4 * unit));
-        pillRect.set(width / 2f - pillWidth / 2f, centerY - pillHeight / 2f,
-                width / 2f + pillWidth / 2f, centerY + pillHeight / 2f);
         if (auto) {
             panelPaint.setColor(colors[Ui.C_PRIMARY]);
             small.setColor(colors[Ui.C_ON_PRIMARY]);
@@ -129,10 +147,52 @@ final class ReaderChromeRenderer {
             panelPaint.setColor(Ui.withAlpha(colors[Ui.C_SURFACE_HIGH], 170));
             small.setColor(Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 215));
         }
-        float pillRadius = Ui.buttonRadius(act, pillHeight);
+        small.setTextSize(pillTextSize);
         canvas.drawRoundRect(pillRect, pillRadius, pillRadius, panelPaint);
-        canvas.drawText(label, width / 2f - textWidth / 2f, centerY + small.getTextSize() * 0.35f, small);
-        small.setTextSize(Ui.sp(act, 10.5f));
+        canvas.drawText(pillLabel, width / 2f - pillTextWidth / 2f,
+                pillCenterY + pillTextSize * 0.35f, small);
+        small.setTextSize(10.5f * unit);
+    }
+
+    private void buildPill(boolean auto, int speed, int width, int height, int padBottom,
+                           float unit, TextPaint small) {
+        float radius = Math.min(width, height) / 2f;
+        float pillHeight = (auto ? 24 : 20) * unit;
+        float centerY = height - padBottom + (auto ? 8 : 10) * unit + pillHeight / 2f;
+        float deltaY = Math.abs(centerY - height / 2f) + pillHeight / 2f;
+        float chord = 2f * (float) Math.sqrt(Math.max(0, radius * radius - deltaY * deltaY));
+        float maxText = Math.max(1, chord - 22 * unit);
+        float textSize;
+        String label;
+        if (auto) {
+            label = "❚❚ 自动滚屏 · " + speed + " px/s";
+            textSize = 9.5f * unit;
+            small.setTextSize(textSize);
+            if (small.measureText(label) > maxText) label = "❚❚ " + speed + " px/s";
+        } else {
+            label = "▶ 自动滚屏";
+            textSize = 9f * unit;
+            small.setTextSize(textSize);
+        }
+        // 宽度不够时只省略文案，不缩小字号，避免文字被挤扁。
+        if (small.measureText(label) > maxText) label = Ui.ellipsis(small, label, maxText);
+        float textWidth = small.measureText(label);
+        float pillWidth = Math.min(textWidth + (auto ? 18 : 16) * unit, Math.max(1, chord - 4 * unit));
+        pillRect.set(width / 2f - pillWidth / 2f, centerY - pillHeight / 2f,
+                width / 2f + pillWidth / 2f, centerY + pillHeight / 2f);
+
+        pillBuilt = true;
+        pillAuto = auto;
+        pillSpeed = speed;
+        pillWidthPx = width;
+        pillHeightPx = height;
+        pillPadBottom = padBottom;
+        pillUnit = unit;
+        pillLabel = label;
+        pillTextWidth = textWidth;
+        pillTextSize = textSize;
+        pillCenterY = centerY;
+        pillRadius = pillHeight / 2f;
     }
 
     void drawStatus(Canvas canvas, int[] colors, int width, int height, boolean failed, TextPaint small) {
@@ -145,5 +205,15 @@ final class ReaderChromeRenderer {
 
     boolean inPill(float x, float y, float hit) {
         return ReaderGeometry.inPill(x, y, pillRect.left, pillRect.top, pillRect.right, pillRect.bottom, hit);
+    }
+
+    /** 侧边时间按分钟缓存，避免自动滚屏时每帧格式化一次。 */
+    private String clockText() {
+        long minute = System.currentTimeMillis() / 60000L;
+        if (minute != clockMinute) {
+            clockMinute = minute;
+            clockText = clock.format(new Date());
+        }
+        return clockText;
     }
 }

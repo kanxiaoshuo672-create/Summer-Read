@@ -72,12 +72,15 @@ internal class TransferServerController(
         wifiLock = null
     }
 
+    @Suppress("DEPRECATION")
     private fun holdWifi() {
         if (wifiLock?.isHeld == true) return
         val wifi = activity.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager? ?: return
         var lock: WifiManager.WifiLock? = null
         try {
-            lock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "SummerRead:transfer")
+            // 局域网传书只需要“别让 Wi-Fi 掉线”，不需要 HIGH_PERF 把射频功率拉满；
+            // 传书页可能开着不动，省下的射频功耗是实打实的。
+            lock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL, "SummerRead:transfer")
             lock.setReferenceCounted(false)
             lock.acquire()
             wifiLock = lock
