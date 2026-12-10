@@ -18,7 +18,9 @@ import com.dsh.watchreader.data.preferences.ShelfDataStore
 import com.dsh.watchreader.data.preferences.WordCountDataStore
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.engine.ReadingEngine
+import com.dsh.watchreader.EpubBook
 import kotlinx.coroutines.CancellationException
+import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
 
@@ -35,30 +37,47 @@ internal class CatalogRepository(
 
     override fun cachedWordCount(name: String): Long? {
         val file = files.find(name) ?: return null
-        val stored = wordCounts.read(name) ?: return null
-        val parts = stored.split('|')
-        if (parts.size != 3) return null
-        val size = parts[0].toLongOrNull() ?: return null
-        val modified = parts[1].toLongOrNull() ?: return null
-        val count = parts[2].toLongOrNull() ?: return null
-        return count.takeIf { size == file.length() && modified == file.lastModified() }
+        return WordCountRecord.parse(wordCounts.read(name))?.completed(file)
     }
 
-    override fun countWords(name: String): Long? {
-        val count = try {
-            val book = openBook(name)
-            try {
-                book.charCount()
-            } finally {
-                book.close()
+    override fun countWords(name: String): Long? = try {
+        val book = openBook(name)
+        try {
+            if (book is EpubBook) {
+                countEpubWords(book)
+            } else {
+                book.charCount().also { cacheWordCount(name, it) }
             }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (error: Exception) {
-            AppLog.d("BookFiles", "word count failed ${AppLog.errorClass(error)}")
-            return null
+        } finally {
+            book.close()
         }
-        cacheWordCount(name, count)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        AppLog.d("BookFiles", "word count failed ${AppLog.errorClass(error)}")
+        null
+    }
+
+    /**
+     * EPUB 按章续算：已算完的前缀与累计字数落在 wordcount 里，超时/中断后下次
+     * 从断点继续，不必整本重新解压。完成时写 done = -1。
+     */
+    private fun countEpubWords(book: EpubBook): Long {
+        val file = book.file()
+        val record = WordCountRecord.parse(wordCounts.read(file.name))?.takeIf { it.matches(file) }
+        if (record != null && record.done < 0) return record.total
+        var start = record?.done ?: 0
+        var startCount = record?.total ?: 0L
+        if (start > book.chapterCount()) {
+            start = 0
+            startCount = 0L
+        }
+        val count = book.charCountResumable(start, startCount) { done, total ->
+            if (done % WORD_COUNT_SAVE_CHAPTERS == 0) {
+                wordCounts.write(file.name, WordCountRecord.of(file, total, done).serialize())
+            }
+        }
+        wordCounts.write(file.name, WordCountRecord.of(file, count, -1).serialize())
         return count
     }
 
@@ -197,3 +216,51 @@ internal class ShelfPreferencesRepository(
         get() = shelf.order
         set(value) { shelf.order = value }
 }
+
+/**
+ * wordcount 记录的两种格式：
+ * - 旧版 `size|mtime|count`，一律视为已完成；
+ * - 新版 `2|size|mtime|total|done`，done 是已算完的章节数，-1 表示完成。
+ *
+ * 文件大小或修改时间变化后整条记录作废，断点不会串到另一本书上。
+ */
+private class WordCountRecord(
+    val size: Long,
+    val modified: Long,
+    val total: Long,
+    val done: Int,
+) {
+    fun matches(file: File): Boolean = size == file.length() && modified == file.lastModified()
+
+    fun completed(file: File): Long? = if (matches(file) && done < 0) total else null
+
+    fun serialize(): String = "$VERSION|$size|$modified|$total|$done"
+
+    companion object {
+        const val VERSION = "2"
+
+        fun of(file: File, total: Long, done: Int): WordCountRecord =
+            WordCountRecord(file.length(), file.lastModified(), total, done)
+
+        fun parse(raw: String?): WordCountRecord? {
+            if (raw == null) return null
+            val parts = raw.split('|')
+            if (parts.size == 3) {
+                val size = parts[0].toLongOrNull() ?: return null
+                val modified = parts[1].toLongOrNull() ?: return null
+                val count = parts[2].toLongOrNull() ?: return null
+                return WordCountRecord(size, modified, count, -1)
+            }
+            if (parts.size != 5 || parts[0] != VERSION) return null
+            val size = parts[1].toLongOrNull() ?: return null
+            val modified = parts[2].toLongOrNull() ?: return null
+            val total = parts[3].toLongOrNull() ?: return null
+            val done = parts[4].toIntOrNull() ?: return null
+            return WordCountRecord(size, modified, total, done)
+        }
+    }
+}
+
+/** 每算完这么多章把断点写一次；中断最多丢这个数量的进度。 */
+private const val WORD_COUNT_SAVE_CHAPTERS = 8
+

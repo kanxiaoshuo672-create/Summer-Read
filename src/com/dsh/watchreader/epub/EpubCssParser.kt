@@ -3,14 +3,26 @@ package com.dsh.watchreader.epub
 import java.util.Locale
 import java.util.regex.Pattern
 
+/**
+ * 已编译的复合选择器片段：tag 为空表示通配，id 为空表示不限定。
+ *
+ * 预编译后匹配一个元素只需要字符串比较，不必每次从选择器原文 substring。
+ */
+internal class SelectorPart(val tag: String, val id: String?, val classes: List<String>)
+
 /** One CSS declaration, normalized to lower-case property and value. */
-internal class CssDeclaration(val property: String, val value: String, val important: Boolean)
+internal class CssDeclaration(val property: String, val value: String, val important: Boolean) {
+    /** 属性在 ComputedStyle 定长数组里的槽位；未知属性为 -1，级联时直接跳过。 */
+    val slot: Int = ComputedStyle.indexOf(property)
+}
 
 /** A parsed rule: compound selector parts, computed specificity and declarations. */
 internal class CssRule(
     val selector: Array<String>,
     val specificity: Int,
     val declarations: List<CssDeclaration>,
+    /** 与 [selector] 一一对应的已编译片段，匹配时只比较字符串。 */
+    val parts: Array<SelectorPart>,
 )
 
 /**
@@ -71,6 +83,7 @@ internal object EpubCssParser {
         if (value.isEmpty()) return null
         val parts = SPACE.split(value)
         var specificity = 0
+        val compiled = ArrayList<SelectorPart>(parts.size)
         for (part in parts) {
             if (part.isEmpty() || !SELECTOR.matcher(part).matches()) return null
             for (char in part) {
@@ -83,8 +96,27 @@ internal object EpubCssParser {
                 '.', '#', '*' -> Unit
                 else -> specificity++
             }
+            compiled.add(compilePart(part))
         }
-        return CssRule(parts, specificity, declarations)
+        return CssRule(parts, specificity, declarations, compiled.toTypedArray())
+    }
+
+    /** 拆出 tag/id/class 并只保留匹配需要的形态；调用前选择器已通过 SELECTOR 校验。 */
+    private fun compilePart(part: String): SelectorPart {
+        var pos = 0
+        while (pos < part.length && part[pos] != '.' && part[pos] != '#') pos++
+        val head = part.substring(0, pos)
+        val tag = if (head.isEmpty() || head == "*") "" else head.lowercase(Locale.US)
+        var id: String? = null
+        val classes = ArrayList<String>(1)
+        while (pos < part.length) {
+            val kind = part[pos++]
+            val start = pos
+            while (pos < part.length && part[pos] != '.' && part[pos] != '#') pos++
+            val name = part.substring(start, pos)
+            if (kind == '#') id = name else classes.add(name)
+        }
+        return SelectorPart(tag, id, classes)
     }
 
     fun declarations(source: String): List<CssDeclaration> {

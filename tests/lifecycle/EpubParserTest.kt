@@ -91,6 +91,44 @@ class EpubParserTest {
         }
     }
 
+    @Test fun resumableCharCountContinuesFromTheSavedChapter() {
+        val file = files.newFile("multi-chapter.epub")
+        ZipOutputStream(file.outputStream()).use { zip ->
+            fun entry(name: String, value: String) {
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(value.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            entry(
+                "META-INF/container.xml",
+                """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>""",
+            )
+            val manifest = StringBuilder("<package><metadata><title>多章</title></metadata><manifest>")
+            val spine = StringBuilder("<spine>")
+            repeat(3) { index ->
+                manifest.append("""<item id="c$index" href="c$index.xhtml" media-type="application/xhtml+xml"/>""")
+                spine.append("""<itemref idref="c$index"/>""")
+                entry("c$index.xhtml", "<html><body><p>第${index}章正文 abc</p></body></html>")
+            }
+            manifest.append("</manifest>").append(spine).append("</spine></package>")
+            entry("book.opf", manifest.toString())
+        }
+        val book = EpubBook(file)
+        try {
+            val full = book.charCount()
+            assertTrue(full > 0)
+            assertEquals(full, book.charCountResumable(0, 0L) { _, _ -> })
+            // 从第 3 章开始续算：只累计最后一章，回调报告的章节号从 3 开始。
+            val progress = mutableListOf<Pair<Int, Long>>()
+            val resumed = book.charCountResumable(2, 0L) { done, total -> progress.add(done to total) }
+            assertEquals(listOf(3), progress.map { it.first })
+            assertEquals(resumed, progress.last().second)
+            assertTrue(resumed in 1 until full)
+        } finally {
+            book.close()
+        }
+    }
+
     private fun fixture(): File {
         val file = files.newFile("fixture.epub")
         val entries = linkedMapOf(
