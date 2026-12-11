@@ -1,8 +1,10 @@
 package com.dsh.watchreader
 
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.RectF
+import android.net.Uri
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -244,7 +246,20 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
             T_BACK -> onDone.run()
             T_BACKUP -> act.setScreen(BackupView(act, Runnable { recreate() }))
             T_GUIDE -> act.setScreen(OnboardingView(act, Runnable { recreate() }))
-            T_ABOUT -> Toast.makeText(act, "Summer Read v$appVersion · ${act.packageName}", Toast.LENGTH_LONG).show()
+            T_ABOUT -> openRepository()
+        }
+    }
+
+    /**
+     * 设置页「Summer Read」卡片：点按直接打开 GitHub 仓库。
+     * 手表没有浏览器时退回 Toast 显示地址，至少能手动抄走。
+     */
+    private fun openRepository() {
+        Haptics.click(act)
+        try {
+            act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Links.REPOSITORY_URL)))
+        } catch (_: Exception) {
+            Toast.makeText(act, Links.REPOSITORY_URL, Toast.LENGTH_LONG).show()
         }
     }
 

@@ -39,6 +39,10 @@ internal class SettingsCardRenderer(private val act: MainActivity) {
     }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val accent = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val link = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Ui.BODY_FACE
+    }
+    private val repositorySizes = floatArrayOf(12f, 11f, 10f, 9f, 8f)
 
     fun draw(
         canvas: Canvas,
@@ -106,8 +110,10 @@ internal class SettingsCardRenderer(private val act: MainActivity) {
         val textLeft = left + 16 * d
         val textRight = when {
             type == SettingsCardSpec.T_THEME -> right - 48 * d
+            // 仓库地址尽量多留宽度，右侧只给「›」留一点位置。
+            type == SettingsCardSpec.T_ABOUT -> right - 30 * d
             type == SettingsCardSpec.T_FONT || type == SettingsCardSpec.T_BACKUP ||
-                type == SettingsCardSpec.T_ABOUT || type == SettingsCardSpec.T_GUIDE -> right - 38 * d
+                type == SettingsCardSpec.T_GUIDE -> right - 38 * d
             SettingsCardSpec.isToggle(type) && !spec.stackedSwitch ->
                 right - 18 * d - Ui.switchWidth(act) - 10 * d
             else -> right - 16 * d
@@ -115,6 +121,9 @@ internal class SettingsCardRenderer(private val act: MainActivity) {
         val textW = maxOf(0f, textRight - textLeft)
         canvas.drawText(Ui.ellipsis(cardTitle, title, textW), textLeft, top + 28 * d, cardTitle)
         canvas.drawText(Ui.ellipsis(cardSub, value, textW), textLeft, top + 50 * d, cardSub)
+        if (type == SettingsCardSpec.T_ABOUT) {
+            drawRepository(canvas, d, textLeft, textW, top, colors)
+        }
 
         when {
             type == SettingsCardSpec.T_PREVIEW -> drawPreview(canvas, d, previewLayout, left, top)
@@ -162,6 +171,23 @@ internal class SettingsCardRenderer(private val act: MainActivity) {
         SettingsCardSpec.T_GUIDE -> act.getString(R.string.guide) to "重新查看操作说明"
         SettingsCardSpec.T_ABOUT -> "Summer Read" to "v$appVersion · M3E"
         else -> "" to ""
+    }
+
+    /** 第三行：仓库地址。字号自动缩到能放下为止，仍放不下才省略尾部。 */
+    private fun drawRepository(
+        canvas: Canvas,
+        d: Float,
+        left: Float,
+        maxWidth: Float,
+        top: Float,
+        colors: IntArray,
+    ) {
+        link.color = colors[Ui.C_PRIMARY]
+        for (size in repositorySizes) {
+            link.textSize = Ui.sp(act, size)
+            if (link.measureText(Links.REPOSITORY_LABEL) <= maxWidth) break
+        }
+        canvas.drawText(Ui.ellipsis(link, Links.REPOSITORY_LABEL, maxWidth), left, top + 70 * d, link)
     }
 
     private fun drawPreview(canvas: Canvas, d: Float, previewLayout: StaticLayout?, left: Float, top: Float) {

@@ -91,6 +91,8 @@ internal object SettingsCardBuilder {
         val columns = SettingsCardLayout.segmentColumns(cardW, unit)
         val modesH = (116 + 48 * (MODE_COUNT / columns - 1)) * unit
         val previewH = 64 * unit + previewHeight + 16 * unit
+        // 关于卡片比普通行多一行仓库地址，给地址留出第三行。
+        val aboutH = 96 * unit
         val cards = mutableListOf<SettingsCardSpec>()
         var y = 20 * unit + headerH
 
@@ -124,7 +126,7 @@ internal object SettingsCardBuilder {
         y += 22 * unit
         row(SettingsCardSpec.T_BACKUP, rowH, first = true)
         row(SettingsCardSpec.T_GUIDE, rowH)
-        row(SettingsCardSpec.T_ABOUT, rowH, last = true, gapBelow = 12 * unit)
+        row(SettingsCardSpec.T_ABOUT, aboutH, last = true, gapBelow = 12 * unit)
         row(SettingsCardSpec.T_BACK, 48 * unit, first = true, last = true)
         // The final row can rest across the widest part of the round display.
         val contentH = y + maxOf(0f, (height - 48 * unit) / 2f)
