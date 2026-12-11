@@ -58,6 +58,14 @@ class SettingsCardBuilderTest {
     }
 
     @Test
+    fun aboutCardReservesRoomForTheRepositoryLine() {
+        val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
+        val about = page.cards.first { it.type == SettingsCardSpec.T_ABOUT }
+        val guide = page.cards.first { it.type == SettingsCardSpec.T_GUIDE }
+        assertTrue("关于卡片要比普通行多留一行", about.bounds.height > guide.bounds.height)
+    }
+
+    @Test
     fun cardWidthUsesTheSameOuterPaddingAsTheBuilder() {
         val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
         val width = SettingsCardBuilder.cardWidth(466, 1f)

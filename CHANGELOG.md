@@ -20,6 +20,10 @@
 - 小图一次读入后解码两次，避免同一个 ZIP 条目被解压两遍。
 - 合并相邻同样式 span、复用 XmlPullParser 工厂、NCX 与 nav 目录合并取标题。
 
+### 关于
+
+- 设置页「Summer Read」卡片增加 GitHub 仓库地址，点按直接打开仓库。
+
 ### 构建
 
 - versionCode 89，versionName 9.0.2（beta）。
