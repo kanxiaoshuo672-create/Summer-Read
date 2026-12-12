@@ -58,6 +58,12 @@ class LinkManager(
     private val pool = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "srbt-link").apply { isDaemon = true }
     }
+    private val handshakeManager = HandshakeManager(
+        identity = BtHandshakeIdentity(identity),
+        peers = peers,
+        warn = { Log.w(tag, it) },
+        info = { Log.i(tag, it) },
+    )
     private val lock = Any()
     private val pending = mutableListOf<PeerConnection>()
     private val l2capServers = mutableListOf<Pair<BluetoothServerSocket, LinkChannel>>()
@@ -507,7 +513,7 @@ class LinkManager(
             return null
         }
         val timedOut = AtomicBoolean(false)
-        val cancel = armClose(BtConstants.L2CAP_TIMEOUT_MS, timedOut) { runCatching { socket.close() } }
+        val cancel = LinkDeadline.arm(BtConstants.L2CAP_TIMEOUT_MS, timedOut) { runCatching { socket.close() } }
         try {
             socket.connect()
         } catch (error: Exception) {
@@ -522,7 +528,7 @@ class LinkManager(
             return null
         }
         val channel = if (secure) LinkChannel.BLE_L2CAP_SECURE else LinkChannel.BLE_L2CAP_INSECURE
-        return handshake(SocketLinkStream(socket), channel, dialer = true)
+        return openConnection(SocketLinkStream(socket), channel, dialer = true)
     }
 
     private fun dialGatt(info: BtDeviceInfo): PeerConnection? {
@@ -545,7 +551,7 @@ class LinkManager(
             client.close()
             return null
         }
-        return handshake(stream, LinkChannel.BLE_GATT, dialer = true)
+        return openConnection(stream, LinkChannel.BLE_GATT, dialer = true)
     }
 
     private fun dialRfcomm(info: BtDeviceInfo, service: UUID, secure: Boolean): PeerConnection? {
@@ -560,7 +566,7 @@ class LinkManager(
             return null
         }
         val timedOut = AtomicBoolean(false)
-        val cancel = armClose(BtConstants.RFCOMM_TIMEOUT_MS, timedOut) { runCatching { socket.close() } }
+        val cancel = LinkDeadline.arm(BtConstants.RFCOMM_TIMEOUT_MS, timedOut) { runCatching { socket.close() } }
         try {
             socket.connect()
         } catch (error: Exception) {
@@ -579,189 +585,20 @@ class LinkManager(
             secure -> LinkChannel.RFCOMM_SECURE
             else -> LinkChannel.RFCOMM_INSECURE
         }
-        return handshake(SocketLinkStream(socket), channel, dialer = true)
+        return openConnection(SocketLinkStream(socket), channel, dialer = true)
     }
 
     // ------------------------------------------------------------------ handshake
 
-    private fun handshake(stream: LinkStream, channel: LinkChannel, dialer: Boolean): PeerConnection? {
-        val timedOut = AtomicBoolean(false)
-        val cancel = armClose(BtConstants.HANDSHAKE_TIMEOUT_MS, timedOut) { runCatching { stream.close() } }
-        try {
-            val dialerNonce = if (dialer) PeerAuth.newNonce() else null
-            var localAuthNonce: String? = dialerNonce
-            var remoteAuthNonce: String? = null
-            val hello = Hello(
-                protocol = BtConstants.PROTOCOL_VERSION,
-                deviceId = identity.deviceId,
-                name = identity.displayName,
-                model = identity.model,
-                app = "SummerRead",
-                role = if (dialer) BtConstants.ROLE_DIALER else BtConstants.ROLE_RESPONDER,
-                identityKey = identity.publicKey,
-                authNonce = dialerNonce,
-                authSig = dialerNonce?.let {
-                    identity.signAuth(PeerAuth.transcript(BtConstants.ROLE_DIALER, identity.deviceId, it))
-                },
-            )
-            val remote: Hello
-            if (dialer) {
-                FrameCodec.write(stream.output, MessageType.HELLO, Messages.encodeHello(hello))
-                val frame = FrameCodec.read(stream.input)
-                if (frame.type != MessageType.HELLO_ACK) throw BtProtocolException("expected hello ack")
-                remote = Messages.parseHello(frame.payload)
-                validateAuthShape(remote)
-                remoteAuthNonce = remote.authNonce
-                if (hasCompleteAuth(remote)) {
-                    val data = PeerAuth.transcript(
-                        BtConstants.ROLE_RESPONDER,
-                        remote.deviceId,
-                        remote.authNonce!!,
-                        identity.deviceId,
-                        dialerNonce,
-                    )
-                    if (!PeerAuth.verify(remote.identityKey!!, data, remote.authSig!!)) {
-                        throw BtProtocolException("设备身份签名验证失败")
-                    }
-                }
-            } else {
-                val frame = FrameCodec.read(stream.input)
-                if (frame.type != MessageType.HELLO) throw BtProtocolException("expected hello")
-                remote = Messages.parseHello(frame.payload)
-                if (remote.protocol != BtConstants.PROTOCOL_VERSION) {
-                    throw BtProtocolException("协议版本不一致")
-                }
-                if (remote.deviceId == identity.deviceId) throw BtProtocolException("不能连接本机")
-                validateAuthShape(remote)
-                remoteAuthNonce = remote.authNonce
-                val ack = if (hasCompleteAuth(remote)) {
-                    val data = PeerAuth.transcript(
-                        BtConstants.ROLE_DIALER,
-                        remote.deviceId,
-                        remote.authNonce!!,
-                    )
-                    if (!PeerAuth.verify(remote.identityKey!!, data, remote.authSig!!)) {
-                        throw BtProtocolException("设备身份签名验证失败")
-                    }
-                    val serverNonce = PeerAuth.newNonce()
-                    localAuthNonce = serverNonce
-                    hello.copy(
-                        role = BtConstants.ROLE_RESPONDER,
-                        authNonce = serverNonce,
-                        authSig = identity.signAuth(
-                            PeerAuth.transcript(
-                                BtConstants.ROLE_RESPONDER,
-                                identity.deviceId,
-                                serverNonce,
-                                remote.deviceId,
-                                remote.authNonce,
-                            ),
-                        ),
-                    )
-                } else {
-                    // 旧版对端不发送身份字段；ACK 也不携带，双方明确进入 legacy。
-                    hello.copy(
-                        role = BtConstants.ROLE_RESPONDER,
-                        identityKey = null,
-                        authNonce = null,
-                        authSig = null,
-                    )
-                }
-                FrameCodec.write(stream.output, MessageType.HELLO_ACK, Messages.encodeHello(ack))
-            }
-            if (remote.protocol != BtConstants.PROTOCOL_VERSION) {
-                throw BtProtocolException("协议版本不一致")
-            }
-            if (remote.deviceId == identity.deviceId) throw BtProtocolException("不能连接本机")
-            val peer = BtPeer(
-                remote.deviceId,
-                remote.name,
-                remote.model,
-                remote.app,
-                stream.remoteAddress,
-            )
-            val key = if (dialer) {
-                ConnectionKey(identity.deviceId, remote.deviceId)
-            } else {
-                ConnectionKey(remote.deviceId, identity.deviceId)
-            }
-            // 先按可信设备注册表判定等级：撤销信任、身份换钥在这里就拒绝，
-            // 不能先建立会话再拒绝，也不能把未知设备当成可信。
-            val security = securityFor(remote)
-            val secure = if (security != PeerSecurity.LEGACY) {
-                val localNonce = localAuthNonce
-                val remoteNonce = remoteAuthNonce
-                if (localNonce == null || remoteNonce == null) {
-                    throw BtProtocolException("安全会话缺少握手 nonce")
-                }
-                SecureHandshake.establish(
-                    stream = stream,
-                    dialer = dialer,
-                    localDeviceId = identity.deviceId,
-                    localPublicKey = identity.publicKey,
-                    sign = { identity.signAuth(it) },
-                    remoteDeviceId = remote.deviceId,
-                    remotePublicKey = remote.identityKey!!,
-                    localAuthNonce = localNonce,
-                    remoteAuthNonce = remoteNonce,
-                )
-            } else {
+    /** 握手与安全会话由 [HandshakeManager] 负责；这里只把失败原因转成用户提示。 */
+    private fun openConnection(stream: LinkStream, channel: LinkChannel, dialer: Boolean): PeerConnection? =
+        when (val outcome = handshakeManager.handshake(stream, channel, dialer)) {
+            is HandshakeOutcome.Open -> outcome.connection
+            is HandshakeOutcome.Rejected -> {
+                if (outcome.reportToUser) lastHandshakeError = outcome.reason
                 null
             }
-            if (security != PeerSecurity.LEGACY && secure == null) {
-                throw BtProtocolException("身份认证通过但安全会话未建立")
-            }
-            if (secure == null) {
-                // 旧版对端只能走 legacy 明文；它不会被登记为可信，也不能自动接收。
-                Log.w(tag, "legacy plaintext peer ${remote.deviceId} on ${channel.short}: manual accept only")
-            } else {
-                Log.i(
-                    tag,
-                    "secure session ${secure.sessionId} with ${remote.deviceId} on ${channel.short} " +
-                        "(app=encrypted, link=${channel.transportSecurity.label})",
-                )
-            }
-            return PeerConnection(
-                stream = stream,
-                peer = peer,
-                key = key,
-                dialer = dialer,
-                channel = channel,
-                security = security,
-                secureSession = secure,
-            )
-        } catch (error: Exception) {
-            Log.w(tag, "handshake failed on $channel: ${error.message}")
-            // 只有主动拨号才代表用户这次操作；被动接入的失败不能覆盖它。
-            if (dialer && error is BtProtocolException) lastHandshakeError = error.message
-            runCatching { stream.close() }
-            return null
-        } finally {
-            cancel()
         }
-    }
-
-    private fun hasCompleteAuth(hello: Hello): Boolean =
-        hello.identityKey != null && hello.authNonce != null && hello.authSig != null
-
-    private fun validateAuthShape(hello: Hello) {
-        val any = hello.identityKey != null || hello.authNonce != null || hello.authSig != null
-        if (any && !hasCompleteAuth(hello)) {
-            // 不能把“只带一部分身份字段”的包降级成 legacy；这既不是旧版，
-            // 也不是完整握手，直接拒绝。
-            throw BtProtocolException("设备身份字段不完整")
-        }
-    }
-
-    private fun securityFor(remote: Hello): PeerSecurity {
-        if (!hasCompleteAuth(remote)) return PeerSecurity.LEGACY
-        return when (peers.evaluate(remote.deviceId, remote.identityKey!!, remote.name)) {
-            PeerTrust.TRUSTED -> PeerSecurity.AUTHENTICATED
-            PeerTrust.NEW, PeerTrust.UNVERIFIED -> PeerSecurity.UNVERIFIED
-            PeerTrust.REVOKED -> throw BtProtocolException("设备已被撤销信任")
-            PeerTrust.IDENTITY_CHANGED -> throw BtProtocolException("设备身份密钥已变化")
-        }
-    }
 
     /** 用户接受文件/显式确认后，把当前身份从“未确认”提升为可信。 */
     fun trustCurrentPeer(): Boolean {
@@ -792,7 +629,7 @@ class LinkManager(
                 break
             }
             pool.execute {
-                val connection = handshake(SocketLinkStream(socket), channel, dialer = false)
+                val connection = openConnection(SocketLinkStream(socket), channel, dialer = false)
                 if (connection == null) runCatching { socket.close() }
                 else addCandidate(connection, null)
             }
@@ -801,7 +638,7 @@ class LinkManager(
 
     private fun onGattStream(stream: GattStream) {
         pool.execute {
-            val connection = handshake(stream, LinkChannel.BLE_GATT, dialer = false)
+            val connection = openConnection(stream, LinkChannel.BLE_GATT, dialer = false)
             if (connection != null) addCandidate(connection, null)
         }
     }
@@ -989,24 +826,6 @@ class LinkManager(
     }
 
     // ------------------------------------------------------------------ state
-
-    private fun armClose(timeoutMs: Long, fired: AtomicBoolean, close: () -> Unit): () -> Unit {
-        val cancelled = AtomicBoolean(false)
-        val thread = Thread({
-            try {
-                Thread.sleep(timeoutMs)
-            } catch (_: InterruptedException) {
-                return@Thread
-            }
-            if (cancelled.get()) return@Thread
-            if (fired.compareAndSet(false, true)) {
-                runCatching { close() }
-            }
-        }, "srbt-timeout")
-        thread.isDaemon = true
-        thread.start()
-        return { cancelled.set(true) }
-    }
 
     private fun updatePhase(next: ConnectionPhase) {
         phase = next
