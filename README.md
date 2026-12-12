@@ -46,7 +46,7 @@
 蓝牙传书需要手表端 Summer Read 9.1.0+ 和手机端 Summer Link 1.0+。两端都可以主动
 连接、发送和接收；协议与安全偏移规则见 [docs/bt/protocol.md](docs/bt/protocol.md)。
 
-**当前源码、构建与 19 项 JVM 单元测试已完成，但还没有在真实手机 + 手表的组合上
+**当前源码、构建与 24 项 JVM 单元测试已完成，但还没有在真实手机 + 手表的组合上
 完成 RFCOMM 连接与双向文件传输验证。** 测试条件、未执行项和真机步骤见
 [docs/bt/test-report.md](docs/bt/test-report.md)。不要把它当作已经通过真机验收的版本。
 
