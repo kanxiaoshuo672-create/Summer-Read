@@ -3,11 +3,23 @@ package com.dsh.watchreader;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;
+import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
+
+import com.dsh.srbt.BtConstants;
+import com.dsh.srbt.BtEngine;
+import com.dsh.srbt.BtPermissions;
+import com.dsh.srbt.BtUtil;
+import com.dsh.srbt.FileTransferManager;
+import com.dsh.srbt.TaskDirection;
+import com.dsh.srbt.TaskState;
+import com.dsh.srbt.TaskStore;
+import com.dsh.srbt.TransferTask;
+import com.dsh.watchreader.bt.WatchPublish;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -15,6 +27,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
@@ -69,6 +82,7 @@ public final class DeviceSmokeRunner extends Instrumentation {
 
             failures += smokeTxt(context, report);
             failures += smokeEpub(context, report);
+            failures += smokeBluetooth(context, report);
         } catch (Throwable error) {
             failures++;
             report.append("FAIL exception ").append(error.getClass().getSimpleName()).append('\n');
@@ -145,6 +159,100 @@ public final class DeviceSmokeRunner extends Instrumentation {
         }
         book.close();
         failures += check(file.delete() || !file.exists(), "epub cleanup", report);
+        return failures;
+    }
+
+    /**
+     * Verifies the Bluetooth subsystem can initialize, persist a task in an isolated directory,
+     * and publish a verified file without overwriting an existing book. It does not require a
+     * second device; real RFCOMM still needs the manual two-device test.
+     */
+    private static int smokeBluetooth(Context context, StringBuilder report) throws Exception {
+        int failures = 0;
+        android.bluetooth.BluetoothAdapter adapter = BtPermissions.INSTANCE.adapter(context);
+        failures += check(adapter != null, "bluetooth adapter exists", report);
+
+        BtEngine engine = BtEngine.Companion.get(context);
+        failures += check(engine != null, "bt engine initializes", report);
+        boolean idValid = false;
+        try {
+            UUID.fromString(engine.getIdentity().getDeviceId());
+            idValid = true;
+        } catch (Exception ignored) {
+        }
+        failures += check(idValid, "bt identity is a stable uuid", report);
+
+        File isolatedDir = new File(context.getCacheDir(), "bt-store-smoke-" + UUID.randomUUID());
+        isolatedDir.mkdirs();
+        Context isolated = new ContextWrapper(context) {
+            @Override
+            public Context getApplicationContext() {
+                return this;
+            }
+
+            @Override
+            public File getFilesDir() {
+                return isolatedDir;
+            }
+        };
+        TaskStore store = new TaskStore(isolated);
+        String taskId = UUID.randomUUID().toString();
+        TransferTask task = new TransferTask(
+                taskId, TaskDirection.SEND, "peer", "Phone", "smoke.txt",
+                12L, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                BtConstants.CHUNK_SIZE, "text/plain", TaskState.QUEUED, 0L,
+                new File(isolatedDir, "source.txt").getAbsolutePath(), null, null, null,
+                0L, System.currentTimeMillis(), System.currentTimeMillis());
+        store.upsert(task, true);
+        TaskStore reloaded = new TaskStore(isolated);
+        failures += check(reloaded.get(taskId) != null, "bt task persistence round-trip", report);
+        store.remove(taskId);
+
+        String probeName = "smoke-bt-" + UUID.randomUUID() + ".txt";
+        File temp = new File(context.getCacheDir(), probeName);
+        try (FileOutputStream output = new FileOutputStream(temp)) {
+            output.write("summer-read-bt-publish".getBytes("UTF-8"));
+        }
+        String sha = BtUtil.INSTANCE.sha256(temp);
+        TransferTask receive = new TransferTask(
+                UUID.randomUUID().toString(), TaskDirection.RECEIVE, "peer", "Phone", probeName,
+                temp.length(), sha, BtConstants.CHUNK_SIZE, "text/plain", TaskState.TRANSFERRING,
+                0L, temp.getAbsolutePath(), null, null, null, 0L,
+                System.currentTimeMillis(), System.currentTimeMillis());
+        FileTransferManager.PublishResult first = WatchPublish.INSTANCE.publish(context, receive, temp);
+        failures += check(first.getOk(), "publish verified receive", report);
+        String firstSaved = first.getSavedName();
+        failures += check(firstSaved != null, "publish returns saved name", report);
+
+        File secondTemp = new File(context.getCacheDir(), probeName);
+        try (FileOutputStream output = new FileOutputStream(secondTemp)) {
+            output.write("summer-read-bt-publish-2".getBytes("UTF-8"));
+        }
+        String secondSha = BtUtil.INSTANCE.sha256(secondTemp);
+        TransferTask receive2 = new TransferTask(
+                UUID.randomUUID().toString(), TaskDirection.RECEIVE, "peer", "Phone", probeName,
+                secondTemp.length(), secondSha, BtConstants.CHUNK_SIZE, "text/plain",
+                TaskState.TRANSFERRING, 0L, secondTemp.getAbsolutePath(), null, null, null, 0L,
+                System.currentTimeMillis(), System.currentTimeMillis());
+        FileTransferManager.PublishResult second = WatchPublish.INSTANCE.publish(context, receive2, secondTemp);
+        failures += check(second.getOk(), "publish second same-name receive", report);
+        failures += check(firstSaved == null || !firstSaved.equals(second.getSavedName()),
+                "same-name receive is not overwritten", report);
+
+        File books = new File(context.getExternalFilesDir(null), "books");
+        for (String name : new String[]{firstSaved, second.getSavedName()}) {
+            if (name != null) {
+                File saved = new File(books, name);
+                saved.delete();
+            }
+        }
+        if (isolatedDir.isDirectory()) {
+            File[] left = isolatedDir.listFiles();
+            if (left != null) {
+                for (File file : left) file.delete();
+            }
+            isolatedDir.delete();
+        }
         return failures;
     }
 

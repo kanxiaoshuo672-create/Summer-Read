@@ -87,11 +87,18 @@ class ConnectionManager(
     }
 
     fun stopListening() {
+        val waiting: List<PeerConnection>
         synchronized(lock) {
             listening = false
             runCatching { serverSocket?.close() }
             serverSocket = null
+            waiting = pending.toList()
+            pending.clear()
             if (active == null) updatePhase(ConnectionPhase.IDLE)
+        }
+        waiting.forEach {
+            it.sendBusy("已停止等待连接")
+            it.close()
         }
     }
 
@@ -318,7 +325,7 @@ class ConnectionManager(
                 active = pick
                 winner = pick
                 losers += rest
-            } else if (!host.canReplaceActive() || pick.key >= current.key) {
+            } else if (current.isOpen && (!host.canReplaceActive() || pick.key >= current.key)) {
                 // Keep the connection that the whole transfer state belongs to.
                 losers += rest
                 losers += pick

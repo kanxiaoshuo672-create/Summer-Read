@@ -249,6 +249,12 @@ class FileTransferManager(
                     updateTask(taskId) { it.copy(state = TaskState.FAILED, error = "源文件已不可用") }
                     return
                 }
+                if (task.sha256.length != 64 || task.size < 0) {
+                    updateTask(taskId) {
+                        it.copy(state = TaskState.FAILED, error = "上次准备未完成，请重新选择文件发送")
+                    }
+                    return
+                }
                 updateTask(taskId) { it.copy(state = TaskState.QUEUED, error = null) }
                 enqueueSend(taskId)
             }
@@ -377,6 +383,10 @@ class FileTransferManager(
         val source = task.localPath?.let(::File)
         if (source == null || !source.isFile) {
             updateTask(task.id) { it.copy(state = TaskState.FAILED, error = "源文件已不可用") }
+            return
+        }
+        if (task.sha256.length != 64 || task.size < 0) {
+            updateTask(task.id) { it.copy(state = TaskState.FAILED, error = "文件准备不完整") }
             return
         }
         val session = SendSession(task.id, task.size, task.chunkSize)
