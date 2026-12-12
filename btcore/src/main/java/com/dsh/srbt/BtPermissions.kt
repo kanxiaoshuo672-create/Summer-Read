@@ -12,6 +12,7 @@ object BtPermissions {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             list += Manifest.permission.BLUETOOTH_SCAN
             list += Manifest.permission.BLUETOOTH_CONNECT
+            list += Manifest.permission.BLUETOOTH_ADVERTISE
         } else {
             list += Manifest.permission.ACCESS_FINE_LOCATION
         }
@@ -31,6 +32,12 @@ object BtPermissions {
         emptyArray()
     }
 
+    fun requiredForAdvertise(context: Context): Array<String> = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        arrayOf(Manifest.permission.BLUETOOTH_ADVERTISE)
+    } else {
+        emptyArray()
+    }
+
     fun missingForScan(context: Context): List<String> = requiredForScan(context).filter { missing(context, it) }
 
     fun missingForConnect(context: Context): List<String> = requiredForConnect(context).filter { missing(context, it) }
@@ -39,6 +46,9 @@ object BtPermissions {
         requiredForNotifications(context).filter { missing(context, it) }
 
     fun canConnect(context: Context): Boolean = missingForConnect(context).isEmpty()
+
+    fun canAdvertise(context: Context): Boolean =
+        requiredForAdvertise(context).none { missing(context, it) }
 
     fun canScan(context: Context): Boolean = missingForScan(context).isEmpty()
 
@@ -51,6 +61,7 @@ object BtPermissions {
     fun humanMessage(missing: List<String>): String = when {
         missing.any { it == Manifest.permission.BLUETOOTH_SCAN } -> "需要「附近的设备」权限才能搜索手机"
         missing.any { it == Manifest.permission.BLUETOOTH_CONNECT } -> "需要蓝牙连接权限"
+        missing.any { it == Manifest.permission.BLUETOOTH_ADVERTISE } -> "需要蓝牙广播权限，才能被手表搜索到"
         missing.any { it == Manifest.permission.ACCESS_FINE_LOCATION } -> "Android 11 及以下搜索设备需要位置权限"
         missing.any { it == Manifest.permission.POST_NOTIFICATIONS } -> "需要通知权限用于后台传输"
         else -> "蓝牙权限不足"

@@ -15,8 +15,8 @@
 | 手机端 release 构建 / 签名 | 通过（v3 签名） |
 | JVM 单元测试 | 24 / 24 通过 |
 | APK 组件与权限静态检查 | 通过 |
-| 真实蓝牙 RFCOMM 连接 | **未执行：当前环境没有第二台设备** |
-| 双向 TXT / EPUB 真机传输 | **未执行** |
+| 真实 BLE L2CAP 连接 | **未执行：当前环境没有第二台设备** |
+| 双向 TXT / EPUB 真机传输（BLE L2CAP） | **未执行** |
 | 断点续传真机验证 | **未执行** |
 | 性能数据采集 | **未执行，不提供任何推测数字** |
 | 后台传输 / 重启恢复真机验证 | **未执行** |
@@ -25,15 +25,15 @@
 真实双向传输”仍需在两台设备上执行第 6 节步骤。
 
 `adb devices` 在本次开发环境中为空；没有连接手表，也没有 Android 模拟器。
-因此无法安装到真机、无法发起真实 RFCOMM 配对与传输，也无法采集 CPU、内存、
+因此无法安装到真机、无法发起真实 BLE L2CAP 传输，也无法采集 CPU、内存、
 速度和失败率。
 
 ## 2. 构建产物
 
 | 产物 | 大小 | 签名 | 说明 |
 | --- | --- | --- | --- |
-| `summerread-9.1.0.apk` | 约 1.7 MiB | APK Signature Scheme v3 | 手表端，包名 `github.summer_moon.dsh`，SHA-256 `c8758a04…21866e` |
-| `summerlink-1.0.apk` | 约 1.1 MiB | APK Signature Scheme v3 | 手机伴侣端，包名 `github.summer_moon.link`，SHA-256 `dabf8223…2aa016e` |
+| `summerread-9.1.0.apk` | 约 1.7 MiB | APK Signature Scheme v3 | 手表端，包名 `github.summer_moon.dsh`，SHA-256 `19b01301…07ddfa` |
+| `summerlink-1.0.apk` | 约 1.1 MiB | APK Signature Scheme v3 | 手机伴侣端，包名 `github.summer_moon.link`，SHA-256 `e88e0a30…74e982` |
 
 构建命令：
 
@@ -95,7 +95,8 @@ R8 裁剪后的正式包通过 `apksigner verify`；两个 APK 都只使用 v3 �
 | --- | --- |
 | 蓝牙状态检测 / 权限 | `BtPermissions.kt`、`BtEngine.kt` |
 | 已配对设备 / 附近搜索 | `BtEngine.pairedDevices()/scan()` |
-| RFCOMM 服务端 / 客户端 | `ConnectionManager.kt` |
+| BLE L2CAP 广播/扫描/连接 | `BleConnectionManager.kt` |
+| 经典 RFCOMM 代码（保留不用） | `ConnectionManager.kt` |
 | 连接超时 / 重连 | `ConnectionManager` + `BtEngine.scheduleReconnect()` |
 | 同时连接竞争 | `DuplicateResolver`、700 ms 收敛窗口 |
 | 文本消息 | `MessageType.TEXT`、`BtEngine.sendText()` |
@@ -116,7 +117,7 @@ R8 裁剪后的正式包通过 `apksigner verify`；两个 APK 都只使用 v3 �
 
 | 未验证项 | 原因 |
 | --- | --- |
-| 手机 ↔ 手表 RFCOMM 连接 | 没有第二台 Android 设备 / 手表；`adb devices` 为空 |
+| 手机 ↔ 手表 BLE L2CAP 连接 | 没有第二台 Android 设备 / 手表；`adb devices` 为空 |
 | 双向 TXT / EPUB | 同上 |
 | 多文件、同名文件真机行为 | 同上 |
 | 传输中断恢复、重复数据、损坏文件 | 同上 |
@@ -134,7 +135,7 @@ R8 裁剪后的正式包通过 `apksigner verify`；两个 APK 都只使用 v3 �
 1. 手机与手表在系统蓝牙中完成配对。
 2. 手表安装 `summerread-9.1.0.apk`，手机安装 `summerlink-1.0.apk`。
 3. 两端打开应用并授予“附近的设备”、通知权限；Android 11 及以下还需位置权限。
-4. 确认手表支持经典蓝牙 RFCOMM（不是仅 BLE）。
+4. 确认手表支持 BLE 外设/L2CAP；X2 的 SDP 已确认没有 SPP，因此本版走 BLE。
 
 ### 6.2 基础连接
 

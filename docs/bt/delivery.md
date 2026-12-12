@@ -23,8 +23,8 @@ APK 也复制到了手机上：
 最终 SHA-256：
 
 ```text
-c8758a040de3b156ae0bc12fe27572c7607124bcb27d37805527975b4721866e  summerread-9.1.0.apk
-dabf82231805b25cd60021f300e1259beecb0efa492b15248d73c0c0e2aa016e  summerlink-1.0.apk
+19b013015295a1dbfeab9834515c07e0dccd8671a3bb59f4124109b0e707ddfa  summerread-9.1.0.apk
+e88e0a30910091d182e3cf823181d29b83aafca147166614d0f089e53d74e982  summerlink-1.0.apk
 ```
 
 ## 2. 安装
@@ -99,6 +99,8 @@ export DSH_AAPT2=/root/workspace/.summer-read-toolchain/arm-bin/aapt2
 - 任务持久化、安全偏移续传、暂停/取消/重试；
 - 两端前台服务、通知入口；
 - 手表 466×466 自绘页面、手机 Compose Material 3 Expressive 页面；
+- 传输通道：BLE L2CAP CoC（secure PSM 优先，insecure PSM 兜底），经典 RFCOMM 保留
+  源码但不再作为默认通道；
 - 手机端使用 `androidx.compose.material3:material3:1.5.0-alpha01`（兼容当前
   AGP 8.12 / compileSdk 36 的 Expressive 版本；稳定版 1.5.0 需要 AGP 9.1 / SDK 37）；
 - 手表入库不覆盖、书架刷新；

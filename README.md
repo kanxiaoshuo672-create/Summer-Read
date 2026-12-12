@@ -18,7 +18,7 @@
 - 字数：书籍详情、书架卡片和阅读菜单显示全书字数（满 1 万按「万字」、满 1 亿按「亿字」）
 - 导入：文件夹递归选择或多选文件，TXT 上限 32 MiB、EPUB 上限 200 MiB
 - 手机传书：二维码 + 一次性令牌的网页，可上传、查看、导出、删除手表上的书
-- 蓝牙传书：与独立的 Summer Link 手机端通过经典蓝牙 RFCOMM 双向传输 TXT / EPUB，支持多文件、进度、SHA-256 校验和断点续传；离线，不经过网络
+- 蓝牙传书：与独立的 Summer Link 手机端通过 BLE L2CAP CoC（低功耗蓝牙字节流）双向传输 TXT / EPUB，支持多文件、进度、SHA-256 校验和断点续传；离线，不经过网络
 - 蓝牙文本自检：连接后可在手表发送一条测试消息，用于确认双向链路
 - Summer Link 手机端使用 Jetpack Compose + Material 3 Expressive（官方
   `androidx.compose.material3`），与手表端自绘 M3E 视觉分开维护
@@ -48,8 +48,9 @@
 蓝牙传书需要手表端 Summer Read 9.1.0+ 和手机端 Summer Link 1.0+。两端都可以主动
 连接、发送和接收；协议与安全偏移规则见 [docs/bt/protocol.md](docs/bt/protocol.md)。
 
-**当前源码、构建与 24 项 JVM 单元测试已完成，但还没有在真实手机 + 手表的组合上
-完成 RFCOMM 连接与双向文件传输验证。** 测试条件、未执行项和真机步骤见
+**当前源码、构建与 24 项 JVM 单元测试已完成。目标手表 OPPO Watch X2（ColorOS 17 /
+Android 11）的 SDP 只返回 A2DP/HFP 等音频服务，没有 SPP；因此连接通道已改为
+BLE L2CAP CoC，但还没有在两台设备上完成端到端双向文件传输验证。** 测试条件、未执行项和真机步骤见
 [docs/bt/test-report.md](docs/bt/test-report.md)。不要把它当作已经通过真机验收的版本。
 
 ## 下载
@@ -93,7 +94,8 @@ standard 约 1.6 MiB；签名只输出 v2/v3（minSdk 30），不生成 v1 清�
 - EPUB 仅支持基础 CSS（缩进、粗斜体、对齐、外边距），不处理 `@media`、浮动与复杂盒模型
 - 没有听书 TTS、封面缩略图
 - 部分精简手表没有文件选择器，只能用手机传书
-- 蓝牙传书依赖经典蓝牙 RFCOMM；只支持 BLE 的手表/手机无法使用。真机兼容性与性能见 `docs/bt/`
+- 蓝牙传书使用 BLE L2CAP CoC；需要两端支持 BLE 中心/外设角色。部分手表不开放 SPP，
+  因此不再使用经典蓝牙 RFCOMM。真机兼容性与性能见 `docs/bt/`
 - 蓝牙首次连接需要系统配对；设备重启后不会自动启动后台服务，打开应用后恢复未完成任务
 
 ## 许可

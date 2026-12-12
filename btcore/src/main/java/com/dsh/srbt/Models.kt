@@ -40,6 +40,11 @@ data class BtDeviceInfo(
     val name: String?,
     val bonded: Boolean,
     val rssi: Int? = null,
+    /** LE L2CAP PSM for an authenticated channel, 0/absent when not advertised. */
+    val securePsm: Int? = null,
+    /** LE L2CAP PSM for an unauthenticated channel, 0/absent when not advertised. */
+    val insecurePsm: Int? = null,
+    val ble: Boolean = false,
 ) {
     val displayName: String
         get() = name?.takeIf { it.isNotBlank() } ?: address
