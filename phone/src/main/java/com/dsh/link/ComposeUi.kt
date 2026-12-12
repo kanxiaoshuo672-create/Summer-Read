@@ -376,7 +376,8 @@ private fun DeviceCard(activity: MainActivity, state: BtEngine.EngineState, devi
                 )
                 Spacer(Modifier.height(3.dp))
                 Text(
-                    "${device.address} · ${if (device.bonded) "已配对" else "未配对"}",
+                    "${device.address} · ${if (device.bonded) "已配对" else "未配对"}" +
+                        device.channelHint.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -615,7 +616,7 @@ private fun SettingsPage(activity: MainActivity) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "连接失败时点设备右侧「诊断」，可查看手表是否广播 BLE 服务。",
+                    "连接会自动依次尝试 L2CAP / GATT / 经典 RFCOMM；失败时点设备右侧「诊断」查看手表广播的通道。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -652,10 +653,17 @@ private fun statusLine(state: BtEngine.EngineState): String = when {
 private fun detailLine(state: BtEngine.EngineState): String {
     val peer = state.peer
     if (peer != null && state.phase == ConnectionPhase.CONNECTED) {
-        return "${peer.model} · ${peer.app}"
+        val channel = state.channel
+        return if (channel.isNullOrBlank()) "${peer.model} · ${peer.app}"
+        else "$channel · ${peer.model} · ${peer.app}"
     }
     state.lastError?.let { return it }
-    return if (state.listening) "手表可以搜索并连接这台手机" else "打开蓝牙后搜索手表，或在手表端连接"
+    return if (state.listening) {
+        val channels = state.channels.ifBlank { "多通道" }
+        "$channels 已启动，手表可以搜索并连接这台手机"
+    } else {
+        "打开蓝牙后搜索手表，或在手表端连接"
+    }
 }
 
 private fun statusText(task: TransferTask): String {

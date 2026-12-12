@@ -117,7 +117,9 @@ class BtService : Service() {
         val active = BtNotifications.activeSummary(tasks)
         if (active.isNotEmpty()) return active
         if (state.phase == ConnectionPhase.CONNECTED) {
-            return "已连接 ${state.peer?.name ?: "手机"}"
+            val channel = state.channel
+            return if (channel.isNullOrBlank()) "已连接 ${state.peer?.name ?: "手机"}"
+            else "已连接 ${state.peer?.name ?: "手机"}（$channel）"
         }
         return if (state.listening) "等待手机连接" else "蓝牙传输已暂停"
     }

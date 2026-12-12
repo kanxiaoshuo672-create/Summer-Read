@@ -45,19 +45,19 @@
 
 ## 蓝牙传书状态
 
-蓝牙传书需要手表端 Summer Read 9.1.0+ 和手机端 Summer Link 1.0+。两端都可以主动
+蓝牙传书需要手表端 Summer Read 9.1.1+ 和手机端 Summer Link 1.1+。两端都可以主动
 连接、发送和接收；协议与安全偏移规则见 [docs/bt/protocol.md](docs/bt/protocol.md)。
 
 **当前源码、构建与 24 项 JVM 单元测试已完成。目标手表 OPPO Watch X2（ColorOS 17 /
 Android 11）的 SDP 只返回 A2DP/HFP 等音频服务，没有 SPP；因此连接通道已改为
-BLE L2CAP CoC，但还没有在两台设备上完成端到端双向文件传输验证。** 测试条件、未执行项和真机步骤见
+BLE L2CAP / GATT / 经典 RFCOMM 多通道自动回退，但还没有在两台设备上完成端到端双向文件传输验证。** 测试条件、未执行项和真机步骤见
 [docs/bt/test-report.md](docs/bt/test-report.md)。不要把它当作已经通过真机验收的版本。
 
 ## 下载
 
 最新正式包从 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 下载。裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表；自 8.9.3 起只提供这一种体积最小的构建，不再另发未裁剪的大包。
 
-Summer Link 手机端是单独 APK（`summerlink-1.0.apk`），只负责蓝牙设备管理、发送
+Summer Link 手机端是单独 APK（`summerlink-1.1.apk`），只负责蓝牙设备管理、发送
 书籍和接收书籍；手表端阅读器不要求手机端常驻。
 
 ## 构建
@@ -94,7 +94,7 @@ standard 约 1.6 MiB；签名只输出 v2/v3（minSdk 30），不生成 v1 清�
 - EPUB 仅支持基础 CSS（缩进、粗斜体、对齐、外边距），不处理 `@media`、浮动与复杂盒模型
 - 没有听书 TTS、封面缩略图
 - 部分精简手表没有文件选择器，只能用手机传书
-- 蓝牙传书使用 BLE L2CAP CoC；需要两端支持 BLE 中心/外设角色。部分手表不开放 SPP，
+- 蓝牙传书使用 BLE L2CAP、BLE GATT 与经典 RFCOMM 三条通道；只要一条可用就能连。部分手表不开放 SPP，
   因此不再使用经典蓝牙 RFCOMM。真机兼容性与性能见 `docs/bt/`
 - 蓝牙首次连接需要系统配对；设备重启后不会自动启动后台服务，打开应用后恢复未完成任务
 

@@ -123,8 +123,11 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
                 small.textSize = 8.5f * unit
                 small.color = palette[Ui.C_ON_SURFACE_VARIANT]
                 val state = if (device.bonded) "已配对" else "未配对 · 点按配对"
+                val hint = device.channelHint
+                val detail = if (hint.isBlank()) "${device.address} · $state"
+                else "${device.address} · $state · $hint"
                 canvas.drawText(
-                    Ui.ellipsis(small, "${device.address} · $state", width - 96 * unit),
+                    Ui.ellipsis(small, detail, width - 96 * unit),
                     24 * unit, top + 30 * unit, small,
                 )
                 val phase = engine.snapshot().phase

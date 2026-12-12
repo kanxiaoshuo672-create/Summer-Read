@@ -1,6 +1,5 @@
 package com.dsh.srbt
 
-import android.bluetooth.BluetoothSocket
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.concurrent.atomic.AtomicBoolean
@@ -8,15 +7,19 @@ import java.util.concurrent.atomic.AtomicBoolean
 /**
  * A completed handshake. Frames are only exchanged after the connection manager has promoted
  * this peer, so both ends resolve simultaneous dials before any file bytes flow.
+ *
+ * The transport is a [LinkStream], not a socket: the same connection object serves BLE L2CAP,
+ * BLE GATT and classic RFCOMM.
  */
 class PeerConnection internal constructor(
-    private val socket: BluetoothSocket,
+    private val stream: LinkStream,
     val peer: BtPeer,
     val key: ConnectionKey,
     val dialer: Boolean,
+    val channel: LinkChannel,
 ) {
-    private val input: InputStream = socket.inputStream
-    private val output: OutputStream = socket.outputStream
+    private val input: InputStream = stream.input
+    private val output: OutputStream = stream.output
     private val closed = AtomicBoolean(false)
 
     val isOpen: Boolean get() = !closed.get()
@@ -57,7 +60,7 @@ class PeerConnection internal constructor(
 
     fun close() {
         if (closed.compareAndSet(false, true)) {
-            runCatching { socket.close() }
+            stream.close()
         }
     }
 }
