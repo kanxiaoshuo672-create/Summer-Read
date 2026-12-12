@@ -72,7 +72,7 @@
 - `LinkManager` 拆分为门面 + `HandshakeManager`（身份与安全会话）、
   `ConnectionCoordinator`（连接生命周期、候选收敛、读线程、断开）、
   `TransportSelector`（拨号顺序与可用性）、L2CAP/GATT/RFCOMM `LinkTransport`
-  （建链与超时）；握手、仲裁、状态机不再混在同一个类里。
+  （建链与超时，统一返回 `LinkOpenResult`）；握手、仲裁、状态机不再混在同一个类里。
 - 新增 `LinkState` 显式状态机：DISCONNECTED / SCANNING / CONNECTING /
   AUTHENTICATING / CONNECTED / TRANSFERRING / RECONNECTING / CLOSING / FAILED；
   迁移在锁内、phase 在锁外发布，对外 `ConnectionPhase` 与 9.2.0 一致。

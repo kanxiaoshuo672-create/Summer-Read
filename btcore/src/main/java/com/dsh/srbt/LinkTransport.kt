@@ -8,6 +8,17 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
+ * 建链结果：成功带流，失败带原因。
+ *
+ * 统一结果类型让拨号梯子能记录“哪个通道为什么失败”，而不是只得到 null；
+ * 失败不会向用户抛异常，也不会改变既有的通道回退顺序。
+ */
+internal sealed class LinkOpenResult {
+    class Connected(val stream: LinkStream) : LinkOpenResult()
+    class Failed(val reason: String, val cause: Throwable? = null) : LinkOpenResult()
+}
+
+/**
  * 一种物理传输的“打开字节流”实现。
  *
  * 传输只负责建链与连接超时，不参与握手、身份判断、仲裁或读线程；这些分别由
@@ -16,8 +27,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal interface LinkTransport {
     val channel: LinkChannel
 
-    /** 建立已连接的字节流；失败返回 null（超时由内部关闭 socket 解除阻塞）。 */
-    fun open(device: BtDeviceInfo): LinkStream?
+    /** 建立已连接的字节流；失败返回带原因的结果（超时由内部关闭 socket 解除阻塞）。 */
+    fun open(device: BtDeviceInfo): LinkOpenResult
 }
 
 /**
@@ -52,15 +63,16 @@ internal class L2capTransport(
     private val secure: Boolean,
     private val resolveBleDevice: (String) -> BluetoothDevice?,
 ) : LinkTransport {
-    override fun open(device: BtDeviceInfo): LinkStream? {
+    override fun open(device: BtDeviceInfo): LinkOpenResult {
         val psm = if (secure) device.securePsm ?: 0 else device.insecurePsm ?: 0
-        if (psm <= 0) return null
-        val remote = resolveBleDevice(device.address) ?: return null
+        if (psm <= 0) return LinkOpenResult.Failed("未广播 ${if (secure) "secure" else "insecure"} PSM")
+        val remote = resolveBleDevice(device.address)
+            ?: return LinkOpenResult.Failed("找不到目标设备")
         val socket = try {
             if (secure) remote.createL2capChannel(psm) else remote.createInsecureL2capChannel(psm)
         } catch (error: Exception) {
             Log.w(TRANSPORT_TAG, "L2CAP open failed secure=$secure psm=$psm", error)
-            return null
+            return LinkOpenResult.Failed("L2CAP 打开失败", error)
         }
         val timedOut = AtomicBoolean(false)
         val cancel = LinkDeadline.arm(BtConstants.L2CAP_TIMEOUT_MS, timedOut) { runCatching { socket.close() } }
@@ -69,15 +81,15 @@ internal class L2capTransport(
         } catch (error: Exception) {
             Log.w(TRANSPORT_TAG, "L2CAP connect failed secure=$secure psm=$psm", error)
             runCatching { socket.close() }
-            return null
+            return LinkOpenResult.Failed("L2CAP 连接失败", error)
         } finally {
             cancel()
         }
         if (timedOut.get()) {
             runCatching { socket.close() }
-            return null
+            return LinkOpenResult.Failed("L2CAP 连接超时")
         }
-        return SocketLinkStream(socket)
+        return LinkOpenResult.Connected(SocketLinkStream(socket))
     }
 }
 
@@ -89,16 +101,17 @@ internal class RfcommTransport(
     private val adapter: () -> BluetoothAdapter?,
     private val resolveClassicDevice: (String) -> BluetoothDevice?,
 ) : LinkTransport {
-    override fun open(device: BtDeviceInfo): LinkStream? {
-        val localAdapter = adapter() ?: return null
-        val remote = resolveClassicDevice(device.address) ?: return null
+    override fun open(device: BtDeviceInfo): LinkOpenResult {
+        val localAdapter = adapter() ?: return LinkOpenResult.Failed("蓝牙适配器不可用")
+        val remote = resolveClassicDevice(device.address)
+            ?: return LinkOpenResult.Failed("找不到目标设备")
         runCatching { localAdapter.cancelDiscovery() }
         val socket = try {
             if (secure) remote.createRfcommSocketToServiceRecord(service)
             else remote.createInsecureRfcommSocketToServiceRecord(service)
         } catch (error: Exception) {
             Log.w(TRANSPORT_TAG, "RFCOMM create failed ${service.toString().take(8)}", error)
-            return null
+            return LinkOpenResult.Failed("RFCOMM 创建失败", error)
         }
         val timedOut = AtomicBoolean(false)
         val cancel = LinkDeadline.arm(BtConstants.RFCOMM_TIMEOUT_MS, timedOut) { runCatching { socket.close() } }
@@ -107,15 +120,15 @@ internal class RfcommTransport(
         } catch (error: Exception) {
             Log.w(TRANSPORT_TAG, "RFCOMM connect failed ${service.toString().take(8)}", error)
             runCatching { socket.close() }
-            return null
+            return LinkOpenResult.Failed("RFCOMM 连接失败", error)
         } finally {
             cancel()
         }
         if (timedOut.get()) {
             runCatching { socket.close() }
-            return null
+            return LinkOpenResult.Failed("RFCOMM 连接超时")
         }
-        return SocketLinkStream(socket)
+        return LinkOpenResult.Connected(SocketLinkStream(socket))
     }
 }
 
@@ -126,26 +139,28 @@ internal class GattTransport(
 ) : LinkTransport {
     override val channel: LinkChannel = LinkChannel.BLE_GATT
 
-    override fun open(device: BtDeviceInfo): LinkStream? {
-        val remote = resolveBleDevice(device.address) ?: return null
+    override fun open(device: BtDeviceInfo): LinkOpenResult {
+        val remote = resolveBleDevice(device.address)
+            ?: return LinkOpenResult.Failed("找不到目标设备")
         val client = GattClientChannel(context, remote) { message ->
             Log.i(TRANSPORT_TAG, "GATT: $message")
         }
         if (!client.start()) {
             client.close()
-            return null
+            return LinkOpenResult.Failed("GATT 客户端启动失败")
         }
         val stream = try {
             client.awaitStream()
         } catch (_: InterruptedException) {
             client.close()
-            return null
+            return LinkOpenResult.Failed("GATT 等待连接被中断")
         }
         if (stream == null) {
-            Log.w(TRANSPORT_TAG, "GATT stream unavailable: ${client.problem()}")
+            val problem = client.problem()
+            Log.w(TRANSPORT_TAG, "GATT stream unavailable: $problem")
             client.close()
-            return null
+            return LinkOpenResult.Failed("GATT 未建立：$problem")
         }
-        return stream
+        return LinkOpenResult.Connected(stream)
     }
 }

@@ -463,7 +463,14 @@ class LinkManager(
                 index++
                 host.onProgress("第 $index 个通道：正在尝试 ${channel.label}…")
                 val connection = try {
-                    transport.open(info)?.let { openConnection(it, channel, dialer = true) }
+                    when (val opened = transport.open(info)) {
+                        is LinkOpenResult.Connected ->
+                            openConnection(opened.stream, channel, dialer = true)
+                        is LinkOpenResult.Failed -> {
+                            Log.w(tag, "channel $channel failed: ${opened.reason}", opened.cause)
+                            null
+                        }
+                    }
                 } catch (error: Exception) {
                     Log.w(tag, "channel $channel failed", error)
                     null
