@@ -241,7 +241,11 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
             return "${peer.model} · ${peer.app}"
         }
         state.lastError?.let { return it }
-        return "本机：${state.localName} · v$appVersion"
+        return if (state.listening) {
+            "RFCOMM 服务已启动 · ${state.localName} · v$appVersion"
+        } else {
+            "监听未启动 · ${state.localName} · v$appVersion"
+        }
     }
 }
 

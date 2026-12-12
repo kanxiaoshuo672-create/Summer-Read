@@ -197,6 +197,7 @@ class BtEngine private constructor(context: Context) {
                     Log.i("SummerBT", "SDP ${device?.address}: ${uuids?.joinToString()}")
                     val ours = BtConstants.SERVICE_UUID
                     val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+                    val short = uuids?.joinToString(",") { it.toString().take(8) }.orEmpty()
                     val text = when {
                         uuids.isNullOrEmpty() ->
                             "SDP 未返回服务：手表可能未监听，或只支持 BLE"
@@ -209,7 +210,7 @@ class BtEngine private constructor(context: Context) {
                         else ->
                             "SDP 未发现 SummerRead/SPP（${uuids.size} 项），可能不支持经典蓝牙"
                     }
-                    notice(text)
+                    notice(if (short.isEmpty()) text else "$text [$short]")
                 }
             }
         }
