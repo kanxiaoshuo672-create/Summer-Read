@@ -3,6 +3,7 @@ package com.dsh.watchreader.epub
 import com.dsh.watchreader.diagnostics.AppLog
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -17,6 +18,9 @@ import java.util.zip.ZipFile
 internal class EpubArchive(file: File) : Closeable {
     private companion object {
         const val TAG = "EpubArchive"
+
+        /** OPF、container.xml、NCX、nav 和 CSS 的读取上限；正文/图片走流式路径。 */
+        const val MAX_BUFFERED_ENTRY_BYTES = 8L * 1024L * 1024L
     }
 
     private val zip = ZipFile(file)
@@ -32,9 +36,16 @@ internal class EpubArchive(file: File) : Closeable {
         return zip.getInputStream(target)
     }
 
-    fun read(path: String): ByteArray? {
+    /**
+     * 读取小型元数据/CSS/导航文件。OPF/NCX/nav 和样式表是可控的 EPUB 内部资源，
+     * 不能让一个异常大的 entry 在解析前就把整个文件读进内存。
+     */
+    fun read(path: String, limit: Long = MAX_BUFFERED_ENTRY_BYTES): ByteArray? {
         val target = entry(path) ?: return null
-        return zip.getInputStream(target).use { it.readBytes() }
+        if (target.size > limit) throw IOException("EPUB 资源过大：$path")
+        val bytes = zip.getInputStream(target).use { it.readBytes() }
+        if (bytes.size > limit) throw IOException("EPUB 资源过大：$path")
+        return bytes
     }
 
     private fun entry(path: String): ZipEntry? {

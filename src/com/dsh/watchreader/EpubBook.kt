@@ -75,7 +75,12 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     }
 
     private fun parseNcx(path: String, titles: MutableMap<String, String>) {
-        val bytes = archive.read(path) ?: return
+        val bytes = try {
+            archive.read(path) ?: return
+        } catch (error: Exception) {
+            AppLog.d("EpubBook", "ncx unreadable ${AppLog.errorClass(error)}")
+            return
+        }
         try {
             for ((key, value) in EpubNavigation.parseNcx(ByteArrayInputStream(bytes), path)) {
                 if (key !in titles) titles[key] = value
@@ -86,7 +91,12 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     }
 
     private fun parseNav(path: String, titles: MutableMap<String, String>) {
-        val bytes = archive.read(path) ?: return
+        val bytes = try {
+            archive.read(path) ?: return
+        } catch (error: Exception) {
+            AppLog.d("EpubBook", "nav unreadable ${AppLog.errorClass(error)}")
+            return
+        }
         try {
             for ((key, value) in EpubNavigation.parseNav(ByteArrayInputStream(bytes), path)) {
                 if (key !in titles) titles[key] = value

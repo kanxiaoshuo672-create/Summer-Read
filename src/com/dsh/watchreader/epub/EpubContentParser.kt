@@ -47,7 +47,12 @@ internal class EpubContentParser(
 
     private fun externalCss(path: String): List<CssRule> {
         cssCache[path]?.let { return it.rules }
-        val bytes = archive.read(path) ?: return emptyList()
+        val bytes = try {
+            archive.read(path) ?: return emptyList()
+        } catch (_: Exception) {
+            // 单个超大/损坏样式表不能让整章失败；正文仍按内联/默认样式渲染。
+            return emptyList()
+        }
         val rules = mutableListOf<CssRule>()
         EpubCssParser.parse(String(bytes, Charsets.UTF_8), rules, checkCancelled)
         val size = bytes.size
