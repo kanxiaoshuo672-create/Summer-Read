@@ -21,7 +21,7 @@ object BtConstants {
     const val WINDOW_CHUNKS = 8
     const val ACK_EVERY_CHUNKS = 4
 
-    const val CONNECT_TIMEOUT_MS = 15_000L
+    const val CONNECT_TIMEOUT_MS = 10_000L
     const val HANDSHAKE_TIMEOUT_MS = 8_000L
     const val SETTLE_MS = 700L
     const val ACK_TIMEOUT_MS = 8_000L

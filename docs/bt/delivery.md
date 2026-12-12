@@ -23,8 +23,8 @@ APK 也复制到了手机上：
 最终 SHA-256：
 
 ```text
-aa80dd6341f45cb4233728741ba95d0e6764c1c2e4c2537f6fdb02eee17e18f5  summerread-9.1.0.apk
-ca6923d3c2dac38c20f52803a686a9ede2bf533da5e91818d27fd362c7a27dcc  summerlink-1.0.apk
+6a3e5504fdcbfe00e25c694ffbe2da8cc4429412a5cf19d9ae556cd47d748650  summerread-9.1.0.apk
+11c0d18bc8b88b054a2e4a00588a52c8b056bde724d98f3bcb203ac38fd5621c  summerlink-1.0.apk
 ```
 
 ## 2. 安装

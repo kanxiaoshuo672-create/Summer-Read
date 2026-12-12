@@ -4,6 +4,7 @@ import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
 import android.content.Context
+import android.util.Log
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -34,6 +35,7 @@ class ConnectionManager(
     }
 
     private val appContext = context.applicationContext
+    private val tag = "SummerBT"
     private val pool = Executors.newCachedThreadPool { runnable ->
         Thread(runnable, "srbt-conn").apply { isDaemon = true }
     }
@@ -165,24 +167,17 @@ class ConnectionManager(
     private fun dial(adapter: BluetoothAdapter, address: String, generation: Int) {
         var socket: BluetoothSocket? = null
         try {
-            runCatching { adapter.cancelDiscovery() }
             val device = try {
                 adapter.getRemoteDevice(address)
-            } catch (error: IllegalArgumentException) {
+            } catch (_: IllegalArgumentException) {
                 host.onError("设备地址无效")
                 return
             }
-            socket = device.createRfcommSocketToServiceRecord(BtConstants.SERVICE_UUID)
-            val connectFlag = AtomicBoolean(false)
-            val cancel = armTimeout(socket, BtConstants.CONNECT_TIMEOUT_MS, connectFlag) {
-                host.onError("连接超时，请确认对方已打开蓝牙接收")
+            socket = openRfcomm(adapter, device) ?: return
+            if (generation != connectGeneration.get()) {
+                runCatching { socket.close() }
+                return
             }
-            try {
-                socket.connect()
-            } finally {
-                cancel()
-            }
-            if (connectFlag.get()) return
 
             val hello = Hello(
                 protocol = BtConstants.PROTOCOL_VERSION,
@@ -193,10 +188,6 @@ class ConnectionManager(
                 role = BtConstants.ROLE_DIALER,
             )
             updatePhase(ConnectionPhase.HANDSHAKING)
-            val handshakeFlag = AtomicBoolean(false)
-            val hsCancel = armTimeout(socket, BtConstants.HANDSHAKE_TIMEOUT_MS, handshakeFlag) {
-                host.onError("蓝牙握手超时")
-            }
             val remote: Hello
             try {
                 FrameCodec.write(socket.outputStream, MessageType.HELLO, Messages.encodeHello(hello))
@@ -206,17 +197,20 @@ class ConnectionManager(
                 if (remote.protocol != BtConstants.PROTOCOL_VERSION) {
                     throw BtProtocolException("协议版本不一致")
                 }
-            } finally {
-                hsCancel()
+            } catch (error: BtProtocolException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(tag, "handshake read/write failed", error)
+                throw BtProtocolException("已连上手表但握手失败，请确认两端都是 9.1.0 且协议一致")
             }
             if (remote.deviceId == identity.deviceId) {
                 throw BtProtocolException("不能连接本机")
             }
-            val peer = BtPeer(remote.deviceId, remote.name, remote.model, remote.app, address)
             if (generation != connectGeneration.get()) {
-                socket.close()
+                runCatching { socket.close() }
                 return
             }
+            val peer = BtPeer(remote.deviceId, remote.name, remote.model, remote.app, address)
             val connection = PeerConnection(
                 socket,
                 peer,
@@ -226,17 +220,62 @@ class ConnectionManager(
             addCandidate(connection, generation)
         } catch (error: Exception) {
             runCatching { socket?.close() }
-            if (error is BtProtocolException) {
-                host.onError(error.message ?: "蓝牙协议错误")
-            } else if (error is SecurityException) {
-                host.onError("蓝牙权限被拒绝")
-            } else {
-                host.onError("连接失败：${error.message ?: "IO 错误"}")
+            Log.w(tag, "dial failed: ${error.javaClass.simpleName}", error)
+            val message = when (error) {
+                is BtProtocolException -> error.message ?: "蓝牙协议错误"
+                is SecurityException -> "蓝牙权限被拒绝"
+                else -> "连接失败：请确认手表已打开「蓝牙传书 → 允许连接」，且两端已在系统蓝牙中配对"
             }
+            host.onError(message)
             updatePhase(if (listening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE)
         } finally {
             connecting = false
         }
+    }
+
+    /**
+     * SDP records can be stale right after the remote app starts listening. Retry once with a
+     * fresh socket instead of surfacing Android's raw "read failed, socket might closed" string.
+     */
+    private fun openRfcomm(adapter: BluetoothAdapter, device: android.bluetooth.BluetoothDevice): BluetoothSocket? {
+        var lastError: Exception? = null
+        for (attempt in 0 until 2) {
+            var candidate: BluetoothSocket? = null
+            val flag = AtomicBoolean(false)
+            var timedOut = false
+            try {
+                runCatching { adapter.cancelDiscovery() }
+                candidate = device.createRfcommSocketToServiceRecord(BtConstants.SERVICE_UUID)
+                val cancel = armTimeout(candidate, BtConstants.CONNECT_TIMEOUT_MS, flag) {
+                    Log.w(tag, "connect timeout attempt=$attempt")
+                }
+                try {
+                    candidate.connect()
+                } finally {
+                    cancel()
+                }
+                if (!flag.get()) return candidate
+                runCatching { candidate.close() }
+            } catch (error: Exception) {
+                lastError = error
+                timedOut = flag.get()
+                runCatching { candidate?.close() }
+                Log.w(tag, "connect attempt=$attempt failed timedOut=$timedOut", error)
+            }
+            // A real timeout means the peer is unreachable; a second 10 s wait only makes the
+            // UI feel hung. Retry quickly only when SDP failed fast.
+            if (timedOut) break
+            if (attempt == 0) {
+                try {
+                    Thread.sleep(900L)
+                } catch (_: InterruptedException) {
+                    return null
+                }
+            }
+        }
+        Log.w(tag, "rfcomm open failed", lastError)
+        host.onError("连接失败：请确认手表已打开「蓝牙传书 → 允许连接」，且手表支持经典蓝牙 RFCOMM")
+        return null
     }
 
     private fun respond(socket: BluetoothSocket) {
@@ -284,6 +323,7 @@ class ConnectionManager(
             addCandidate(connection)
         } catch (error: Exception) {
             runCatching { socket.close() }
+            Log.w(tag, "respond failed: ${error.javaClass.simpleName}", error)
             // A rejected duplicate or a scanner probe is not worth surfacing as an app error.
             if (error is BtProtocolException) {
                 host.onError(error.message ?: "蓝牙协议错误")
