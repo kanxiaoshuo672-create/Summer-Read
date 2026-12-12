@@ -194,6 +194,38 @@ class PreferenceStoresTest {
     }
 
     @Test
+    fun corruptPendingChunksAreDroppedInsteadOfInflatingStats() {
+        fake.values[ReadingPreferenceKeys.PENDING_CHUNKS] = """
+            [
+              {"id":"ok","book":"a.txt","seconds":10,"start":1000,"pct":5},
+              {"id":"huge","book":"a.txt","seconds":999999999,"start":1000,"pct":5},
+              {"id":"blank","book":"","seconds":10,"start":1000,"pct":5},
+              {"id":"badpct","book":"a.txt","seconds":10,"start":1000,"pct":101},
+              {"id":"badstart","book":"a.txt","seconds":10,"start":-1,"pct":5}
+            ]
+        """.trimIndent()
+        val pending = stores.sessions.pendingChunks()
+        assertEquals(1, pending.size)
+        assertEquals("ok", pending.single().id)
+    }
+
+    @Test
+    fun recordReadingRejectsBlankBookAndPerDayOverflowWithoutPartialWrite() {
+        assertFalse(stores.statistics.recordReading("", 30, 1000, nowMs = 31_000))
+        val zone = ZoneId.of("Asia/Shanghai")
+        val start = ZonedDateTime.of(2026, 12, 9, 12, 0, 0, 0, zone).toInstant().toEpochMilli()
+        fake.values["d:2026-12-09"] = Int.MAX_VALUE - 5
+        assertFalse(
+            stores.statistics.recordReading(
+                "a.txt", 10, start, nowMs = start + 10_000, zone = zone,
+            ),
+        )
+        assertEquals(0, stores.statistics.totalSeconds())
+        assertEquals(0, stores.statistics.bookSeconds("a.txt"))
+        assertEquals(Int.MAX_VALUE - 5, stores.statistics.daySeconds("2026-12-09"))
+    }
+
+    @Test
     fun sessionMarkerAndLastBookUseLegacyKeys() {
         assertTrue(stores.sessions.start("a.txt"))
         assertEquals("a.txt", stores.sessions.resumeBook())

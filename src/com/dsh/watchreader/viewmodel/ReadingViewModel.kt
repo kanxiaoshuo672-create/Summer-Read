@@ -76,6 +76,13 @@ internal class ReadingViewModel(
 
     private var checkpointJob: Job? = null
 
+    /**
+     * ViewModel 清理后仍可能有 ReaderView 的延迟回调/滚动消息；它们不能再写旧书
+     * 的进度，否则用户切到新书后会被旧位置覆盖。
+     */
+    @Volatile
+    private var acceptingSaves = true
+
     /** 表冠调速的未落盘草稿；null 表示没有待写值。 */
     private var draftAutoSpeed: Int? = null
 
@@ -190,6 +197,7 @@ internal class ReadingViewModel(
     fun saveDurable(offset: Int, atEnd: Boolean) = save(offset, atEnd, durable = true)
 
     private fun save(offset: Int, atEnd: Boolean, durable: Boolean) {
+        if (!acceptingSaves) return
         rememberOffset(offset)
         val pct = percent(offset, atEnd)
         session.notePercent(pct)
@@ -232,6 +240,7 @@ internal class ReadingViewModel(
     }
 
     fun startSession() {
+        if (!acceptingSaves) return
         // 不在这里覆盖 beginReading 记下的开卷百分比：首次排版前 chapterChars 还是 0，
         // 按章首算会低估，反而把本章已读部分算成新进度。
         if (!session.start()) {
@@ -316,6 +325,9 @@ internal class ReadingViewModel(
                 AppLog.w(TAG, "cleanup before book close failed ${AppLog.errorClass(error)}")
             }
         } finally {
+            // 清理时最后一次 saveDurable 已经完成；之后到达的滚动/跳章回调只允许
+            // 被丢弃，不能再写旧书进度。
+            acceptingSaves = false
             ReadingSessionRegistry.unregisterOpen()
             releaseBook()
         }

@@ -1,5 +1,6 @@
 package com.dsh.watchreader.data.preferences
 
+import com.dsh.watchreader.Limits
 import com.dsh.watchreader.ReadingDays
 import org.json.JSONArray
 import java.time.ZoneId
@@ -219,6 +220,7 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
         percent: Int = -1,
     ): Boolean {
         if (seconds <= 0) return true
+        if (book.isBlank() || book.length > Limits.MAX_READING_BOOK_NAME) return false
         val start = if (startWallMs <= 0 || startWallMs > nowMs) nowMs - seconds * 1000L else startWallMs
         var rejected = false
         var alreadyApplied = false
@@ -228,21 +230,32 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
                 alreadyApplied = true
                 return@transaction
             }
-            val total = prefs.getInt(ReadingPreferenceKeys.TOTAL_SECONDS, 0)
+            val total = prefs.getInt(ReadingPreferenceKeys.TOTAL_SECONDS, 0).coerceAtLeast(0)
             val bookKey = ReadingPreferenceKeys.BOOK_SECONDS_PREFIX + book
-            val currentBook = prefs.getInt(bookKey, 0)
+            val currentBook = prefs.getInt(bookKey, 0).coerceAtLeast(0)
             if (total > Int.MAX_VALUE - seconds || currentBook > Int.MAX_VALUE - seconds) {
                 rejected = true
                 return@transaction
             }
             val parts = ReadingDays.split(start, seconds, zone)
+            // 先检查所有会累加的目标键，再写 Editor；避免某一天溢出时留下部分更新。
+            for ((key, part) in parts) {
+                val dayKey = ReadingPreferenceKeys.DAY_PREFIX + key
+                val dayBookKey = ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX + key + "|" + book
+                val day = prefs.getInt(dayKey, 0).coerceAtLeast(0)
+                val dayBook = prefs.getInt(dayBookKey, 0).coerceAtLeast(0)
+                if (day > Int.MAX_VALUE - part || dayBook > Int.MAX_VALUE - part) {
+                    rejected = true
+                    return@transaction
+                }
+            }
             editor.putInt(ReadingPreferenceKeys.TOTAL_SECONDS, total + seconds)
             editor.putInt(bookKey, currentBook + seconds)
             for ((key, part) in parts) {
                 val dayKey = ReadingPreferenceKeys.DAY_PREFIX + key
-                editor.putInt(dayKey, prefs.getInt(dayKey, 0) + part)
                 val dayBookKey = ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX + key + "|" + book
-                editor.putInt(dayBookKey, prefs.getInt(dayBookKey, 0) + part)
+                editor.putInt(dayKey, prefs.getInt(dayKey, 0).coerceAtLeast(0) + part)
+                editor.putInt(dayBookKey, prefs.getInt(dayBookKey, 0).coerceAtLeast(0) + part)
             }
             recordProgress(prefs, editor, book, percent, parts, seconds)
             if (chunkId != null) {
@@ -286,7 +299,7 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
             }
             if (share > 0) {
                 val key = ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX + entry.key + "|" + book
-                editor.putInt(key, prefs.getInt(key, 0) + share)
+                editor.putInt(key, prefs.getInt(key, 0).coerceAtLeast(0) + share)
             }
             remaining -= share
         }

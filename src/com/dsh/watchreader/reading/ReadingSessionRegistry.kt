@@ -30,8 +30,13 @@ internal object ReadingSessionRegistry {
     /** 阅读器（含菜单/目录/设置页）是否还持有打开的书籍。 */
     fun hasOpenReader(): Boolean = openReaders.get() > 0
 
-    fun register(session: ReadingSessionCheckpoint) {
-        active.set(session)
+    /**
+     * 只允许一个计时中的会话。返回 false 表示另一个会话仍在运行：调用方必须停止
+     * 新会话，避免备份/恢复只 checkpoint 到其中一个、另一个时长静默丢失。
+     */
+    fun register(session: ReadingSessionCheckpoint): Boolean {
+        if (active.compareAndSet(null, session)) return true
+        return active.get() === session
     }
 
     fun unregister(session: ReadingSessionCheckpoint) {

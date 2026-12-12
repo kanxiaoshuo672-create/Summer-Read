@@ -48,20 +48,28 @@ internal class ReaderSessionCoordinator(
 
     /** 开始/恢复计时；会先重放上次崩溃遗留的增量。返回 false 表示结算未确认。 */
     fun start(): Boolean = synchronized(lock) {
-        if (clock.isRunning()) return true
+        if (clock.isRunning()) {
+            if (registered) return true
+            if (!ReadingSessionRegistry.register(this)) return false
+            registered = true
+            return true
+        }
         val recovered = recoverLocked() && flushUnwrittenLocked()
         if (!baselineWritten && positionPercent in 0..100) {
             statistics.ensureLastPercent(book, positionPercent)
             baselineWritten = true
         }
         refreshJournalLocked()
-        if (recovered && clock.start()) {
-            if (!registered) {
-                registered = true
-                ReadingSessionRegistry.register(this)
-            }
-            return true
+        if (!recovered) return false
+        if (!registered) {
+            // 先占住全局唯一计时槽，再启动时钟；两个书籍同时 start 时后一个失败，
+            // 不会出现“两个会话都在计时、备份只结算其中一个”的静默丢时长。
+            if (!ReadingSessionRegistry.register(this)) return false
+            registered = true
         }
+        if (clock.start()) return true
+        ReadingSessionRegistry.unregister(this)
+        registered = false
         return false
     }
 

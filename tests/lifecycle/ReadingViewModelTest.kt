@@ -86,6 +86,18 @@ class ReadingViewModelTest {
     }
 
     @Test
+    fun lateSaveAfterClearCannotOverwriteProgress() {
+        owner.clear()
+        assertTrue(awaitClosed())
+        val before = events.toList()
+
+        model.save(999, atEnd = true)
+        model.saveDurable(999)
+
+        assertEquals("closed ViewModel must ignore stale callbacks", before, events)
+    }
+
+    @Test
     fun explicitReleaseAfterClearIsIdempotent() {
         owner.clear()
         assertTrue(awaitClosed())

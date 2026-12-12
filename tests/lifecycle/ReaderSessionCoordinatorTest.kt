@@ -8,6 +8,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.After
 import org.junit.Test
 
 class ReaderSessionCoordinatorTest {
@@ -15,6 +17,16 @@ class ReaderSessionCoordinatorTest {
     private var wall = 1_000L
     private val fake = FakeSharedPreferences()
     private val stores = ReaderStores.withAccess(PreferenceFiles.of(fake))
+
+    @Before
+    fun resetRegistry() {
+        ReadingSessionRegistry.resetForTest()
+    }
+
+    @After
+    fun clearRegistry() {
+        ReadingSessionRegistry.resetForTest()
+    }
 
     private fun coordinator(
         clock: ReadingSessionClock = ReadingSessionClock({ uptime }, { wall }),
@@ -78,6 +90,8 @@ class ReaderSessionCoordinatorTest {
         assertEquals(1, stores.sessions.pendingChunks().size)
         assertEquals("persisted and in-memory copies must not double count", 10, first.readingSeconds(0))
 
+        // 模拟进程重启：旧进程的全局计时槽不会保留。
+        ReadingSessionRegistry.resetForTest()
         val second = coordinator(ReadingSessionClock({ uptime }, { wall }))
         assertTrue(second.start())
         assertEquals(10, stores.statistics.totalSeconds())
@@ -97,6 +111,30 @@ class ReaderSessionCoordinatorTest {
         assertTrue(stores.sessions.pendingChunks().isEmpty())
         session.end()
         assertEquals(12, stores.statistics.totalSeconds())
+    }
+
+    @Test
+    fun secondConcurrentSessionIsRejectedUntilFirstEnds() {
+        val first = coordinator()
+        assertTrue(first.open())
+        assertTrue(first.start())
+
+        val second = ReaderSessionCoordinator(
+            "b.txt",
+            stores.statistics,
+            stores.sessions,
+            ReadingSessionClock({ uptime }, { wall }),
+        ) { "second-${fake.commits}" }
+        assertTrue(second.open())
+        assertFalse("only one timer may own the registry", second.start())
+        assertTrue(first.isRunning())
+
+        assertTrue(first.end())
+        assertTrue(second.start())
+        uptime += 5_000
+        wall += 5_000
+        assertTrue(second.end())
+        assertEquals(5, stores.statistics.bookSeconds("b.txt"))
     }
 
     @Test

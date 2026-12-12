@@ -1,5 +1,6 @@
 package com.dsh.watchreader.data.preferences
 
+import com.dsh.watchreader.Limits
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -53,7 +54,13 @@ internal class ReadingSessionStore(private val access: PreferenceAccess) {
     }
 
     fun appendPending(chunk: PendingReadingChunk): Boolean {
-        if (chunk.seconds <= 0 || chunk.id.isBlank()) return false
+        if (chunk.seconds !in 1..MAX_CHUNK_SECONDS || chunk.id.isBlank() ||
+            chunk.id.length > MAX_CHUNK_ID || chunk.book.isBlank() ||
+            chunk.book.length > Limits.MAX_READING_BOOK_NAME ||
+            chunk.startWallMs < 0L || chunk.percent !in -1..100
+        ) {
+            return false
+        }
         return access.transaction { prefs, editor ->
             val chunks = decodePending(prefs.getString(ReadingPreferenceKeys.PENDING_CHUNKS, null))
                 .filterNot { it.id == chunk.id }
@@ -99,12 +106,16 @@ internal class ReadingSessionStore(private val access: PreferenceAccess) {
             val array = JSONArray(raw)
             (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
-                val id = item.optString("id", "").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val book = item.optString("book", "").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val seconds = item.optInt("seconds", 0).takeIf { it > 0 } ?: return@mapNotNull null
-                PendingReadingChunk(
-                    id, book, seconds, item.optLong("start", 0L), item.optInt("pct", -1),
-                )
+                val id = item.optString("id", "")
+                    .takeIf { it.isNotBlank() && it.length <= MAX_CHUNK_ID } ?: return@mapNotNull null
+                val book = item.optString("book", "")
+                    .takeIf { it.isNotBlank() && it.length <= Limits.MAX_READING_BOOK_NAME }
+                    ?: return@mapNotNull null
+                val seconds = item.optInt("seconds", 0)
+                    .takeIf { it in 1..MAX_CHUNK_SECONDS } ?: return@mapNotNull null
+                val start = item.optLong("start", 0L).takeIf { it >= 0L } ?: return@mapNotNull null
+                val percent = item.optInt("pct", -1).takeIf { it in -1..100 } ?: return@mapNotNull null
+                PendingReadingChunk(id, book, seconds, start, percent)
             }
         } catch (_: Exception) {
             emptyList()
@@ -113,5 +124,9 @@ internal class ReadingSessionStore(private val access: PreferenceAccess) {
 
     private companion object {
         const val MAX_PENDING = 32
+        const val MAX_CHUNK_ID = 128
+
+        /** 正常每 60 秒 checkpoint 一次；单条日志超过一天只可能是损坏/伪造数据。 */
+        const val MAX_CHUNK_SECONDS = 24 * 60 * 60
     }
 }
