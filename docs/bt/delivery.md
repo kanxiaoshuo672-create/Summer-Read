@@ -24,7 +24,7 @@ APK 也复制到了手机上：
 
 ```text
 aa80dd6341f45cb4233728741ba95d0e6764c1c2e4c2537f6fdb02eee17e18f5  summerread-9.1.0.apk
-0e3d4895485c662131052efa1395b6f766949fe25988d2a37632cb638ed02b00  summerlink-1.0.apk
+ca6923d3c2dac38c20f52803a686a9ede2bf533da5e91818d27fd362c7a27dcc  summerlink-1.0.apk
 ```
 
 ## 2. 安装
@@ -80,7 +80,8 @@ export ANDROID_HOME=/root/workspace/.summer-read-toolchain/sdk
 export DSH_AAPT2=/root/workspace/.summer-read-toolchain/arm-bin/aapt2
 
 ./gradlew :btcore:testDebugUnitTest --offline
-./gradlew :assembleStandardRelease :phone:assembleRelease --offline
+./gradlew :assembleStandardRelease :phone:assembleRelease
+# 手机端首次构建需要联网下载 Compose Material3；依赖缓存后可加 --offline
 ./build.sh
 ./build-phone.sh
 ```
@@ -97,7 +98,9 @@ export DSH_AAPT2=/root/workspace/.summer-read-toolchain/arm-bin/aapt2
 - 16 KiB 分块、累计 ACK、窗口流控、CRC32、SHA-256；
 - 任务持久化、安全偏移续传、暂停/取消/重试；
 - 两端前台服务、通知入口；
-- 手表 466×466 自绘页面、手机 Material 3 页面；
+- 手表 466×466 自绘页面、手机 Compose Material 3 Expressive 页面；
+- 手机端使用 `androidx.compose.material3:material3:1.5.0-alpha01`（兼容当前
+  AGP 8.12 / compileSdk 36 的 Expressive 版本；稳定版 1.5.0 需要 AGP 9.1 / SDK 37）；
 - 手表入库不覆盖、书架刷新；
 - 24 项 JVM 单元测试；
 - 两个正式签名 APK。

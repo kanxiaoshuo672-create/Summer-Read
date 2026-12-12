@@ -53,7 +53,29 @@
 | 同名文件 | 不覆盖 | 手表加 `-1` 后缀；手机由 MediaStore 生成 `(1)` |
 | 大文件 | 耗时长、发热 | 单文件上限 256 MiB；手表按格式限制（TXT 32 MiB、EPUB 200 MiB） |
 
-## 5. 与现有功能的关系
+## 5. 手机端 Compose 版本
+
+Summer Link 使用 Jetpack Compose + 官方 Material 3 Expressive：
+
+- `androidx.compose.runtime:runtime:1.9.0`
+- `androidx.compose.ui:ui:1.8.2`
+- `androidx.compose.foundation:foundation:1.8.1`
+- `androidx.compose.material3:material3:1.5.0-alpha01`
+- Kotlin Compose 编译器插件 2.2.21
+
+选择 `1.5.0-alpha01` 不是随意的：它是包含 `MaterialExpressiveTheme`、
+`LinearWavyProgressIndicator` 等 Expressive API，同时 AAR 元数据仍允许
+AGP 8.6+/compileSdk 35+ 的最后一个版本。稳定版 `1.5.0` 要求 AGP 9.1.0+ 和
+compileSdk 37；当前工程是 AGP 8.12.3 / compileSdk 36，直接升稳定版会牵动整个
+手表工程（Gradle、Kotlin、SDK 37），本次没有做这项迁移。
+
+因此：
+
+- 当前手机端是 Compose Material3 Expressive，但依赖的是 alpha 版；
+- 如果以后把工程升级到 AGP 9.1 / SDK 37，应把 material3 换成 1.5.0 稳定版并重测；
+- 手表端仍是 466×466 自绘 M3E，不使用 Compose，两者独立维护。
+
+## 6. 与现有功能的关系
 
 - 阅读、排版、EPUB/TXT 导入、书架、统计、备份、二维码传书均未重写；
 - 只在“导入书籍”页新增“蓝牙传书”入口；

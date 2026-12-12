@@ -33,7 +33,7 @@
 | 产物 | 大小 | 签名 | 说明 |
 | --- | --- | --- | --- |
 | `summerread-9.1.0.apk` | 约 1.7 MiB | APK Signature Scheme v3 | 手表端，包名 `github.summer_moon.dsh`，SHA-256 `aa80dd63…7e18f5` |
-| `summerlink-1.0.apk` | 约 1.5 MiB | APK Signature Scheme v3 | 手机伴侣端，包名 `github.summer_moon.link`，SHA-256 `0e3d4895…02b00` |
+| `summerlink-1.0.apk` | 约 1.1 MiB | APK Signature Scheme v3 | 手机伴侣端，包名 `github.summer_moon.link`，SHA-256 `ca6923d3…27dcc` |
 
 构建命令：
 
@@ -44,7 +44,8 @@ export ANDROID_HOME=/root/workspace/.summer-read-toolchain/sdk
 export DSH_AAPT2=/root/workspace/.summer-read-toolchain/arm-bin/aapt2
 
 ./gradlew :btcore:testDebugUnitTest :assembleStandardRelease :phone:assembleRelease \
-  --offline -Pandroid.aapt2FromMavenOverride="$DSH_AAPT2"
+  -Pandroid.aapt2FromMavenOverride="$DSH_AAPT2"
+# 手机端首次构建需要联网拉取 Compose Material3 依赖；之后可加 --offline。
 ./build.sh
 ./build-phone.sh
 ```
@@ -107,7 +108,7 @@ R8 裁剪后的正式包通过 `apksigner verify`；两个 APK 都只使用 v3 �
 | 断点续传 / 持久化 | `TaskStore`、`ResumePolicy`、`FileChannel.force` 顺序 |
 | 暂停 / 取消 / 重试 | `PAUSE`、`CANCEL`、`retryTask()` |
 | 后台传输 | 两端 `connectedDevice` 前台服务 |
-| 手表圆屏 / 手机屏幕 | 自绘 466×466 页面 / 手机 Material 3 页面 |
+| 手表圆屏 / 手机屏幕 | 自绘 466×466 页面 / 手机 Compose Material 3 Expressive 页面 |
 | 书架刷新 | 手表发布后 `LibraryView.refreshShelfNow()`；回到书架时重建 |
 | 二维码传书不受影响 | 未修改 `TransferServer` / `UploadView`；新入口独立 |
 
