@@ -62,7 +62,7 @@ internal class EpubContentParser(
             return emptyList()
         }
         val rules = mutableListOf<CssRule>()
-        EpubCssParser.parse(String(bytes, Charsets.UTF_8), rules, checkCancelled, maxRules)
+        EpubCssParser.parse(String(bytes, Charsets.UTF_8), rules, checkCancelled, MAX_CSS_RULES_PER_CHAPTER)
         val size = bytes.size
         // Cache admission is bounded and never truncates source or changes cascade order.
         cssCache.putIfCacheable(path, CachedCss(rules, size), size)
@@ -111,7 +111,7 @@ internal class EpubContentParser(
                 XmlPullParser.END_TAG -> if (inStyle && EpubXml.lowerLocal(parser.name) == "style") {
                     EpubCssParser.parse(
                         sheet.toString(), rules, checkCancelled,
-                        MAX_CSS_RULES_PER_CHAPTER - rules.size,
+                        MAX_CSS_RULES_PER_CHAPTER,
                     )
                     inStyle = false
                 }

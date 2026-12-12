@@ -93,5 +93,8 @@ class EpubCssParserTest {
         EpubCssParser.parse("p { font-size: 1em } h1 { font-size: 2em }", rules, maxRules = 1)
         assertEquals(1, rules.size)
         assertEquals(listOf("p"), rules.single().selector.toList())
+        // maxRules 是“总规则上限”，已有规则不重置预算。
+        EpubCssParser.parse("h1 { font-size: 2em }", rules, maxRules = 1)
+        assertEquals(1, rules.size)
     }
 }
