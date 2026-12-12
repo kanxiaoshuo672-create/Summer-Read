@@ -99,7 +99,7 @@ export DSH_AAPT2=/root/workspace/.summer-read-toolchain/arm-bin/aapt2
 - 两端前台服务、通知入口；
 - 手表 466×466 自绘页面、手机 Material 3 页面；
 - 手表入库不覆盖、书架刷新；
-- 19 项 JVM 单元测试；
+- 24 项 JVM 单元测试；
 - 两个正式签名 APK。
 
 未完成 / 待真机：

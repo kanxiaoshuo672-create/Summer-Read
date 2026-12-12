@@ -13,7 +13,7 @@
 | 共享协议库编译 | 通过 |
 | 手表端 release 构建 / 签名 | 通过（v3 签名） |
 | 手机端 release 构建 / 签名 | 通过（v3 签名） |
-| JVM 单元测试 | 19 / 19 通过 |
+| JVM 单元测试 | 24 / 24 通过 |
 | APK 组件与权限静态检查 | 通过 |
 | 真实蓝牙 RFCOMM 连接 | **未执行：当前环境没有第二台设备** |
 | 双向 TXT / EPUB 真机传输 | **未执行** |
@@ -53,7 +53,7 @@ R8 裁剪后的正式包通过 `apksigner verify`；两个 APK 都只使用 v3 �
 
 ## 3. 自动化测试
 
-### 3.1 JVM 单元测试（19 项，全部通过）
+### 3.1 JVM 单元测试（24 项，全部通过）
 
 文件：`btcore/src/test/java/com/dsh/srbt/ProtocolTest.kt`
 
@@ -64,6 +64,7 @@ R8 裁剪后的正式包通过 `apksigner verify`；两个 APK 都只使用 v3 �
 | `DuplicateResolverTest` | 双方同时拨号时两端选择同一 socket、空列表与单候选 |
 | `MessageRoundTripTest` | VERIFIED 空字段、ACK round-trip、超长文本拒绝 |
 | `FileNamePolicyTest` | 目录穿越、Windows 路径、非法字符、扩展名白名单、长文件名截断、进度上限 |
+| `TaskStoreTest` | 任务 JSON 全字段/空值 round-trip、崩溃恢复保留偏移、临时文件偏短归零、完成态不重开、损坏 JSON 不崩溃 |
 
 运行：
 
@@ -71,11 +72,14 @@ R8 裁剪后的正式包通过 `apksigner verify`；两个 APK 都只使用 v3 �
 ./gradlew :btcore:testDebugUnitTest --offline
 ```
 
-结果：`19 tests completed, 0 failed`。
+结果：`24 tests completed, 0 failed`。
 
 ### 3.2 静态检查
 
 - `aapt2 dump badging`：两个 APK 的包名、versionCode、minSdk/targetSdk 正确。
+- 仪器冒烟测试 `DeviceSmokeRunner` 已扩展蓝牙检查：适配器存在、BtEngine 初始化、
+  任务持久化 round-trip、校验后入库、同名不覆盖；已构建
+  `SummerRead-standard-debug-androidTest.apk`，但**未执行**（无设备）。
 - `aapt2 dump xmltree`：`BtService` / `BtActionReceiver`（手表）与
   `LinkService` / `LinkActionReceiver`（手机）均已注册，
   `foregroundServiceType=connectedDevice`。
