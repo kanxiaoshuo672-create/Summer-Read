@@ -1,6 +1,7 @@
 package com.dsh.watchreader.viewmodel
 
 import android.net.Uri
+import com.dsh.watchreader.backup.BackupProgress
 import com.dsh.watchreader.backup.ReadingBackup
 import com.dsh.watchreader.backup.ReadingBackupFormat
 import com.dsh.watchreader.backup.ReadingBackupPreview
@@ -89,6 +90,45 @@ class BackupViewModelTest {
         val deadline = System.currentTimeMillis() + 5_000
         while (!predicate() && System.currentTimeMillis() < deadline) Thread.sleep(5)
         assertTrue("condition was not reached before timeout", predicate())
+    }
+
+    @Test
+    fun formatterFormatsBytesTimeAndProgress() {
+        assertEquals("0 B", BackupResultFormatter.formatBytes(0))
+        assertEquals("1.0 KB", BackupResultFormatter.formatBytes(1024))
+        assertEquals("1.5 MB", BackupResultFormatter.formatBytes(1024 * 1024 + 512 * 1024))
+        assertEquals("时间未知", BackupResultFormatter.formatTime(0))
+        assertTrue(BackupResultFormatter.formatTime(1_700_000_000_000L).contains("-"))
+
+        val label = BackupResultFormatter.progressLabel(
+            BackupProgress(
+                stage = "校验备份",
+                done = 1,
+                total = 2,
+                bytesDone = 1024,
+                bytesTotal = 2048,
+                label = "data/x.json",
+            ),
+        )
+        assertEquals("校验备份 1/2 · 1.0 KB/2.0 KB · data/x.json", label)
+    }
+
+    @Test
+    fun legacyPreviewKeepsV1Wording() {
+        val preview = ReadingBackupPreview(
+            format = ReadingBackupFormat.LEGACY,
+            backupId = null,
+            exportedAt = 0,
+            totalSeconds = 0,
+            dayCount = 2,
+            bookCount = 1,
+            progressCount = 0,
+            lastBookName = null,
+        )
+
+        val lines = BackupResultFormatter.legacyPreview(preview)
+        assertEquals("旧版 v1 · 仅阅读时长 · 时间未知", lines.first())
+        assertTrue(lines.any { it.contains("只恢复时长") })
     }
 
     @Test
