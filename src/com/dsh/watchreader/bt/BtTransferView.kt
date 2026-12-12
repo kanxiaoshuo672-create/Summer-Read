@@ -38,6 +38,7 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     private val backRect = RectF()
     private var unit = 0f
     private var offerDialog: AlertDialog? = null
+    private var autoListenAsked = false
 
     private val connectButton = transferButton(act, "连接手机", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
         act.setScreen(BtDevicesView(act))
@@ -75,14 +76,26 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
 
     override fun onShown() {
         engine.addListener(listener)
-        if (engine.wantsListening() && !engine.snapshot().listening && BtPermissions.canConnect(act)) {
-            BtService.start(act)
-            engine.startListening()
-        }
+        ensureAutoListen()
         refresh()
     }
 
-    override fun onResume() = refresh()
+    override fun onResume() {
+        ensureAutoListen()
+        refresh()
+    }
+
+    /** Opening this page means the user wants to pair; keep the RFCOMM server up by default. */
+    private fun ensureAutoListen() {
+        if (autoListenAsked) return
+        val state = engine.snapshot()
+        if (!state.adapterEnabled || !BtPermissions.canConnect(act)) return
+        autoListenAsked = true
+        if (!state.listening) {
+            BtService.start(act)
+            engine.startListening()
+        }
+    }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()

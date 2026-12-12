@@ -261,6 +261,13 @@ private fun DevicesPage(activity: MainActivity) {
             }
         }
         item {
+            Text(
+                "首次连接：先在系统蓝牙中配对 → 手表打开「蓝牙传书」并点「允许连接」→ 回到手机连接。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = activity::toggleScan,
