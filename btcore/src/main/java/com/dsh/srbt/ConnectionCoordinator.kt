@@ -36,9 +36,12 @@ internal class ConnectionCoordinator(
 
     /** 开始一次主动连接：推进代数、进入 CONNECTING，返回本次连接的代数值。 */
     fun beginConnect(): Int {
-        connecting = true
-        val next = generation.incrementAndGet()
-        machine.moveTo(LinkState.CONNECTING)
+        val next: Int
+        synchronized(lock) {
+            connecting = true
+            next = generation.incrementAndGet()
+            machine.moveTo(LinkState.CONNECTING)
+        }
         publishPhase(force = true)
         return next
     }
@@ -194,9 +197,13 @@ internal class ConnectionCoordinator(
         publishPhase()
     }
 
-    /** 拨号梯子结束：没有成功候选就回到空闲，有活动连接则保持 CONNECTED。 */
-    fun finishConnect() {
+    /**
+     * 拨号梯子结束：没有成功候选就回到空闲，有活动连接则保持 CONNECTED。
+     * 代数已变化说明这次拨号已被新的连接/断开取代，不能再改状态。
+     */
+    fun finishConnect(generation: Int) {
         synchronized(lock) {
+            if (generation != this.generation.get()) return
             connecting = false
             when {
                 activeConnection != null -> machine.moveTo(LinkState.CONNECTED)
@@ -213,30 +220,36 @@ internal class ConnectionCoordinator(
     }
 
     fun markScanning(scanning: Boolean) {
-        if (scanning) {
-            if (machine.state == LinkState.DISCONNECTED) machine.moveTo(LinkState.SCANNING)
-        } else if (machine.state == LinkState.SCANNING) {
-            machine.moveTo(LinkState.DISCONNECTED)
+        synchronized(lock) {
+            if (scanning) {
+                if (machine.state == LinkState.DISCONNECTED) machine.moveTo(LinkState.SCANNING)
+            } else if (machine.state == LinkState.SCANNING) {
+                machine.moveTo(LinkState.DISCONNECTED)
+            }
         }
         publishPhase()
     }
 
     fun markTransferActive(active: Boolean) {
-        val changed = when {
-            active && machine.state == LinkState.CONNECTED -> machine.moveTo(LinkState.TRANSFERRING)
-            !active && machine.state == LinkState.TRANSFERRING -> machine.moveTo(LinkState.CONNECTED)
-            else -> false
+        val changed = synchronized(lock) {
+            when {
+                active && machine.state == LinkState.CONNECTED -> machine.moveTo(LinkState.TRANSFERRING)
+                !active && machine.state == LinkState.TRANSFERRING -> machine.moveTo(LinkState.CONNECTED)
+                else -> false
+            }
         }
         if (changed) publishPhase()
     }
 
     fun markReconnecting(reconnecting: Boolean) {
-        if (reconnecting) {
-            if (machine.state == LinkState.DISCONNECTED || machine.state == LinkState.SCANNING) {
-                machine.moveTo(LinkState.RECONNECTING)
+        synchronized(lock) {
+            if (reconnecting) {
+                if (machine.state == LinkState.DISCONNECTED || machine.state == LinkState.SCANNING) {
+                    machine.moveTo(LinkState.RECONNECTING)
+                }
+            } else if (machine.state == LinkState.RECONNECTING) {
+                machine.moveTo(LinkState.DISCONNECTED)
             }
-        } else if (machine.state == LinkState.RECONNECTING) {
-            machine.moveTo(LinkState.DISCONNECTED)
         }
         publishPhase()
     }

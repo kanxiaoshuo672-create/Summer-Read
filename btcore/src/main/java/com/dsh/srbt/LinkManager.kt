@@ -416,7 +416,7 @@ class LinkManager(
             workPool.execute { runLadder(request, generation) }
         } catch (_: RejectedExecutionException) {
             Log.w(tag, "connect rejected: worker pool saturated")
-            connections.finishConnect()
+            connections.finishConnect(generation)
             host.onError("连接任务繁忙，请稍后重试")
         }
     }
@@ -446,7 +446,7 @@ class LinkManager(
             }
         }
         if (queue.isEmpty()) {
-            connections.finishConnect()
+            connections.finishConnect(generation)
             host.onError("没有可用通道：请先配对，或在手表打开「蓝牙传书」后搜索附近设备")
             return
         }
@@ -489,7 +489,7 @@ class LinkManager(
                 }
             }
         } finally {
-            if (connections.isCurrent(generation)) connections.finishConnect()
+            connections.finishConnect(generation)
         }
         if (!connections.isCurrent(generation)) return
         val securityDetail = lastHandshakeError

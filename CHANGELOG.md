@@ -67,17 +67,35 @@
 - **尚未在两台真机上验证**；身份字段被整体剥离的主动降级仍只能靠“明文不自动
   接收 + 明确提示”缓解，详见 `docs/9.3-bluetooth-security.md` 第 10 节。
 
+### 蓝牙架构解耦（第三阶段）
+
+- `LinkManager` 拆分为门面 + `HandshakeManager`（身份与安全会话）、
+  `ConnectionCoordinator`（连接生命周期、候选收敛、读线程、断开）、
+  `TransportSelector`（拨号顺序与可用性）、L2CAP/GATT/RFCOMM `LinkTransport`
+  （建链与超时）；握手、仲裁、状态机不再混在同一个类里。
+- 新增 `LinkState` 显式状态机：DISCONNECTED / SCANNING / CONNECTING /
+  AUTHENTICATING / CONNECTED / TRANSFERRING / RECONNECTING / CLOSING / FAILED；
+  迁移在锁内、phase 在锁外发布，对外 `ConnectionPhase` 与 9.2.0 一致。
+- 线程池收敛：监听 accept 固定 4 线程，拨号/握手工作池 1–6 线程 + 16 队列，
+  池满关闭 socket 并提示，替代无界 CachedThreadPool；超时统一走 `LinkDeadline`。
+- 断点续传与重试判断移入 `TransferRecoveryManager`（纯函数），
+  `FileTransferManager` 只负责传输会话、分块与落盘。
+- 新增 `HandshakeManagerTest`、`TransportSelectorTest`、`ConnectionCoordinatorTest`、
+  `TransferRecoveryManagerTest` 共 23 个 JVM 用例；btcore 13→17 套件、57→80 测试。
+- **仍未在两台真机上验证**；`FileTransferManager` 的传输会话循环与
+  `GattLink` 大文件尚未继续拆分，详见 `docs/9.3-bluetooth-architecture.md`。
+
 ### 验证
 
-- JVM 单元测试：72 个套件 / 407 个测试，0 失败 / 0 错误 / 0 跳过（app 59/350，
-  btcore 13/57），详见 `docs/9.3-test-report.md`。
+- JVM 单元测试：76 个套件 / 430 个测试，0 失败 / 0 错误 / 0 跳过（app 59/350，
+  btcore 17/80），详见 `docs/9.3-test-report.md`。
 - 新增日志/崩溃恢复/幂等回滚/空间预检/ZIP 安全测试；真机 SAF、低存储、
   进程强杀和跨设备迁移**尚未执行**，不能把 JVM 结果当作真机结果。
 - 蓝牙侧新增加密往返、密文/header 篡改、跨会话与重放、截断/超限、错误身份、
   finish MAC、通道等级与降级策略测试；两台真机互操作、旧版互通、断线续传仍
   **未在真机验证**。
-- 蓝牙架构解耦、阅读会话重构、EPUB 专项和核心类拆分尚未在本版本完成，详见
-  `docs/9.3-known-issues.md`。
+- 蓝牙架构解耦已完成连接层与恢复规则拆分，传输会话循环、`GattLink` 大文件和
+  阅读会话重构、EPUB 专项仍未完成，详见 `docs/9.3-known-issues.md`。
 
 ### 构建
 
