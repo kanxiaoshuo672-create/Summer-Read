@@ -18,9 +18,11 @@
   校验失败或未完成不会进入书架。
 - 新增独立手机伴侣端 Summer Link（`github.summer_moon.link`）：设备搜索/配对/
   连接、允许手表连接、多选发送 TXT/EPUB、接收进度、保存到 `下载/SummerRead`、
-  文本消息、前台服务。手机端使用标准 Material 3 组件（MaterialSwitch、
-  TextInputLayout、LinearProgressIndicator、MaterialAlertDialog、MaterialButton），
-  不引入第三方 UI 库。
+  文本消息、前台服务。手机端 UI 重写为 Jetpack Compose，使用官方
+  `Material3 1.5.0-alpha01` 的 Material 3 Expressive：`MaterialExpressiveTheme`、
+  表达性动效、分段按钮、波浪进度条；不引入第三方 UI 库。稳定版 Material3 1.5.0
+  要求 AGP 9.1 / compileSdk 37，当前工程仍使用 AGP 8.12 / compileSdk 36，因此先锁
+  在兼容的 alpha01。
 - 共享库 `btcore`，两端同一协议实现；新增 24 项 JVM 单元测试。
 - 未修改阅读、排版、导入、书架、备份和二维码传书的核心逻辑。
 

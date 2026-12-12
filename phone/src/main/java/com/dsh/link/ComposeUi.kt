@@ -1,0 +1,659 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class)
+
+package com.dsh.link
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearWavyProgressIndicator
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.dsh.srbt.BtDeviceInfo
+import com.dsh.srbt.BtEngine
+import com.dsh.srbt.BtPermissions
+import com.dsh.srbt.BtUtil
+import com.dsh.srbt.ConnectionPhase
+import com.dsh.srbt.TaskDirection
+import com.dsh.srbt.TaskState
+import com.dsh.srbt.TransferTask
+
+private val SummerDark = darkColorScheme(
+    primary = Color(0xFF7FD8C4),
+    onPrimary = Color(0xFF06211C),
+    primaryContainer = Color(0xFF1E4D45),
+    onPrimaryContainer = Color(0xFFA8F2E2),
+    secondary = Color(0xFFB9C8C3),
+    onSecondary = Color(0xFF17211E),
+    secondaryContainer = Color(0xFF2C3B37),
+    onSecondaryContainer = Color(0xFFD5E5DF),
+    tertiary = Color(0xFFD9C2A0),
+    onTertiary = Color(0xFF2B2112),
+    tertiaryContainer = Color(0xFF4A3B26),
+    onTertiaryContainer = Color(0xFFF4E2C8),
+    background = Color(0xFF0D1315),
+    onBackground = Color(0xFFE3ECE8),
+    surface = Color(0xFF141C1F),
+    onSurface = Color(0xFFE3ECE8),
+    surfaceVariant = Color(0xFF253136),
+    onSurfaceVariant = Color(0xFFA4B7B0),
+    outline = Color(0xFF4B5D57),
+    error = Color(0xFFFF8A80),
+    onError = Color(0xFF3B0906),
+    errorContainer = Color(0xFF53201C),
+    onErrorContainer = Color(0xFFFFDAD5),
+)
+
+@Composable
+fun SummerLinkTheme(content: @Composable () -> Unit) {
+    MaterialExpressiveTheme(
+        colorScheme = SummerDark,
+        content = content,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SummerLinkApp(activity: MainActivity) {
+    var tab by remember { mutableIntStateOf(0) }
+    val state = activity.uiState
+    val offer = activity.offerState
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Column {
+                        Text(
+                            "Summer Link",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "手表离线传书",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                },
+                actions = { StatusPill(state) },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+        bottomBar = {
+            if (tab != 2) {
+                Surface(color = MaterialTheme.colorScheme.background, shadowElevation = 8.dp) {
+                    Column(Modifier.navigationBarsPadding().padding(16.dp)) {
+                        Button(
+                            onClick = activity::pickFiles,
+                            modifier = Modifier.fillMaxWidth().height(52.dp),
+                            shape = RoundedCornerShape(18.dp),
+                        ) {
+                            Text("发送书籍", style = MaterialTheme.typography.titleMedium)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "支持 TXT / EPUB · 多选 · 断点续传",
+                            modifier = Modifier.fillMaxWidth(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        Column(Modifier.padding(innerPadding).fillMaxSize()) {
+            Tabs(tab) { tab = it }
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    0 -> DevicesPage(activity)
+                    1 -> TransfersPage(activity)
+                    else -> SettingsPage(activity)
+                }
+            }
+        }
+    }
+
+    if (offer != null) {
+        AlertDialog(
+            onDismissRequest = activity::dismissOffer,
+            title = { Text("接收文件") },
+            text = {
+                Column {
+                    Text(offer.fileName, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "${BtUtil.formatBytes(offer.size)} · 来自 ${offer.peerName.ifBlank { "手表" }}",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { activity.acceptOffer(offer.id) }) { Text("接收") }
+            },
+            dismissButton = {
+                TextButton(onClick = { activity.rejectOffer(offer.id) }) { Text("拒绝") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun Tabs(selected: Int, onSelect: (Int) -> Unit) {
+    val labels = listOf("设备", "传输", "设置")
+    SingleChoiceSegmentedButtonRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        labels.forEachIndexed { index, label ->
+            SegmentedButton(
+                selected = selected == index,
+                onClick = { onSelect(index) },
+                shape = SegmentedButtonDefaults.itemShape(index, labels.size),
+            ) {
+                Text(label)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StatusPill(state: BtEngine.EngineState) {
+    val (label, background, foreground) = when {
+        !state.adapterAvailable -> Triple("无蓝牙", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+        !state.adapterEnabled -> Triple("蓝牙未开启", MaterialTheme.colorScheme.errorContainer, MaterialTheme.colorScheme.onErrorContainer)
+        state.phase == ConnectionPhase.CONNECTED ->
+            Triple(state.peer?.name ?: "已连接", MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+        state.phase == ConnectionPhase.CONNECTING || state.phase == ConnectionPhase.HANDSHAKING ->
+            Triple("连接中…", MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.colorScheme.onTertiaryContainer)
+        state.listening ->
+            Triple("等待连接", MaterialTheme.colorScheme.secondaryContainer, MaterialTheme.colorScheme.onSecondaryContainer)
+        else -> Triple("未连接", MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    Box(
+        Modifier.padding(end = 12.dp)
+            .background(background, CircleShape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = foreground, maxLines = 1)
+    }
+}
+
+@Composable
+private fun DevicesPage(activity: MainActivity) {
+    val state = activity.uiState
+    val devices = activity.devicesState
+    val permissionsTick = activity.permissionsTick
+    var message by remember { mutableStateOf("") }
+    val missing = remember(permissionsTick, state.adapterEnabled) {
+        BtPermissions.missingForScan(activity)
+    }
+    val missingNotifications = remember(permissionsTick) {
+        BtPermissions.missingForNotifications(activity)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text(statusLine(state), style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        detailLine(state),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = activity::toggleScan,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        when {
+                            !state.adapterEnabled -> "开启蓝牙"
+                            state.scanning -> "停止搜索"
+                            else -> "搜索附近设备"
+                        },
+                    )
+                }
+                FilledTonalButton(
+                    onClick = activity::toggleListening,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(if (state.listening) "停止接收" else "允许手表连接")
+                }
+            }
+        }
+        if (missing.isNotEmpty() || missingNotifications.isNotEmpty()) {
+            item {
+                Card(
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                    ),
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            if (missing.isNotEmpty()) BtPermissions.humanMessage(missing)
+                            else "通知权限未授予，后台提醒可能不可见",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        TextButton(onClick = activity::requestBtPermissions) { Text("授权") }
+                    }
+                }
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = message,
+                    onValueChange = { message = it },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    placeholder = { Text("给手表发一条测试消息") },
+                    shape = RoundedCornerShape(16.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        val text = message.trim()
+                        if (text.isNotEmpty() && activity.sendMessage(text)) message = ""
+                    },
+                    enabled = state.phase == ConnectionPhase.CONNECTED,
+                ) { Text("发送") }
+            }
+        }
+        item {
+            Text(
+                "设备",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        if (devices.isEmpty()) {
+            item {
+                Text(
+                    "没有设备。请先在系统蓝牙中配对，或点上方搜索。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            }
+        } else {
+            items(devices, key = { it.address }) { device ->
+                DeviceCard(activity, state, device)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DeviceCard(activity: MainActivity, state: BtEngine.EngineState, device: BtDeviceInfo) {
+    val connected = state.phase == ConnectionPhase.CONNECTED && state.peer?.address == device.address
+    Card(
+        Modifier.fillMaxWidth().clickable { activity.connectDevice(device) },
+    ) {
+        Row(
+            Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    device.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    "${device.address} · ${if (device.bonded) "已配对" else "未配对"}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            FilledTonalButton(
+                onClick = { activity.connectDevice(device) },
+                enabled = !connected,
+            ) {
+                Text(if (connected) "已连接" else if (device.bonded) "连接" else "配对")
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransfersPage(activity: MainActivity) {
+    val tasks = activity.tasksState
+    val active = tasks.count {
+        it.state == TaskState.TRANSFERRING || it.state == TaskState.WAITING_ACCEPT
+    }
+    val done = tasks.count { it.state == TaskState.COMPLETED }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Text(
+                if (tasks.isEmpty()) "还没有传输任务"
+                else "进行中 $active · 已完成 $done · 共 ${tasks.size}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (tasks.isEmpty()) {
+            item {
+                Text(
+                    "还没有任务。点下方「发送书籍」或等待手表发送。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 24.dp),
+                )
+            }
+        } else {
+            items(tasks, key = { it.id }) { task ->
+                TaskCard(activity, task)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskCard(activity: MainActivity, task: TransferTask) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    task.displayName,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    Modifier.background(
+                        MaterialTheme.colorScheme.primaryContainer,
+                        RoundedCornerShape(10.dp),
+                    ).padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        if (task.direction == TaskDirection.SEND) "发送" else "接收",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                statusText(task),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (task.state == TaskState.FAILED) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+            if (task.state != TaskState.CANCELLED) {
+                Spacer(Modifier.height(10.dp))
+                if (task.state == TaskState.PREPARING || task.state == TaskState.QUEUED) {
+                    LinearWavyProgressIndicator(Modifier.fillMaxWidth())
+                } else {
+                    LinearWavyProgressIndicator(
+                        progress = {
+                            if (task.state == TaskState.COMPLETED) 1f else task.progress
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    sizeText(task),
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (task.state == TaskState.WAITING_ACCEPT && task.direction == TaskDirection.RECEIVE) {
+                    FilledTonalButton(
+                        onClick = { activity.acceptOffer(task.id) },
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                    ) { Text("接收") }
+                } else if (task.state == TaskState.TRANSFERRING || task.state == TaskState.WAITING_ACCEPT) {
+                    TextButton(onClick = { activity.pauseTask(task.id) }) { Text("暂停") }
+                } else if (!task.state.terminal) {
+                    TextButton(onClick = { activity.retryTask(task.id) }) { Text("继续") }
+                }
+                if (!task.state.terminal) {
+                    TextButton(onClick = { activity.cancelTask(task.id) }) {
+                        Text("取消", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+            if (task.state == TaskState.COMPLETED && task.direction == TaskDirection.RECEIVE) {
+                Text(
+                    "已保存到 下载/SummerRead",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(activity: MainActivity) {
+    val state = activity.uiState
+    val permissionsTick = activity.permissionsTick
+    var name by remember(state.localName) { mutableStateOf(state.localName) }
+    val missing = remember(permissionsTick) {
+        BtPermissions.missingForScan(activity) + BtPermissions.missingForNotifications(activity)
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, top = 4.dp, end = 16.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        item {
+            SettingsCard("本机名称") {
+                Text(
+                    "对方在搜索和任务里看到的名字",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                )
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { activity.setLocalName(name) }) { Text("保存名称") }
+            }
+        }
+        item {
+            SettingsCard("接收") {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("自动接收文件", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = activity.autoAcceptState,
+                        onCheckedChange = activity::setAutoAccept,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "关闭时每次需要确认；已中断任务的恢复不会重复确认。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "接收位置：下载/SummerRead",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        item {
+            SettingsCard("维护") {
+                OutlinedButton(onClick = activity::clearHistory) { Text("清理已完成记录") }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "协议 v1 · 16 KiB 分块 · SHA-256 校验 · 断点续传",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        item {
+            SettingsCard("权限") {
+                Text(
+                    if (missing.isEmpty()) "蓝牙与通知权限已授予" else "缺少权限：${missing.size} 项",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (missing.isEmpty()) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.height(8.dp))
+                FilledTonalButton(onClick = activity::requestBtPermissions) {
+                    Text("授予蓝牙 / 通知权限")
+                }
+            }
+        }
+        item {
+            SettingsCard("状态") {
+                Text(
+                    "${statusLine(state)} · ${state.localName}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.height(8.dp))
+            content()
+        }
+    }
+}
+
+private fun statusLine(state: BtEngine.EngineState): String = when {
+    !state.adapterAvailable -> "此手机没有蓝牙"
+    !state.adapterEnabled -> "蓝牙未开启"
+    state.phase == ConnectionPhase.CONNECTED -> "已连接 ${state.peer?.name ?: "手表"}"
+    state.phase == ConnectionPhase.CONNECTING -> "正在连接…"
+    state.phase == ConnectionPhase.HANDSHAKING -> "正在建立连接…"
+    state.listening -> "等待手表连接"
+    else -> "未连接"
+}
+
+private fun detailLine(state: BtEngine.EngineState): String {
+    val peer = state.peer
+    if (peer != null && state.phase == ConnectionPhase.CONNECTED) {
+        return "${peer.model} · ${peer.app}"
+    }
+    state.lastError?.let { return it }
+    return if (state.listening) "手表可以搜索并连接这台手机" else "打开蓝牙后搜索手表，或在手表端连接"
+}
+
+private fun statusText(task: TransferTask): String {
+    val state = when (task.state) {
+        TaskState.PREPARING -> "准备中"
+        TaskState.QUEUED -> "排队中"
+        TaskState.WAITING_ACCEPT -> "等待对方确认"
+        TaskState.TRANSFERRING -> if (task.direction == TaskDirection.SEND) "发送中" else "接收中"
+        TaskState.PAUSED -> "已暂停"
+        TaskState.INTERRUPTED -> "已中断，可继续"
+        TaskState.COMPLETED -> "已完成"
+        TaskState.FAILED -> task.error ?: "失败"
+        TaskState.CANCELLED -> "已取消"
+    }
+    return "$state · ${task.peerName.ifBlank { "未连接" }}"
+}
+
+private fun sizeText(task: TransferTask): String {
+    var text = "${BtUtil.formatBytes(task.confirmedOffset)} / ${BtUtil.formatBytes(task.size)} · ${(task.progress * 100).toInt()}%"
+    if (task.state == TaskState.TRANSFERRING && task.startedAt > 0L) {
+        val elapsed = (System.currentTimeMillis() - task.startedAt).coerceAtLeast(1000L)
+        val speed = task.confirmedOffset * 1000L / elapsed
+        if (speed > 0) text += " · ${BtUtil.formatBytes(speed)}/s"
+    }
+    return text
+}

@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose") version "2.2.21"
 }
 
 android {
@@ -19,6 +20,10 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
     }
 
     buildTypes {
@@ -47,6 +52,11 @@ kotlin {
 
 dependencies {
     implementation(project(":btcore"))
-    implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.activity:activity:1.8.0")
+
+    implementation("androidx.compose.runtime:runtime:1.9.0")
+    implementation("androidx.compose.ui:ui:1.8.2")
+    implementation("androidx.compose.foundation:foundation:1.8.1")
+    implementation("androidx.compose.material3:material3:1.5.0-alpha01")
 }
