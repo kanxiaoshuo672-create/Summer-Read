@@ -21,7 +21,10 @@ internal object ReadingEngine {
             throw cancelled
         } catch (error: Exception) {
             checkInterrupted()
-            Chapter().apply { title = book.chapterTitle(index) }
+            Chapter().apply {
+                title = book.chapterTitle(index)
+                this.error = "本章内容无法解析"
+            }
         }
         val imageBudget = (book as? EpubBook)?.let { epub ->
             epub.imagePixelBudget(source.blocks.count { it.type == Block.IMAGE })
@@ -30,6 +33,7 @@ internal object ReadingEngine {
             title = source.title
             chars = source.chars
             weight = source.weight
+            error = source.error
             for (block in source.blocks) {
                 checkInterrupted()
                 blocks.add(block.copyForLayout().apply {

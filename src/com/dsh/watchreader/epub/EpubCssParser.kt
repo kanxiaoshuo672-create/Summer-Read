@@ -33,6 +33,7 @@ internal object EpubCssParser {
     val PROPERTIES = arrayOf(
         "font-weight", "font-style", "text-align", "text-indent",
         "margin-left", "margin-right", "margin-top", "margin-bottom",
+        "font-size", "line-height", "text-decoration", "display",
     )
 
     private val COMMENT = Pattern.compile("(?s)/\\*.*?\\*/")
@@ -43,12 +44,25 @@ internal object EpubCssParser {
     private val FONT_STYLE = Pattern.compile("normal|italic|oblique")
     private val ALIGN = Pattern.compile("left|right|center|justify|start|end")
     private val LENGTH = Pattern.compile("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:em|rem|px|pt|%)")
+    private val NUMBER = Pattern.compile("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)")
     private val ZERO = Pattern.compile("[+-]?0(?:\\.0*)?")
+    private val FONT_SIZE_KEYWORD = Pattern.compile("xx-small|x-small|small|medium|large|x-large|xx-large|smaller|larger")
+    private val TEXT_DECORATION = Pattern.compile(
+        "(?:none|underline|overline|line-through|blink)(?:\\s+(?:underline|overline|line-through|blink))*",
+    )
+    private val DISPLAY = Pattern.compile(
+        "none|block|inline|inline-block|list-item|table|table-row|table-cell|table-caption|flex|grid",
+    )
 
-    fun parse(source: String, rules: MutableList<CssRule>, checkCancelled: () -> Unit = {}) {
+    fun parse(
+        source: String,
+        rules: MutableList<CssRule>,
+        checkCancelled: () -> Unit = {},
+        maxRules: Int = Int.MAX_VALUE,
+    ) {
         val css = COMMENT.matcher(source).replaceAll("")
         var pos = 0
-        while (pos < css.length) {
+        while (pos < css.length && rules.size < maxRules) {
             checkCancelled()
             while (pos < css.length && (Character.isWhitespace(css[pos]) || css[pos] == '\ufeff')) pos++
             val open = css.indexOf('{', pos)
@@ -71,6 +85,7 @@ internal object EpubCssParser {
             if (!selectors.startsWith('@')) {
                 val declarations = declarations(css.substring(open + 1, end - 1))
                 for (selector in selectors.split(',')) {
+                    if (rules.size >= maxRules) break
                     val rule = parseSelector(selector.trimAscii(), declarations)
                     if (rule != null) rules.add(rule)
                 }
@@ -155,6 +170,12 @@ internal object EpubCssParser {
             "font-weight" -> WEIGHT.matcher(value).matches()
             "font-style" -> FONT_STYLE.matcher(value).matches()
             "text-align" -> ALIGN.matcher(value).matches()
+            "font-size" -> FONT_SIZE_KEYWORD.matcher(value).matches() ||
+                LENGTH.matcher(value).matches() || ZERO.matcher(value).matches()
+            "line-height" -> value == "normal" || NUMBER.matcher(value).matches() ||
+                LENGTH.matcher(value).matches() || ZERO.matcher(value).matches()
+            "text-decoration" -> TEXT_DECORATION.matcher(value).matches()
+            "display" -> DISPLAY.matcher(value).matches()
             else -> LENGTH.matcher(value).matches() || ZERO.matcher(value).matches()
         }
     }

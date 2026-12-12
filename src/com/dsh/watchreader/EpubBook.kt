@@ -9,19 +9,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.epub.EpubArchive
 import com.dsh.watchreader.epub.EpubContentParser
+import com.dsh.watchreader.epub.EpubCssParser
 import com.dsh.watchreader.epub.EpubImageLoader
 import com.dsh.watchreader.epub.EpubNavigation
 import com.dsh.watchreader.epub.EpubPackage
 import com.dsh.watchreader.epub.EpubPackageParser
 import com.dsh.watchreader.epub.EpubPathResolver
 import com.dsh.watchreader.epub.EpubTextCounter
+import com.dsh.watchreader.engine.PositionMapper
 
 /** EPUB2/3 协调器：容器 → OPF/spine → 目录 → 章节/图片/字数；具体解析在 epub 包。 */
 open class EpubBook @Throws(IOException::class) constructor(private val file: File) : Book {
     private class SpineItem(val href: String) {
         var title: String? = null
         var size = 0
-        var bytesBefore = 0
+        var bytesBefore = 0L
     }
 
     private val archive = EpubArchive(file)
@@ -32,7 +34,7 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     private lateinit var packageInfo: EpubPackage
     private var title = stripExtension(file.name)
     private var author = ""
-    private var totalWeight = 0
+    private var totalWeight = 0L
 
     // 章节缓存：翻回上一章、改字号重新排版、打开阅读菜单后再回来都命中缓存，
     // 不必重新解压 + 解析 XHTML。LinkedHashMap 访问序即 LRU 顺序。
@@ -48,6 +50,9 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         try {
             val parsed = EpubPackageParser.parse(archive, file)
             packageInfo = parsed
+            if (parsed.spineSkipped > 0) {
+                AppLog.w("EpubBook", "spine items missing from manifest=${parsed.spineSkipped}")
+            }
             title = parsed.title
             author = parsed.author
             for (href in parsed.spineHrefs) spine.add(SpineItem(href))
@@ -67,7 +72,7 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             ?: packageInfo.manifest.values.firstOrNull { "dtbncx" in it.mediaType }?.href
         if (ncxPath != null) parseNcx(ncxPath, titles)
         // EPUB3 常同时带 NCX 与 nav；NCX 只有部分条目时也要用 nav 补齐，不能整份跳过。
-        val navPath = packageInfo.manifest.values.firstOrNull { "nav" in it.properties }?.href
+        val navPath = packageInfo.manifest.values.firstOrNull { EpubCssParser.hasWord(it.properties, "nav") }?.href
         if (navPath != null && navPath != ncxPath) parseNav(navPath, titles)
         for (item in spine) {
             item.title = titles[item.href]?.takeIf { it.isNotEmpty() }
@@ -107,14 +112,15 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     }
 
     private fun loadWeights() {
-        var accumulated = 0
+        // Long 累计：spine 很大时 Int 会在 bytesBefore 上溢出，进度就会突然回到 0。
+        var accumulated = 0L
         for (item in spine) {
             val size = archive.size(item.href)
-            item.size = if (size > 0) size.toInt() else 4000
+            item.size = if (size > 0) size.coerceAtMost(Int.MAX_VALUE.toLong()).toInt() else 4000
             item.bytesBefore = accumulated
             accumulated += item.size
         }
-        totalWeight = maxOf(1, accumulated)
+        totalWeight = maxOf(1L, accumulated)
     }
 
     override fun title(): String = title
@@ -160,8 +166,12 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
                 throw cancelled
             } catch (error: Exception) {
                 checkChapterInterrupted()
+                chapter.error = "本章内容无法解析"
                 AppLog.w("EpubBook", "chapter parse failed index=$clamped ${AppLog.errorClass(error)}")
             }
+        } else {
+            // 缺资源不让整本书打不开，但也不能伪装成正常的空白章节。
+            chapter.error = "章节资源缺失"
         }
         checkChapterInterrupted()
         // 超长章节（整本书塞进单个 XHTML）不缓存，避免把几百 KB 的块常驻内存。
@@ -185,12 +195,13 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         }
 
     override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int): Int {
-        if (totalWeight <= 0) return 0
-        val index = maxOf(0, minOf(chapterIndex, spine.size - 1))
+        if (totalWeight <= 0L || spine.isEmpty()) return 0
+        val index = maxOf(0, minOf(chapterIndex, spine.lastIndex))
         val item = spine[index]
-        val ratio = if (chapterChars > 0) minOf(1f, charOffset / chapterChars.toFloat()) else 0f
-        val position = item.bytesBefore + (item.size * ratio).toLong()
-        return minOf(100L, position * 100L / totalWeight).toInt()
+        // 章内偏移与 BookSearch/ReaderChapterLayout 一样是 UTF-16 code unit；
+        // 空章节不猜比例，固定落在本章起点，避免进度突然跳到章尾。
+        val ratio = PositionMapper.ratio(charOffset, chapterChars)
+        return PositionMapper.percent(item.bytesBefore, item.size.toLong(), ratio, totalWeight)
     }
 
     @Volatile

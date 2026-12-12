@@ -102,6 +102,29 @@ class EpubStyleResolverTest {
     }
 
     @Test
+    fun newTypographyPropertiesInheritAndDisplayDoesNot() {
+        val body = node("body", null, "style" to "font-size: 1.2em; line-height: 1.6; text-decoration: underline; display: block")
+        val paragraph = node("p", body)
+        body.children.add(paragraph)
+        val bodyStyle = EpubStyleResolver.computed(body, emptyMap(), emptyList())
+        val style = EpubStyleResolver.computed(paragraph, bodyStyle, emptyList())
+        assertEquals("1.2em", style["font-size"])
+        assertEquals("1.6", style["line-height"])
+        assertEquals("underline", style["text-decoration"])
+        assertEquals("inline", style["display"])
+    }
+
+    @Test
+    fun cssFontSizeAndLineHeightCanBeOverriddenPerElement() {
+        val rules = parse(".lead { font-size: 1.5em; line-height: 180% } h2 { font-size: 2em }")
+        val paragraph = node("p", null, "class" to "lead")
+        val style = EpubStyleResolver.computed(paragraph, emptyMap(), rules)
+        assertEquals("1.5em", style["font-size"])
+        assertEquals("180%", style["line-height"])
+        assertEquals("2em", EpubStyleResolver.computed(node("h2", null), emptyMap(), rules)["font-size"])
+    }
+
+    @Test
     fun headingLevelIsOnlyH1ToH6() {
         assertEquals(1, EpubStyleResolver.headingLevel("h1"))
         assertEquals(6, EpubStyleResolver.headingLevel("h6"))

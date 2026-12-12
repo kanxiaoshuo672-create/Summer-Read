@@ -17,6 +17,12 @@ open class Block(@JvmField val type: Int) {
     @JvmField var marginRight: String? = null
     @JvmField var marginTop: String? = null
     @JvmField var marginBottom: String? = null
+    @JvmField var fontSize: String? = null
+    @JvmField var lineHeight: String? = null
+    @JvmField var underline: Boolean = false
+
+    /** 资源超限/解析失败的提示块：不参与章节字符数和搜索坐标。 */
+    @JvmField var notice: Boolean = false
 
     // 运行时渲染缓存
     @JvmField var layout: StaticLayout? = null
@@ -36,6 +42,10 @@ open class Block(@JvmField val type: Int) {
         copy.marginRight = marginRight
         copy.marginTop = marginTop
         copy.marginBottom = marginBottom
+        copy.fontSize = fontSize
+        copy.lineHeight = lineHeight
+        copy.underline = underline
+        copy.notice = notice
     }
 
     companion object {
@@ -63,5 +73,10 @@ open class Block(@JvmField val type: Int) {
         @JvmStatic fun navNext(text: String?): Block = Block(NAV_NEXT).apply { this.text = text }
 
         @JvmStatic fun end(): Block = Block(END).apply { text = "— 全书完 —" }
+
+        @JvmStatic fun notice(message: String?): Block = Block(TEXT).apply {
+            text = message
+            notice = true
+        }
     }
 }

@@ -19,6 +19,8 @@ internal class EpubPackage(
     val spineHrefs: List<String>,
     val manifest: Map<String, EpubManifestItem>,
     val tocId: String?,
+    /** spine 里 idref 找不到 manifest 条目的数量；>0 表示这本书只能部分阅读。 */
+    val spineSkipped: Int = 0,
 )
 
 /**
@@ -39,20 +41,32 @@ internal object EpubPackageParser {
         if (!archive.has("META-INF/container.xml")) return null
         val bytes = archive.read("META-INF/container.xml") ?: return null
         val parser = EpubXml.parser()
+        var fallback: String? = null
         try {
             parser.setInput(ByteArrayInputStream(bytes), null)
             while (true) {
                 when (parser.next()) {
-                    XmlPullParser.END_DOCUMENT -> return null
+                    XmlPullParser.END_DOCUMENT -> break
                     XmlPullParser.START_TAG -> if (EpubXml.local(parser.name) == "rootfile") {
-                        val path = parser.getAttributeValue(null, "full-path")
-                        if (!path.isNullOrEmpty()) return path
+                        val raw = parser.getAttributeValue(null, "full-path")
+                        if (!raw.isNullOrEmpty()) {
+                            val path = EpubPathResolver.resolve("", raw)
+                            if (path.isNotEmpty()) {
+                                // 多个 rootfile 时优先选 OPF 的 media-type；没有类型信息
+                                // 的书仍取第一个，避免整本书打不开。
+                                if (parser.getAttributeValue(null, "media-type") == "application/oebps-package+xml") {
+                                    return path
+                                }
+                                if (fallback == null) fallback = path
+                            }
+                        }
                     }
                 }
             }
         } catch (_: Exception) {
             throw IOException("container.xml 解析失败")
         }
+        return fallback
     }
 
     private fun parseOpf(archive: EpubArchive, file: File, opfPath: String): EpubPackage {
@@ -61,6 +75,7 @@ internal object EpubPackageParser {
         var title = stripExtension(file.name)
         var author = ""
         var coverId: String? = null
+        var coverHref: String? = null
         var spineToc: String? = null
         val spineIds = mutableListOf<String>()
         val manifest = linkedMapOf<String, EpubManifestItem>()
@@ -75,12 +90,11 @@ internal object EpubPackageParser {
                             val href = parser.getAttributeValue(null, "href")
                             val mediaType = parser.getAttributeValue(null, "media-type").orEmpty()
                             val properties = parser.getAttributeValue(null, "properties").orEmpty()
-                            if (id != null && href != null) {
-                                manifest[id] = EpubManifestItem(
-                                    EpubPathResolver.resolve(EpubPathResolver.directory(opfPath), href),
-                                    mediaType,
-                                    properties,
-                                )
+                            if (id != null && !href.isNullOrEmpty()) {
+                                val resolved = EpubPathResolver.resolve(EpubPathResolver.directory(opfPath), href)
+                                if (resolved.isNotEmpty()) {
+                                    manifest[id] = EpubManifestItem(resolved, mediaType, properties)
+                                }
                             }
                         }
                         "spine" -> spineToc = parser.getAttributeValue(null, "toc")
@@ -92,6 +106,11 @@ internal object EpubPackageParser {
                             val name = parser.getAttributeValue(null, "name")
                             val content = parser.getAttributeValue(null, "content")
                             if (name == "cover" && content != null) coverId = content
+                            // EPUB3 也允许 <meta property="cover-image" href="..."/>；
+                            // 不常见，但比忽略整条封面信息安全。
+                            val property = parser.getAttributeValue(null, "property")
+                            val href = parser.getAttributeValue(null, "href")
+                            if (property == "cover-image" && !href.isNullOrEmpty()) coverHref = href
                         }
                         "title" -> {
                             val text = EpubXml.safeText(parser)?.trimAscii()
@@ -111,7 +130,8 @@ internal object EpubPackageParser {
 
         val spineHrefs = spineIds.mapNotNull { id -> manifest[id]?.href }
         val coverPath = coverId?.let { manifest[it]?.href }
-            ?: manifest.values.firstOrNull { "cover-image" in it.properties }?.href
+            ?: coverHref?.let { EpubPathResolver.resolve(EpubPathResolver.directory(opfPath), it) }
+            ?: manifest.values.firstOrNull { EpubCssParser.hasWord(it.properties, "cover-image") }?.href
         return EpubPackage(
             title = title,
             author = author,
@@ -119,6 +139,7 @@ internal object EpubPackageParser {
             spineHrefs = spineHrefs,
             manifest = manifest,
             tocId = spineToc,
+            spineSkipped = spineIds.size - spineHrefs.size,
         )
     }
 

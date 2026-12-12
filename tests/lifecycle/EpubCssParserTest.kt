@@ -27,7 +27,11 @@ class EpubCssParserTest {
 
         assertTrue(EpubCssParser.declarations("margin: bogus").isEmpty())
         assertTrue(EpubCssParser.declarations("color: red").isEmpty())
-        assertTrue(EpubCssParser.declarations("font-size: 12px").isEmpty())
+        assertEquals("12px", EpubCssParser.declarations("font-size: 12px").single().value)
+        assertEquals("1.6", EpubCssParser.declarations("line-height: 1.6").single().value)
+        assertEquals("underline", EpubCssParser.declarations("text-decoration: underline").single().value)
+        assertEquals("none", EpubCssParser.declarations("display: none").single().value)
+        assertTrue(EpubCssParser.declarations("display: sideways").isEmpty())
     }
 
     @Test fun parsesRulesSkipsAtRulesAndRemovesComments() {
@@ -74,5 +78,20 @@ class EpubCssParserTest {
         assertTrue(EpubCssParser.validValue("margin-top", "0"))
         assertTrue(EpubCssParser.validValue("font-style", "inherit"))
         assertFalse(EpubCssParser.validValue("font-weight", "heavy"))
+        assertTrue(EpubCssParser.validValue("font-size", "1.2em"))
+        assertTrue(EpubCssParser.validValue("font-size", "large"))
+        assertFalse(EpubCssParser.validValue("font-size", "huge"))
+        assertTrue(EpubCssParser.validValue("line-height", "normal"))
+        assertTrue(EpubCssParser.validValue("line-height", "150%"))
+        assertFalse(EpubCssParser.validValue("line-height", "auto"))
+        assertTrue(EpubCssParser.validValue("text-decoration", "underline line-through"))
+        assertFalse(EpubCssParser.validValue("text-decoration", "wavy"))
+    }
+
+    @Test fun ruleBudgetStopsParsingAdditionalRules() {
+        val rules = mutableListOf<CssRule>()
+        EpubCssParser.parse("p { font-size: 1em } h1 { font-size: 2em }", rules, maxRules = 1)
+        assertEquals(1, rules.size)
+        assertEquals(listOf("p"), rules.single().selector.toList())
     }
 }

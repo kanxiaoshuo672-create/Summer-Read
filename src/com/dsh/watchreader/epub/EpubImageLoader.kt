@@ -26,6 +26,7 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
 
     private var images: LruCache<ImageKey, Bitmap>? = null
 
+    @Synchronized
     fun decode(path: String, width: Int, height: Int, maxPixels: Int): Bitmap? {
         val key = ImageKey(path, width.coerceAtLeast(1), height.coerceAtLeast(1), maxPixels)
         cache().get(key)?.let { return it }
@@ -67,6 +68,7 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
         return archive.openStream(key.path)?.use { BitmapFactory.decodeStream(it, null, options) }
     }
 
+    @Synchronized
     fun clear() {
         images?.evictAll()
         images = null

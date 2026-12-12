@@ -32,6 +32,10 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
     val marginRight: String? get() = values[SLOT_MARGIN_RIGHT]
     val marginTop: String? get() = values[SLOT_MARGIN_TOP]
     val marginBottom: String? get() = values[SLOT_MARGIN_BOTTOM]
+    val fontSize: String? get() = values[SLOT_FONT_SIZE]
+    val lineHeight: String? get() = values[SLOT_LINE_HEIGHT]
+    val textDecoration: String? get() = values[SLOT_TEXT_DECORATION]
+    val display: String? get() = values[SLOT_DISPLAY]
 
     internal fun toMap(): Map<String, String?> {
         val map = LinkedHashMap<String, String?>(COUNT)
@@ -40,7 +44,7 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
     }
 
     companion object {
-        const val COUNT = 8
+        const val COUNT = 12
         const val SLOT_WEIGHT = 0
         const val SLOT_STYLE = 1
         const val SLOT_ALIGN = 2
@@ -49,6 +53,10 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
         const val SLOT_MARGIN_RIGHT = 5
         const val SLOT_MARGIN_TOP = 6
         const val SLOT_MARGIN_BOTTOM = 7
+        const val SLOT_FONT_SIZE = 8
+        const val SLOT_LINE_HEIGHT = 9
+        const val SLOT_TEXT_DECORATION = 10
+        const val SLOT_DISPLAY = 11
 
         fun indexOf(property: String): Int = when (property) {
             "font-weight" -> SLOT_WEIGHT
@@ -59,6 +67,10 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
             "margin-right" -> SLOT_MARGIN_RIGHT
             "margin-top" -> SLOT_MARGIN_TOP
             "margin-bottom" -> SLOT_MARGIN_BOTTOM
+            "font-size" -> SLOT_FONT_SIZE
+            "line-height" -> SLOT_LINE_HEIGHT
+            "text-decoration" -> SLOT_TEXT_DECORATION
+            "display" -> SLOT_DISPLAY
             else -> -1
         }
 
@@ -66,10 +78,17 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
             SLOT_WEIGHT -> "400"
             SLOT_STYLE -> "normal"
             SLOT_ALIGN -> "start"
+            SLOT_FONT_SIZE -> "1em"
+            SLOT_LINE_HEIGHT -> "normal"
+            SLOT_TEXT_DECORATION -> "none"
+            SLOT_DISPLAY -> "inline"
             else -> "0"
         }
 
-        fun inherited(slot: Int): Boolean = slot <= SLOT_INDENT
+        fun inherited(slot: Int): Boolean = when (slot) {
+            SLOT_FONT_SIZE, SLOT_LINE_HEIGHT, SLOT_TEXT_DECORATION -> true
+            else -> slot <= SLOT_INDENT
+        }
     }
 }
 

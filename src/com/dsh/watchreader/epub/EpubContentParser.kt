@@ -7,6 +7,7 @@ import android.text.TextPaint
 import android.text.style.StyleSpan
 import com.dsh.watchreader.Block
 import com.dsh.watchreader.Chapter
+import com.dsh.watchreader.diagnostics.AppLog
 import java.io.InputStream
 import java.util.Locale
 import org.xmlpull.v1.XmlPullParser
@@ -39,22 +40,29 @@ internal class EpubContentParser(
         val output = TextBlocks(chapter)
         open()?.use { render(it, cascade, output, baseDir) }
         output.flush()
+        output.error?.let { chapter.error = it }
+        if (output.overflow) chapter.error = "本章内容超过阅读器上限，已截断"
     }
 
     fun clearCache() {
         cssCache.clear()
     }
 
-    private fun externalCss(path: String): List<CssRule> {
-        cssCache[path]?.let { return it.rules }
+    private fun externalCss(path: String, maxRules: Int): List<CssRule> {
+        if (maxRules <= 0) return emptyList()
+        cssCache[path]?.let { cached ->
+            // 缓存里的规则可能比本章剩余预算多；只取预算内的前缀，不改缓存内容。
+            return if (cached.rules.size <= maxRules) cached.rules else cached.rules.subList(0, maxRules)
+        }
         val bytes = try {
-            archive.read(path) ?: return emptyList()
-        } catch (_: Exception) {
+            archive.read(path, MAX_CSS_SOURCE_BYTES.toLong()) ?: return emptyList()
+        } catch (error: Exception) {
             // 单个超大/损坏样式表不能让整章失败；正文仍按内联/默认样式渲染。
+            AppLog.d("EpubContent", "css skipped ${AppLog.errorClass(error)}")
             return emptyList()
         }
         val rules = mutableListOf<CssRule>()
-        EpubCssParser.parse(String(bytes, Charsets.UTF_8), rules, checkCancelled)
+        EpubCssParser.parse(String(bytes, Charsets.UTF_8), rules, checkCancelled, maxRules)
         val size = bytes.size
         // Cache admission is bounded and never truncates source or changes cascade order.
         cssCache.putIfCacheable(path, CachedCss(rules, size), size)
@@ -68,6 +76,7 @@ internal class EpubContentParser(
         val attributes = Attributes()
         val sheet = StringBuilder()
         var inStyle = false
+        var cssTruncated = false
         var event = parser.next()
         while (event != XmlPullParser.END_DOCUMENT) {
             checkCancelled()
@@ -83,15 +92,27 @@ internal class EpubContentParser(
                             val href = attributes.href
                             // EPUB assets only: never fetch network stylesheets.
                             if (href.isNotEmpty() && ':' !in href && !href.startsWith("//")) {
-                                rules.addAll(externalCss(EpubPathResolver.resolve(baseDir, href)))
+                                val remaining = MAX_CSS_RULES_PER_CHAPTER - rules.size
+                                rules.addAll(externalCss(EpubPathResolver.resolve(baseDir, href), remaining))
                             }
                         }
                     }
                 }
                 XmlPullParser.TEXT, XmlPullParser.CDSECT, XmlPullParser.ENTITY_REF ->
-                    if (inStyle) sheet.append(parser.text ?: "")
+                    if (inStyle) {
+                        val text = parser.text ?: ""
+                        if (sheet.length + text.length <= MAX_INLINE_CSS_CHARS) {
+                            sheet.append(text)
+                        } else if (!cssTruncated) {
+                            cssTruncated = true
+                            AppLog.d("EpubContent", "inline css truncated")
+                        }
+                    }
                 XmlPullParser.END_TAG -> if (inStyle && EpubXml.lowerLocal(parser.name) == "style") {
-                    EpubCssParser.parse(sheet.toString(), rules, checkCancelled)
+                    EpubCssParser.parse(
+                        sheet.toString(), rules, checkCancelled,
+                        MAX_CSS_RULES_PER_CHAPTER - rules.size,
+                    )
                     inStyle = false
                 }
             }
@@ -106,11 +127,28 @@ internal class EpubContentParser(
         val stack = ArrayList<Frame>(24)
         val attributes = Attributes()
         var rootStyle: ComputedStyle? = null
+        var suppressedDepth = 0
         var event = parser.next()
         while (event != XmlPullParser.END_DOCUMENT) {
             checkCancelled()
+            if (output.overflow) break
+            if (suppressedDepth > 0) {
+                // 超过嵌套上限后不再为子树建 Frame，只数深度，避免恶意 XML 把栈撑爆。
+                when (event) {
+                    XmlPullParser.START_TAG -> suppressedDepth++
+                    XmlPullParser.END_TAG -> suppressedDepth--
+                }
+                event = parser.next()
+                continue
+            }
             when (event) {
                 XmlPullParser.START_TAG -> {
+                    if (stack.size >= MAX_STACK_DEPTH) {
+                        output.error = "章节嵌套过深，部分内容已跳过"
+                        suppressedDepth = 1
+                        event = parser.next()
+                        continue
+                    }
                     val tag = EpubXml.lowerLocal(parser.name)
                     attributes.read(parser)
                     val parent = stack.lastOrNull()
@@ -119,6 +157,7 @@ internal class EpubContentParser(
                     if (!skipping) {
                         val style = cascade.compute(frame, parent?.style)
                         frame.style = style
+                        if (style.display == "none") frame.skipping = true
                         val block = blockTag(tag)
                         frame.block = block
                         frame.owner = if (block) style else parent?.owner
@@ -268,13 +307,20 @@ internal class EpubContentParser(
 
     private class TextBlocks(val chapter: Chapter) {
         val buffer = SpannableStringBuilder()
+        var error: String? = null
+        var overflow = false
+        private var producedChars = 0
         private var blockStyle: ComputedStyle? = null
         private var heading = 0
         private var spanStart = 0
         private var spanStyle = -1
 
         fun append(text: String, style: ComputedStyle, owner: ComputedStyle?, level: Int) {
-            if (text.isEmpty()) return
+            if (text.isEmpty() || overflow) return
+            if (producedChars + buffer.length + text.length > MAX_CHAPTER_CHARS) {
+                overflow = true
+                return
+            }
             if (buffer.isEmpty()) {
                 blockStyle = owner ?: style
                 heading = level
@@ -296,6 +342,7 @@ internal class EpubContentParser(
         }
 
         fun flush() {
+            if (overflow && buffer.isEmpty()) return
             // 相邻同样式文本合并成一个 span，段落内不必每个文本节点都建 span。
             if (spanStyle != -1 && spanStart < buffer.length) {
                 buffer.setSpan(
@@ -304,12 +351,15 @@ internal class EpubContentParser(
             }
             // 直接用字符扫描判断“这一块有没有正文”，避免为每个段落先 toString()
             // 复制一份完整字符串（大章节下是成百上千次无谓分配）。
-            if (hasVisibleText(buffer)) {
+            if (hasVisibleText(buffer) && chapter.blocks.size < MAX_CHAPTER_BLOCKS) {
                 val copy = SpannableStringBuilder(buffer)
                 val block = if (heading > 0) Block.heading(copy, heading) else Block.text(copy)
                 blockStyle?.let { applyBlockStyle(block, it) }
                 chapter.blocks.add(block)
                 chapter.chars += copy.length
+                producedChars += copy.length
+            } else if (hasVisibleText(buffer)) {
+                overflow = true
             }
             buffer.clear()
             buffer.clearSpans()
@@ -346,6 +396,13 @@ internal class EpubContentParser(
             else -> false
         }
 
+        const val MAX_STACK_DEPTH = 256
+        const val MAX_CHAPTER_CHARS = 2_000_000
+        const val MAX_CHAPTER_BLOCKS = 20_000
+        const val MAX_INLINE_CSS_CHARS = 256 * 1024
+        const val MAX_CSS_RULES_PER_CHAPTER = 4096
+        const val MAX_CSS_SOURCE_BYTES = 512 * 1024
+
         fun blockTag(tag: String): Boolean = EpubStyleResolver.headingLevel(tag) > 0 || tag in BLOCK_TAGS
 
         fun exactStyleOf(style: ComputedStyle): Int =
@@ -360,6 +417,9 @@ internal class EpubContentParser(
             block.marginRight = style.marginRight
             block.marginTop = style.marginTop
             block.marginBottom = style.marginBottom
+            block.fontSize = style.fontSize
+            block.lineHeight = style.lineHeight
+            block.underline = style.textDecoration?.contains("underline") == true
         }
 
         fun hasVisibleText(text: CharSequence): Boolean {

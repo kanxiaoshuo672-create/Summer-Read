@@ -43,7 +43,7 @@ internal class ReadingViewModel(
     private val saved = reading.progress(name)
     private val mutableState = MutableStateFlow(
         if (initialChapter >= 0) State(boundChapter(initialChapter), initialOffset.coerceAtLeast(0))
-        else State(boundChapter(saved.chapter), saved.offset),
+        else State(restoredChapter(saved), saved.offset),
     )
     val state = mutableState.asStateFlow()
     val current get() = state.value
@@ -103,6 +103,25 @@ internal class ReadingViewModel(
     }
 
     private fun boundChapter(chapter: Int) = chapter.coerceIn(0, maxOf(0, book.chapterCount() - 1))
+
+    /**
+     * 旧进度恢复：章节识别规则变化后，持久化的 chapter 下标可能整体偏移。
+     * 先看同下标标题是否仍一致；不一致时在附近 ±4 章找相同标题，找到就改用它。
+     * 找不到则保留原下标，至少不会因为一次升级把读者扔到另一本书的开头。
+     */
+    private fun restoredChapter(progress: com.dsh.watchreader.repository.ReadingProgress): Int {
+        val base = boundChapter(progress.chapter)
+        val title = progress.title
+        if (title.isBlank()) return base
+        if (book.chapterTitle(base) == title) return base
+        for (delta in 1..4) {
+            val before = base - delta
+            if (before >= 0 && book.chapterTitle(before) == title) return before
+            val after = base + delta
+            if (after < book.chapterCount() && book.chapterTitle(after) == title) return after
+        }
+        return base
+    }
 
     @JvmOverloads
     fun selectChapter(chapter: Int, offset: Int = 0) {

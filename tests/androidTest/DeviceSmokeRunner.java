@@ -82,7 +82,10 @@ public final class DeviceSmokeRunner extends Instrumentation {
             }
 
             failures += smokeTxt(context, report);
+            failures += smokeTxtEncodings(context, report);
             failures += smokeEpub(context, report);
+            failures += smokeEpubStyles(context, report);
+            failures += smokeEpubLimits(context, report);
             failures += smokeBluetooth(context, report);
         } catch (Throwable error) {
             failures++;
@@ -110,6 +113,99 @@ public final class DeviceSmokeRunner extends Instrumentation {
             book.close();
         }
         failures += check(file.delete() || !file.exists(), "txt cleanup", report);
+        return failures;
+    }
+
+    private static int smokeTxtEncodings(Context context, StringBuilder report) throws Exception {
+        int failures = 0;
+        String body = "第一章\n中文正文，编码测试。\n第二章\n结束。\n";
+        File file = new File(context.getCacheDir(), "smoke-gb18030.txt");
+        try (FileOutputStream output = new FileOutputStream(file)) {
+            output.write(body.getBytes("GB18030"));
+        }
+        TxtBook book = new TxtBook(file);
+        try {
+            failures += check(book.chapterCount() >= 2, "gb18030 chapters", report);
+            String text = book.chapter(0).blocks.get(0).text.toString();
+            failures += check(text.contains("第一章"), "gb18030 decode", report);
+            failures += check(book.percent(0, 0, 1) <= book.percent(1, 0, 1), "progress monotonic", report);
+        } finally {
+            book.close();
+        }
+        failures += check(file.delete() || !file.exists(), "gb18030 cleanup", report);
+        return failures;
+    }
+
+    private static int smokeEpubStyles(Context context, StringBuilder report) throws Exception {
+        File file = new File(context.getCacheDir(), "smoke-style.epub");
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml",
+                ("<container><rootfiles><rootfile full-path=\"OPS/book.opf\" " +
+                        "media-type=\"application/oebps-package+xml\"/></rootfiles></container>").getBytes("UTF-8"));
+        entries.put("OPS/book.opf",
+                ("<package><manifest><item id=\"c\" href=\"c.xhtml\" " +
+                        "media-type=\"application/xhtml+xml\"/></manifest>" +
+                        "<spine><itemref idref=\"c\"/></spine></package>").getBytes("UTF-8"));
+        entries.put("OPS/c.xhtml",
+                ("<html><head><style>" +
+                        "p { font-size: 1.4em; line-height: 1.8; text-decoration: underline; }" +
+                        ".hidden { display: none; }" +
+                        "</style></head><body>" +
+                        "<p class=\"one\">Styled</p><p class=\"hidden\">Hidden</p>" +
+                        "<h1>Heading</h1></body></html>").getBytes("UTF-8"));
+        writeZip(file, entries);
+        int failures = 0;
+        EpubBook book = new EpubBook(file);
+        try {
+            Chapter chapter = book.chapter(0);
+            failures += check(chapter.error == null, "styled chapter no error", report);
+            Block styled = null;
+            boolean hidden = false;
+            boolean heading = false;
+            for (Block block : chapter.blocks) {
+                String text = block.text == null ? "" : block.text.toString();
+                if (text.equals("Styled")) styled = block;
+                if (text.contains("Hidden")) hidden = true;
+                if (block.type == Block.HEADING && text.equals("Heading")) heading = true;
+            }
+            failures += check(styled != null, "styled block parsed", report);
+            if (styled != null) {
+                failures += check("1.4em".equals(styled.fontSize), "font-size applied", report);
+                failures += check("1.8".equals(styled.lineHeight), "line-height applied", report);
+                failures += check(styled.underline, "text-decoration applied", report);
+            }
+            failures += check(!hidden, "display:none removed", report);
+            failures += check(heading, "heading preserved", report);
+        } finally {
+            book.close();
+        }
+        failures += check(file.delete() || !file.exists(), "style cleanup", report);
+        return failures;
+    }
+
+    private static int smokeEpubLimits(Context context, StringBuilder report) throws Exception {
+        int failures = 0;
+        File deep = new File(context.getCacheDir(), "smoke-deep.epub");
+        StringBuilder html = new StringBuilder("<html><body>");
+        for (int i = 0; i < 400; i++) html.append("<div>");
+        html.append("deep text");
+        for (int i = 0; i < 400; i++) html.append("</div>");
+        html.append("</body></html>");
+        writeZip(deep, Map.of(
+                "META-INF/container.xml",
+                ("<container><rootfiles><rootfile full-path=\"book.opf\"/></rootfiles></container>").getBytes("UTF-8"),
+                "book.opf",
+                ("<package><manifest><item id=\"c\" href=\"c.xhtml\" media-type=\"application/xhtml+xml\"/>" +
+                        "</manifest><spine><itemref idref=\"c\"/></spine></package>").getBytes("UTF-8"),
+                "c.xhtml", html.toString().getBytes("UTF-8")));
+        EpubBook deepBook = new EpubBook(deep);
+        try {
+            String error = deepBook.chapter(0).error;
+            failures += check(error != null && error.contains("嵌套过深"), "deep nesting reported", report);
+        } finally {
+            deepBook.close();
+        }
+        failures += check(deep.delete() || !deep.exists(), "deep cleanup", report);
         return failures;
     }
 
@@ -168,6 +264,16 @@ public final class DeviceSmokeRunner extends Instrumentation {
      * and publish a verified file without overwriting an existing book. It does not require a
      * second device; real RFCOMM still needs the manual two-device test.
      */
+    private static void writeZip(File file, Map<String, byte[]> entries) throws Exception {
+        try (ZipOutputStream zip = new ZipOutputStream(new FileOutputStream(file))) {
+            for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
+                zip.putNextEntry(new ZipEntry(entry.getKey()));
+                zip.write(entry.getValue());
+                zip.closeEntry();
+            }
+        }
+    }
+
     private static int smokeBluetooth(Context context, StringBuilder report) throws Exception {
         int failures = 0;
         android.bluetooth.BluetoothAdapter adapter = BtPermissions.INSTANCE.adapter(context);

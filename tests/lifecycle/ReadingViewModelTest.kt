@@ -106,6 +106,21 @@ class ReadingViewModelTest {
     }
 
     @Test
+    fun oldProgressIsReanchoredByChapterTitleAfterRuleChanges() {
+        val oldBook = FakeBook()
+        oldBook.titles = listOf("第 1 章", "第 2 章", "第 3 章")
+        val oldReading = FakeReading(ReadingProgress(0, 42, 0, "第 2 章", 0L))
+        val oldOwner = ReaderModelStore()
+        val restored = oldOwner.model {
+            ReadingViewModel(oldReading, FakeBookmarks(), settings, oldBook, -1, 0, session)
+        }
+        assertEquals(1, restored.current.chapter)
+        assertEquals(42, restored.current.offset)
+        oldOwner.clear()
+        assertTrue(awaitClosed(oldBook))
+    }
+
+    @Test
     fun bookEndPercentIsAlwaysFull() {
         book.bookPercent = 99
 
@@ -194,12 +209,13 @@ class ReadingViewModelTest {
         val closeCount = AtomicInteger()
         val closed = AtomicBoolean()
         var bookPercent = 0
+        var titles: List<String> = listOf("第 1 章", "第 2 章")
         override fun title() = "测试"
         override fun author() = ""
         override fun format() = "TXT"
         override fun file() = File("a.txt")
-        override fun chapterCount() = 2
-        override fun chapterTitle(index: Int) = "第 ${index + 1} 章"
+        override fun chapterCount() = titles.size
+        override fun chapterTitle(index: Int) = titles[index.coerceIn(titles.indices)]
         override fun chapter(index: Int) = Chapter()
         override fun image(path: String?, targetWidth: Int): Bitmap? = null
         override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int) = bookPercent

@@ -11,6 +11,8 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.style.BackgroundColorSpan
 import android.text.style.LeadingMarginSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.UnderlineSpan
 import java.util.Locale
 
 /** Measures display blocks and maps scroll positions to chapter character offsets. */
@@ -35,6 +37,7 @@ internal class ReaderChapterLayout(
             add(Block.navPrev("‹ 上一章 · ${book.chapterTitle(chapterIndex - 1)}"))
         }
         addAll(chapter.blocks)
+        chapter.error?.let { add(Block.notice("⚠ $it")) }
         if (chapterIndex + 1 < book.chapterCount()) {
             add(Block.navNext("下一章 · ${book.chapterTitle(chapterIndex + 1)} ›"))
         } else {
@@ -67,7 +70,7 @@ internal class ReaderChapterLayout(
                         block.height += Math.round(unit * 4f)
                     }
                     tops[i] = y
-                    chars += text.length
+                    if (!block.notice) chars += text.length
                 }
                 Block.IMAGE -> {
                     val bitmap = block.bitmap
@@ -105,6 +108,13 @@ internal class ReaderChapterLayout(
                 text.setSpan(highlight, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
+        if (text.isNotEmpty() && block.underline) {
+            text.setSpan(UnderlineSpan(), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val fontScale = cssFontScale(block.fontSize, paint.textSize)
+        if (text.isNotEmpty() && fontScale != 1f) {
+            text.setSpan(RelativeSizeSpan(fontScale), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         if (text.isNotEmpty()) {
             val defaultIndent = if (block.type == Block.TEXT && cleanText && text[0] != ' ' && text[0] != '\u3000') {
                 paint.textSize * 2
@@ -125,8 +135,10 @@ internal class ReaderChapterLayout(
             alignment == "right" || alignment == "end" -> Layout.Alignment.ALIGN_OPPOSITE
             else -> Layout.Alignment.ALIGN_NORMAL
         }
+        // 用户行距是下限，书籍 line-height 只能在用户设置之上增加，不能把正文压得更密。
+        val lineMultiplier = maxOf(1.1f, lineSpacingPercent / 100f, cssLineMultiplier(block.lineHeight, paint.textSize))
         val builder = StaticLayout.Builder.obtain(styled, 0, styled.length, paint, width)
-            .setLineSpacing(0f, maxOf(1.1f, lineSpacingPercent / 100f))
+            .setLineSpacing(0f, lineMultiplier)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .setIncludePad(false)
@@ -135,6 +147,54 @@ internal class ReaderChapterLayout(
             builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
         }
         return builder.build()
+    }
+
+    /** CSS font-size → RelativeSizeSpan 比例；用户字号仍是基准，书籍只能相对缩放。 */
+    private fun cssFontScale(value: String?, base: Float): Float {
+        if (value == null || base <= 0f) return 1f
+        val text = value.trim { it <= ' ' }.lowercase(Locale.US)
+        val scale = try {
+            when {
+                text == "xx-small" -> .6f
+                text == "x-small" -> .7f
+                text == "small" -> .85f
+                text == "medium" -> 1f
+                text == "large" -> 1.15f
+                text == "x-large" -> 1.3f
+                text == "xx-large" -> 1.5f
+                text == "smaller" -> .85f
+                text == "larger" -> 1.2f
+                text.endsWith("rem") -> text.dropLast(3).toFloat()
+                text.endsWith("em") -> text.dropLast(2).toFloat()
+                text.endsWith("%") -> text.dropLast(1).toFloat() / 100f
+                text.endsWith("px") -> text.dropLast(2).toFloat() * unit / base
+                text.endsWith("pt") -> text.dropLast(2).toFloat() * unit * 4f / 3f / base
+                else -> 1f
+            }
+        } catch (_: Exception) {
+            1f
+        }
+        return if (scale.isFinite()) scale.coerceIn(.6f, 1.8f) else 1f
+    }
+
+    /** CSS line-height → StaticLayout 行距倍数；normal/非法值回落到 1。 */
+    private fun cssLineMultiplier(value: String?, base: Float): Float {
+        if (value == null || base <= 0f) return 1f
+        val text = value.trim { it <= ' ' }.lowercase(Locale.US)
+        if (text == "normal") return 1f
+        val multiplier = try {
+            when {
+                text.endsWith("rem") -> text.dropLast(3).toFloat()
+                text.endsWith("em") -> text.dropLast(2).toFloat()
+                text.endsWith("%") -> text.dropLast(1).toFloat() / 100f
+                text.endsWith("px") -> text.dropLast(2).toFloat() * unit / base
+                text.endsWith("pt") -> text.dropLast(2).toFloat() * unit * 4f / 3f / base
+                else -> text.toFloat()
+            }
+        } catch (_: Exception) {
+            1f
+        }
+        return if (multiplier.isFinite()) multiplier.coerceIn(1f, 2.8f) else 1f
     }
 
     /** Resolves EPUB CSS lengths against the reader font and viewport. */
