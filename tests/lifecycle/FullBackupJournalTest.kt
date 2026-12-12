@@ -162,12 +162,30 @@ class FullBackupJournalTest {
     }
 
     @Test
-    fun verifyingWithMatchingDigestsCompletesCommit() {
+    fun verifyingInterruptedRollsBackInsteadOfCommittingUnverified() {
         var started = journal()
         writeReader(mapOf("font" to 18, "sec_total" to 600))
         started = store.update(
             started.copy(
                 phase = RestorePhase.VERIFYING,
+                expectedReaderDigest = store.digest(reader.snapshot()),
+                expectedShelfDigest = store.digest(shelfView.snapshot()),
+            ),
+        )
+        val result = RestoreJournalRecovery.recover(store, reader, shelfView, inventory)
+        assertTrue(result.message, result.success)
+        assertEquals(12, readerFake.getInt("font", 0))
+        assertEquals(111, readerFake.getInt("sec_total", 0))
+        assertTrue(store.loadAll().isEmpty())
+    }
+
+    @Test
+    fun committingWithMatchingDigestsCompletesCommit() {
+        var started = journal()
+        writeReader(mapOf("font" to 18, "sec_total" to 600))
+        started = store.update(
+            started.copy(
+                phase = RestorePhase.COMMITTING,
                 expectedReaderDigest = store.digest(reader.snapshot()),
                 expectedShelfDigest = store.digest(shelfView.snapshot()),
             ),

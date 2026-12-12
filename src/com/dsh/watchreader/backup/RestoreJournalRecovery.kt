@@ -19,8 +19,9 @@ internal data class RestoreRecoveryResult(
  * 策略：
  * - PREPARING / SNAPSHOTTED：尚未写用户数据，清临时文件和日志。
  * - RESTORING_BOOKS / RESTORING_DATA：回到事务前快照，并按日志记录删除本次发布的书。
- * - VERIFYING / COMMITTING：只有当前阅读数据摘要与日志记录完全一致、已发布书籍
- *   仍能通过 SHA-256 校验时才完成提交；否则回滚。无法判断时保留日志和快照。
+ * - VERIFYING：已写入但最终校验未完成；无法重建验证计划，保守回滚。
+ * - COMMITTING：verify() 已通过；当前阅读数据摘要与日志一致、已发布书籍仍能
+ *   通过 SHA-256 校验时完成提交，否则回滚。无法判断时保留日志和快照。
  * - ROLLING_BACK：继续执行尚未完成的幂等回滚。
  * - COMPLETED / ROLLED_BACK：只清理日志目录。
  * - FAILED_RECOVERY_REQUIRED：保留现场，要求用户重新恢复或人工处理。
@@ -120,13 +121,17 @@ internal object RestoreJournalRecovery {
                 needsAttention = true,
                 transactionId = journal.transactionId,
             )
-            RestorePhase.VERIFYING, RestorePhase.COMMITTING -> tryCommit(
-                store, reader, shelfView, files, journal, onDataRestored,
-            )
+            // VERIFYING 只表示“已写入、尚未完成最终校验”。进程在这里死亡时
+            // 无法重建当时的完整验证计划，保守回滚比把未验证数据当成成功更安全。
+            RestorePhase.VERIFYING,
             RestorePhase.RESTORING_BOOKS,
             RestorePhase.RESTORING_DATA,
             RestorePhase.ROLLING_BACK,
             -> rollback(store, reader, shelfView, files, journal, onDataRestored)
+            // COMMITTING 只在 verify() 成功后进入，摘要和已发布书籍仍要复核。
+            RestorePhase.COMMITTING -> tryCommit(
+                store, reader, shelfView, files, journal, onDataRestored,
+            )
         }
     }
 
@@ -150,9 +155,6 @@ internal object RestoreJournalRecovery {
         }
         var next = journal
         try {
-            if (next.phase == RestorePhase.VERIFYING) {
-                next = store.update(next.copy(phase = RestorePhase.COMMITTING))
-            }
             next = store.markCompleted(next)
             store.delete(next)
             runCatching { onDataRestored() }
