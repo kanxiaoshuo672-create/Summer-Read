@@ -67,6 +67,10 @@ L2CAP → GATT → RFCOMM 顺序自动尝试，第一条握手成功的通道胜
 9.3.1 的依赖方向、备份/蓝牙/UI 拆分与回滚方案见
 [docs/9.3.1-architecture.md](docs/9.3.1-architecture.md)，未完成项见
 [docs/9.3.1-known-issues.md](docs/9.3.1-known-issues.md)。
+9.3.2 的 TXT/EPUB 阅读引擎架构、坐标规范与性能数据见
+[docs/9.3.2-architecture.md](docs/9.3.2-architecture.md) 和
+[docs/9.3.2-engine-report.md](docs/9.3.2-engine-report.md)，测试边界见
+[docs/9.3.2-test-report.md](docs/9.3.2-test-report.md)。
 
 **当前状态**：源码、构建和 JVM 单元测试已完成（含广播能力位、GATT 包编解码、帧
 CRC、断点策略、身份认证与加密会话等）。**还没有在两台设备上完成端到端双向文件传输验收**：目标手表

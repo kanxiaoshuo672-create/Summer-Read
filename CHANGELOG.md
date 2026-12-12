@@ -1,5 +1,53 @@
 # Changelog
 
+## 9.3.2 — 2026-12-13
+
+### 阅读引擎基础规范
+
+- 新增 `engine.PositionMapper`：TXT/EPUB 章内偏移统一为 UTF-16 code unit 的
+  可见文本坐标，整书百分比统一走 Long/Double 计算并 clamp 到 0..100。
+- TXT 打开时计算每章可见字数（与 `chapter()` 的 Block 口径一致），把原文
+  章节区间与章内可见偏移显式换算，修复空白行/缩进导致的章内进度偏低和
+  章尾跳变；持久化仍是 `(chapter, offset, percent)`，旧数据无需迁移。
+- EPUB 的 spine 权重改成 Long 累计，避免大书 `bytesBefore` 溢出；百分比与
+  TXT 共用 `PositionMapper`。
+
+### TXT
+
+- 打开改为“样本采样 + 全文 UTF-8 合法性扫描 + 流式解码”，不再把整份
+  32 MiB 文件读成 `ByteArray`；同一 32 MiB 样本的 Host JVM 打开分配从
+  约 153 MB 降到约 78 MB，保留整本 String 以维持随机章节访问。
+- 编码识别覆盖 UTF-8/UTF-8 BOM/GB18030/UTF-16LE/BE（含无 BOM 双端序）；
+  只在 UTF-8 少数坏字节时保留 UTF-8 并统计替换字符，不再整本改判。
+- 章节规则抽到 `TxtChapterRules`：支持 `第001章`、`Chapter 001`、`第一卷 第一章`
+  等，按行首字过滤，拒绝“第一章讲述了……”“第二章内容简介”等正文误判；
+  单个早期标记不再丢掉，单个靠后假标记仍回退固定分段。
+- 全文搜索改为按 Block 流式扫描，复用 tail/context/window 缓冲，不再为每章
+  拼完整字符串；跨段匹配、重叠命中、Emoji/代理对偏移与 200 条上限保持。
+
+### EPUB
+
+- container 支持多个 rootfile（优先 `application/oebps-package+xml`）、URL 编码
+  OPF 路径、路径夹回 ZIP 根目录和 NUL 拒绝。
+- nav 只取 `epub:type="toc"`（缺失时退回第一个无类型 nav），不再把
+  landmarks/page-list 当章节；NCX 修复 navPoint 文本串用；无效 spine idref
+  跳过并记录，缺资源章节给出明确错误而不是静默空白。
+- XHTML 增加 256 层嵌套上限、单章 200 万字符 / 2 万 Block 上限、内联 CSS
+  256 KiB 与单章 4096 条规则上限；超限保留已解析内容并显示提示。
+- CSS 新增 `font-size`、`line-height`、`text-decoration`、`display:none`，
+  保留 tag/id/class/后代选择器、特异性、`!important`、继承和内联样式；
+  用户字号/行距仍是基准，书籍样式只能相对调整。
+- 图片采样用 Long 计算并拒绝非法尺寸，避免超大图片/尺寸溢出；图片缓存与
+  关闭路径加同步保护。
+
+### 测试
+
+- 新增 `ReaderPositionTest`、`TxtEncodingTest`、`BookSearchTest`、
+  `EpubCompatibilityTest`、`ReadingPerformanceTest`；扩展 CSS、样式级联、
+  ReadingEngine、设备冒烟测试。
+- Host JVM 404 + 93 个测试通过；9.3.2 真机/模拟器验证尚未执行，见
+  `docs/9.3.2-known-issues.md`。
+
 ## 9.3.1 — 2026-12-13
 
 ### 架构治理与依赖方向
