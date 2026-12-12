@@ -32,8 +32,8 @@
 
 | 产物 | 大小 | 签名 | 说明 |
 | --- | --- | --- | --- |
-| `summerread-9.1.0.apk` | 约 1.7 MiB | APK Signature Scheme v3 | 手表端，包名 `github.summer_moon.dsh`，SHA-256 `cd9abca4…86dbef` |
-| `summerlink-1.0.apk` | 约 1.4 MiB | APK Signature Scheme v3 | 手机伴侣端，包名 `github.summer_moon.link`，SHA-256 `3ce57af0…f44cf8` |
+| `summerread-9.1.0.apk` | 约 1.7 MiB | APK Signature Scheme v3 | 手表端，包名 `github.summer_moon.dsh`，SHA-256 `aa80dd63…7e18f5` |
+| `summerlink-1.0.apk` | 约 1.4 MiB | APK Signature Scheme v3 | 手机伴侣端，包名 `github.summer_moon.link`，SHA-256 `1b694ecd…2702f` |
 
 构建命令：
 

@@ -2,6 +2,7 @@ package com.dsh.srbt
 
 import android.content.Context
 import android.net.Uri
+import android.os.PowerManager
 import android.provider.OpenableColumns
 import java.io.File
 import java.io.FileOutputStream
@@ -44,6 +45,11 @@ class FileTransferManager(
 
     private val appContext = context.applicationContext
     private val sendCache = File(appContext.cacheDir, "bt-src").apply { mkdirs() }
+    private val wakeLock: PowerManager.WakeLock? = runCatching {
+        (appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager)
+            ?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SummerRead:bt-transfer")
+            ?.apply { setReferenceCounted(false) }
+    }.getOrNull()
     private val preparePool = Executors.newFixedThreadPool(2) { runnable ->
         Thread(runnable, "srbt-prepare").apply { isDaemon = true }
     }
@@ -69,6 +75,20 @@ class FileTransferManager(
         worker.start()
     }
 
+    private fun acquireWakeLock() {
+        runCatching {
+            if (wakeLock?.isHeld != true) wakeLock?.acquire(30L * 60L * 1000L)
+        }
+    }
+
+    private fun releaseWakeIfIdle() {
+        val active = sendSessions.isNotEmpty() || receiveSessions.isNotEmpty() ||
+            store.all().any { it.state == TaskState.TRANSFERRING || it.state == TaskState.WAITING_ACCEPT }
+        if (!active) {
+            runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
+        }
+    }
+
     fun hasActiveTransfer(): Boolean =
         sendSessions.isNotEmpty() || receiveSessions.isNotEmpty() ||
             store.all().any { it.state == TaskState.TRANSFERRING || it.state == TaskState.WAITING_ACCEPT }
@@ -88,6 +108,7 @@ class FileTransferManager(
         receiveSessions.values.forEach { session -> runCatching { session.channel.close() } }
         sendSessions.clear()
         receiveSessions.clear()
+        releaseWakeIfIdle()
         store.all()
             .filter {
                 it.direction == TaskDirection.SEND &&
@@ -97,6 +118,7 @@ class FileTransferManager(
         store.all()
             .filter { it.direction == TaskDirection.RECEIVE && it.state == TaskState.TRANSFERRING }
             .forEach { updateTask(it.id) { task -> task.copy(state = TaskState.INTERRUPTED) } }
+        releaseWakeIfIdle()
     }
 
     fun onFrame(frame: Frame) {
@@ -190,6 +212,7 @@ class FileTransferManager(
             val channel = FileOutputStream(temp, true).channel
             val session = ReceiveSession(taskId, temp, channel, safe, (safe / task.chunkSize).toInt())
             receiveSessions[taskId] = session
+            acquireWakeLock()
             updateTask(taskId) {
                 it.copy(
                     state = TaskState.TRANSFERRING,
@@ -238,6 +261,7 @@ class FileTransferManager(
         connection?.send(MessageType.PAUSE, Messages.encodeCancel(taskId, "暂停"))
         sendSessions[taskId]?.let { synchronized(it.lock) { it.paused = true; it.lock.notifyAll() } }
         receiveSessions.remove(taskId)?.let { runCatching { it.channel.close() } }
+        releaseWakeIfIdle()
     }
 
     /** Re-queues a failed or paused send; resume is always re-negotiated with the receiver. */
@@ -280,6 +304,7 @@ class FileTransferManager(
         offerTimer.shutdownNow()
         sendSessions.values.forEach { synchronized(it.lock) { it.cancelled = true; it.lock.notifyAll() } }
         receiveSessions.values.forEach { runCatching { it.channel.close() } }
+        runCatching { if (wakeLock?.isHeld == true) wakeLock?.release() }
         sendQueue.clear()
     }
 
@@ -391,6 +416,7 @@ class FileTransferManager(
         }
         val session = SendSession(task.id, task.size, task.chunkSize)
         sendSessions[task.id] = session
+        acquireWakeLock()
         try {
             updateTask(task.id) {
                 it.copy(state = TaskState.WAITING_ACCEPT, peerId = conn.peer.deviceId, peerName = conn.peer.name, error = null)
@@ -441,6 +467,7 @@ class FileTransferManager(
             }
         } finally {
             sendSessions.remove(task.id)
+            releaseWakeIfIdle()
         }
     }
 
@@ -783,6 +810,7 @@ class FileTransferManager(
         }
         runCatching { session.channel.close() }
         receiveSessions.remove(taskId)
+        releaseWakeIfIdle()
         try {
             val actual = BtUtil.sha256(session.temp)
             if (!actual.equals(sha, ignoreCase = true) || !actual.equals(task.sha256, ignoreCase = true)) {
@@ -795,6 +823,7 @@ class FileTransferManager(
                     Messages.encodeVerified(VerifiedMessage(taskId, false, null, actual, "文件校验失败")),
                 )
                 listener.onNotice("文件校验失败：${task.fileName}")
+                releaseWakeIfIdle()
                 return
             }
             val result = try {
@@ -808,6 +837,7 @@ class FileTransferManager(
                     MessageType.VERIFIED,
                     Messages.encodeVerified(VerifiedMessage(taskId, false, null, actual, result.reason)),
                 )
+                releaseWakeIfIdle()
                 return
             }
             val completed = updateTask(taskId) {
@@ -825,12 +855,14 @@ class FileTransferManager(
                 ),
             )
             completed?.let { listener.onTransferCompleted(it) }
+            releaseWakeIfIdle()
         } catch (error: Exception) {
             updateTask(taskId) { it.copy(state = TaskState.FAILED, error = "校验或保存失败") }
             connection?.send(
                 MessageType.VERIFIED,
                 Messages.encodeVerified(VerifiedMessage(taskId, false, null, null, "校验或保存失败")),
             )
+            releaseWakeIfIdle()
         }
     }
 
@@ -840,6 +872,7 @@ class FileTransferManager(
             runCatching { it.channel.close() }
             it.temp.delete()
         }
+        releaseWakeIfIdle()
         updateTask(taskId) {
             if (it.state == TaskState.COMPLETED) it else it.copy(state = TaskState.CANCELLED, error = reason)
         }
@@ -851,6 +884,7 @@ class FileTransferManager(
         updateTask(taskId) { task ->
             if (task.state == TaskState.COMPLETED) task else task.copy(state = TaskState.PAUSED, error = reason)
         }
+        releaseWakeIfIdle()
         listener.onNotice("对方暂停了传输")
     }
 
@@ -876,6 +910,7 @@ class FileTransferManager(
                 error = if (disconnected) "连接中断，可继续" else reason,
             )
         }
+        releaseWakeIfIdle()
         if (!disconnected) {
             conn?.send(MessageType.CANCEL, Messages.encodeCancel(session.taskId, reason))
             listener.onNotice("接收失败：$reason")
