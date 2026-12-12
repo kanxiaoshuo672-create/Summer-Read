@@ -18,6 +18,8 @@
 - 字数：书籍详情、书架卡片和阅读菜单显示全书字数（满 1 万按「万字」、满 1 亿按「亿字」）
 - 导入：文件夹递归选择或多选文件，TXT 上限 32 MiB、EPUB 上限 200 MiB
 - 手机传书：二维码 + 一次性令牌的网页，可上传、查看、导出、删除手表上的书
+- 蓝牙传书：与独立的 Summer Link 手机端通过经典蓝牙 RFCOMM 双向传输 TXT / EPUB，支持多文件、进度、SHA-256 校验和断点续传；离线，不经过网络
+- 蓝牙文本自检：连接后可在手表发送一条测试消息，用于确认双向链路
 - 阅读数据备份：统一导出/恢复阅读进度、每本书与每日时长、每日每书的永久明细（分钟/字数/速度）、累计时长和最近阅读书籍；兼容旧版备份，保留 CSV 导出
 - 外观：M3E 风格、5 套主题、应用内 DPI 240–440、震动强度可调。M3E 的按钮、搜索框及部分进度条直接使用 Material Components for Android；指示开关自绘并以同一套几何同时供设置页和阅读菜单使用，正文排版与圆屏阅读交互使用原生 Canvas。
 - 有 bug 请提 issue
@@ -39,9 +41,21 @@
 
 完全适配指项目按这两款手表的 466×466 圆屏、表冠和 ColorOS / Wear OS 交互调校；理论可用仍需在具体设备上验证。
 
+## 蓝牙传书状态
+
+蓝牙传书需要手表端 Summer Read 9.1.0+ 和手机端 Summer Link 1.0+。两端都可以主动
+连接、发送和接收；协议与安全偏移规则见 [docs/bt/protocol.md](docs/bt/protocol.md)。
+
+**当前源码、构建与 19 项 JVM 单元测试已完成，但还没有在真实手机 + 手表的组合上
+完成 RFCOMM 连接与双向文件传输验证。** 测试条件、未执行项和真机步骤见
+[docs/bt/test-report.md](docs/bt/test-report.md)。不要把它当作已经通过真机验收的版本。
+
 ## 下载
 
 最新正式包从 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 下载。裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表；自 8.9.3 起只提供这一种体积最小的构建，不再另发未裁剪的大包。
+
+Summer Link 手机端是单独 APK（`summerlink-1.0.apk`），只负责蓝牙设备管理、发送
+书籍和接收书籍；手表端阅读器不要求手机端常驻。
 
 ## 构建
 
@@ -54,6 +68,7 @@ adb install -r "$(./build.sh --print-apk)"
 ```
 
 第一条命令构建调试版。单元测试：`./gradlew testStandardDebugUnitTest`；
+蓝牙协议库测试：`./gradlew :btcore:testDebugUnitTest`；手机端：`./build-phone.sh`；
 Android 仪器冒烟：`./gradlew assembleStandardDebugAndroidTest`，设备上用
 `am instrument` 运行 `DeviceSmokeRunner`（当前环境无设备，未执行）。`build.sh` 使用项目原签名生成正式版，需能从 SDK 或 `PATH` 找到 `apksigner`，也可用 `DSH_APKSIGNER` 指定。
 正式包开启 R8 代码与资源裁剪、只保留中英语言资源、dex 压缩存储（见 `proguard-rules.pro`），
@@ -76,6 +91,8 @@ standard 约 1.6 MiB；签名只输出 v2/v3（minSdk 30），不生成 v1 清�
 - EPUB 仅支持基础 CSS（缩进、粗斜体、对齐、外边距），不处理 `@media`、浮动与复杂盒模型
 - 没有听书 TTS、封面缩略图
 - 部分精简手表没有文件选择器，只能用手机传书
+- 蓝牙传书依赖经典蓝牙 RFCOMM；只支持 BLE 的手表/手机无法使用。真机兼容性与性能见 `docs/bt/`
+- 蓝牙首次连接需要系统配对；设备重启后不会自动启动后台服务，打开应用后恢复未完成任务
 
 ## 许可
 
