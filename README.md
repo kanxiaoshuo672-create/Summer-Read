@@ -18,10 +18,12 @@
 - 字数：书籍详情、书架卡片和阅读菜单显示全书字数（满 1 万按「万字」、满 1 亿按「亿字」）
 - 导入：文件夹递归选择或多选文件，TXT 上限 32 MiB、EPUB 上限 200 MiB
 - 手机传书：二维码 + 一次性令牌的网页，可上传、查看、导出、删除手表上的书
-- 蓝牙传书：与独立的 Summer Link 手机端通过 BLE L2CAP CoC（低功耗蓝牙字节流）双向传输 TXT / EPUB，支持多文件、进度、SHA-256 校验和断点续传；离线，不经过网络
+- 蓝牙传书：与独立的 Summer Link 手机端双向传输 TXT / EPUB，同时开 BLE L2CAP（加密 / 不加密）、BLE GATT、经典 RFCOMM 三条通道，手机按 L2CAP → GATT → RFCOMM 自动回退；支持多文件、进度、SHA-256 校验和断点续传；离线，不经过网络
 - 蓝牙文本自检：连接后可在手表发送一条测试消息，用于确认双向链路
 - Summer Link 手机端使用 Jetpack Compose + Material 3 Expressive（官方
-  `androidx.compose.material3`），与手表端自绘 M3E 视觉分开维护
+  `androidx.compose.material3`），与手表端自绘 M3E 视觉分开维护；导入书籍支持系统
+  文件选择器（多选）、文件夹递归、下载目录、其他文件管理器、剪贴板文字 / 文件，
+  以及在别的应用里分享或用 Summer Link 打开 TXT / EPUB
 - 阅读数据备份：统一导出/恢复阅读进度、每本书与每日时长、每日每书的永久明细（分钟/字数/速度）、累计时长和最近阅读书籍；兼容旧版备份，保留 CSV 导出
 - 外观：M3E 风格、5 套主题、应用内 DPI 240–440、震动强度可调。M3E 的按钮、搜索框及部分进度条直接使用 Material Components for Android；指示开关自绘并以同一套几何同时供设置页和阅读菜单使用，正文排版与圆屏阅读交互使用原生 Canvas。
 - 有 bug 请提 issue
@@ -45,20 +47,35 @@
 
 ## 蓝牙传书状态
 
-蓝牙传书需要手表端 Summer Read 9.1.1+ 和手机端 Summer Link 1.1+。两端都可以主动
+蓝牙传书需要手表端 Summer Read 9.1.1+ 和手机端 Summer Link 1.2+。两端都可以主动
 连接、发送和接收；协议与安全偏移规则见 [docs/bt/protocol.md](docs/bt/protocol.md)。
 
-**当前源码、构建与 24 项 JVM 单元测试已完成。目标手表 OPPO Watch X2（ColorOS 17 /
-Android 11）的 SDP 只返回 A2DP/HFP 等音频服务，没有 SPP；因此连接通道已改为
-BLE L2CAP / GATT / 经典 RFCOMM 多通道自动回退，但还没有在两台设备上完成端到端双向文件传输验证。** 测试条件、未执行项和真机步骤见
-[docs/bt/test-report.md](docs/bt/test-report.md)。不要把它当作已经通过真机验收的版本。
+**连接方式**：两端都会一次开齐 BLE L2CAP（secure / insecure PSM）、BLE GATT 和经典
+RFCOMM，并在 BLE 广播里带上 6 字节能力位（版本、两个 PSM、通道位）。拨号端按
+L2CAP → GATT → RFCOMM 顺序自动尝试，第一条握手成功的通道胜出，界面上会显示当前
+正在试的通道和最终使用的通道，不需要手动一个个试。BLE 连接直接使用扫描结果里的
+`BluetoothDevice`，保留随机地址类型；经典 RFCOMM 使用系统配对地址。
+
+**GATT 通道**：每个 GATT 写入 / 通知是一个带序号和 CRC32 的小包，检测到丢包或乱序
+会主动断开，重连后按接收端 ACK 的偏移断点续传，不会把错位字节拼进书里。GATT 的
+吞吐受 MTU 和连接间隔限制，明显低于 L2CAP 与经典 RFCOMM。
+
+**当前状态**：源码、构建和 JVM 单元测试已完成（含广播能力位、GATT 包编解码、帧
+CRC、断点策略等）。**还没有在两台设备上完成端到端双向文件传输验收**：目标手表
+OPPO Watch X2（ColorOS 17 / Android 11）的 SDP 只返回 A2DP/HFP 等音频服务，没有
+SPP，经典 RFCOMM 在这台手表上很可能不可用，实际会回退到 BLE L2CAP / GATT。
+测试条件、未执行项和真机步骤见 [docs/bt/test-report.md](docs/bt/test-report.md)，
+兼容性见 [docs/bt/compatibility.md](docs/bt/compatibility.md)。不要把它当作已经通过
+真机验收的版本。
 
 ## 下载
 
 最新正式包从 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 下载。裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表；自 8.9.3 起只提供这一种体积最小的构建，不再另发未裁剪的大包。
 
 Summer Link 手机端是单独 APK（`summerlink-1.2.apk`），负责蓝牙设备管理、发送
-书籍和接收书籍；手表端阅读器不要求手机端常驻。
+书籍和接收书籍；手表端阅读器不要求手机端常驻。手机端导入书籍的方式：系统文件
+选择器（多选）、文件夹递归导入、下载目录、其他文件管理器、剪贴板（文件 URI 或
+纯文字转 TXT），以及从其他应用分享 / 用 Summer Link 打开 TXT、EPUB。
 
 ## 构建
 
@@ -94,8 +111,14 @@ standard 约 1.6 MiB；签名只输出 v2/v3（minSdk 30），不生成 v1 清�
 - EPUB 仅支持基础 CSS（缩进、粗斜体、对齐、外边距），不处理 `@media`、浮动与复杂盒模型
 - 没有听书 TTS、封面缩略图
 - 部分精简手表没有文件选择器，只能用手机传书
-- 蓝牙传书使用 BLE L2CAP、BLE GATT 与经典 RFCOMM 三条通道；只要一条可用就能连。部分手表不开放 SPP，
-  因此不再使用经典蓝牙 RFCOMM。真机兼容性与性能见 `docs/bt/`
+- 蓝牙传书虽然同时开三条通道，但每台的系统限制不同：OPPO Watch X2 的 SDP 没有 SPP，
+  经典 RFCOMM 大概率不可用，会回退到 BLE L2CAP / GATT；BLE GATT 速度受 MTU 和连接
+  间隔限制，传大 EPUB 比 L2CAP 慢。真机兼容性与性能见 `docs/bt/`
+- BLE 通道要求两端都支持 BLE 外设 / 中心角色；不开放 BLE 外设的设备和普通蓝牙耳机
+  一样无法被发现
+- 经典 RFCOMM 通道需要系统配对；BLE L2CAP（insecure）和 GATT 在未配对时也可能连上，
+  但手表端仍可能要求允许连接
+- 单次最多 32 个文件、单文件上限 256 MiB；手机端支持 TXT / EPUB，其他扩展名会被忽略
 - 蓝牙首次连接需要系统配对；设备重启后不会自动启动后台服务，打开应用后恢复未完成任务
 
 ## 许可
