@@ -752,7 +752,8 @@ class FileTransferManager(
         if (existing == null) store.upsert(task)
         val resumable = existing != null && existing.state != TaskState.FAILED
         listener.onOffer(task)
-        if (resumable || autoAccept) {
+        // 未确认/旧版对端不能自动接收；只有用户显式接受后才提升为可信设备。
+        if (TransferAcceptPolicy.canAutoAccept(conn.trusted, autoAccept, resumable)) {
             acceptOffer(task.id, true)
         } else {
             offerTimer.schedule({

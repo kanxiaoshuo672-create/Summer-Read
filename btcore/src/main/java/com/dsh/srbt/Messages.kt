@@ -32,6 +32,10 @@ data class Hello(
     val model: String,
     val app: String,
     val role: String,
+    /** 长期身份公钥；旧版对端不会发送，解析端按 legacy 处理。 */
+    val identityKey: String? = null,
+    val authNonce: String? = null,
+    val authSig: String? = null,
 )
 
 data class TextMessage(val id: String, val text: String, val sentAt: Long)
@@ -83,6 +87,11 @@ object Messages {
         .put("model", hello.model.take(96))
         .put("app", hello.app.take(64))
         .put("role", hello.role)
+        .apply {
+            hello.identityKey?.let { put("identityKey", it) }
+            hello.authNonce?.let { put("authNonce", it) }
+            hello.authSig?.let { put("authSig", it) }
+        }
         .toString().toByteArray(Charsets.UTF_8)
 
     fun parseHello(payload: ByteArray): Hello {
@@ -94,6 +103,13 @@ object Messages {
         if (role != BtConstants.ROLE_DIALER && role != BtConstants.ROLE_RESPONDER) {
             throw BtProtocolException("bad role")
         }
+        val identityKey = nullableString(json, "identityKey")?.takeIf {
+            it.length <= PeerAuth.MAX_PUBLIC_KEY_CHARS
+        }
+        val authNonce = nullableString(json, "authNonce")?.takeIf(PeerAuth::validNonce)
+        val authSig = nullableString(json, "authSig")?.takeIf {
+            it.length <= PeerAuth.MAX_SIGNATURE_CHARS
+        }
         return Hello(
             protocol = protocol,
             deviceId = deviceId,
@@ -101,6 +117,9 @@ object Messages {
             model = string(json, "model").take(96),
             app = string(json, "app").take(64),
             role = role,
+            identityKey = identityKey,
+            authNonce = authNonce,
+            authSig = authSig,
         )
     }
 

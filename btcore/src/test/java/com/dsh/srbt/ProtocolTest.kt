@@ -185,6 +185,17 @@ class MessageRoundTripTest {
     }
 }
 
+class TransferAcceptPolicyTest {
+    @Test
+    fun untrustedPeersNeverAutoAcceptEvenForResume() {
+        assertFalse(TransferAcceptPolicy.canAutoAccept(false, true, true))
+        assertFalse(TransferAcceptPolicy.canAutoAccept(false, true, false))
+        assertTrue(TransferAcceptPolicy.canAutoAccept(true, false, true))
+        assertTrue(TransferAcceptPolicy.canAutoAccept(true, true, false))
+        assertFalse(TransferAcceptPolicy.canAutoAccept(true, false, false))
+    }
+}
+
 class FileNamePolicyTest {
     @Test
     fun stripsDirectoriesAndKeepsSupportedExtensions() {

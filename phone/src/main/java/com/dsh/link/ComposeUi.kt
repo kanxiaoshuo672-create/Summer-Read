@@ -715,8 +715,9 @@ private fun detailLine(state: BtEngine.EngineState): String {
     val peer = state.peer
     if (peer != null && state.phase == ConnectionPhase.CONNECTED) {
         val channel = state.channel
-        return if (channel.isNullOrBlank()) "${peer.model} · ${peer.app}"
-        else "$channel · ${peer.model} · ${peer.app}"
+        val security = state.security?.let { " · $it" }.orEmpty()
+        return if (channel.isNullOrBlank()) "${peer.model} · ${peer.app}$security"
+        else "$channel · ${peer.model} · ${peer.app}$security"
     }
     state.lastError?.let { return it }
     return if (state.listening) {

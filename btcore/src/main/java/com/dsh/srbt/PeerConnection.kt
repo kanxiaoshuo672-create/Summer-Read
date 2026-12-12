@@ -11,13 +11,30 @@ import java.util.concurrent.atomic.AtomicBoolean
  * The transport is a [LinkStream], not a socket: the same connection object serves BLE L2CAP,
  * BLE GATT and classic RFCOMM.
  */
+enum class PeerSecurity(val label: String) {
+    AUTHENTICATED("设备已认证"),
+    UNVERIFIED("设备身份未确认"),
+    LEGACY("旧版未认证"),
+}
+
 class PeerConnection internal constructor(
     private val stream: LinkStream,
     val peer: BtPeer,
     val key: ConnectionKey,
     val dialer: Boolean,
     val channel: LinkChannel,
+    security: PeerSecurity = PeerSecurity.LEGACY,
 ) {
+    @Volatile
+    var security: PeerSecurity = security
+        private set
+
+    /** 只有用户确认过身份的设备才允许自动接收。 */
+    val trusted: Boolean get() = security == PeerSecurity.AUTHENTICATED
+
+    internal fun markTrusted() {
+        if (security == PeerSecurity.UNVERIFIED) security = PeerSecurity.AUTHENTICATED
+    }
     private val input: InputStream = stream.input
     private val output: OutputStream = stream.output
     private val closed = AtomicBoolean(false)

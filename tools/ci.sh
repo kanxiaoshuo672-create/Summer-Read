@@ -35,7 +35,7 @@ echo "== legacy facade check =="
 bash tools/check-legacy-facades.sh
 
 echo "== host unit tests =="
-"$GRADLE" testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
+"$GRADLE" :btcore:testDebugUnitTest testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
 
 echo "== instrumented smoke APK =="
 "$GRADLE" assembleStandardDebugAndroidTest "${GRADLE_ARGS[@]}"

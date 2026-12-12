@@ -45,6 +45,8 @@ class BtEngine private constructor(context: Context) {
         val channel: String? = null,
         /** Transports this device currently accepts connections on. */
         val channels: String = "",
+        /** "设备已认证" / "设备身份未确认" / "旧版未认证"；没有连接时为 null。 */
+        val security: String? = null,
     )
 
     private val appContext = context.applicationContext
@@ -147,10 +149,15 @@ class BtEngine private constructor(context: Context) {
                     listening = connections.isListening,
                     lastError = null,
                     channel = connection.channel.label,
+                    security = connection.security.label,
                     channels = if (connections.isListening) connections.describeChannels() else it.channels,
                 )
             }
-            notifyListeners { it.onNotice("已通过 ${connection.channel.label} 连接 ${connection.peer.name}") }
+            notifyListeners {
+                it.onNotice(
+                    "已通过 ${connection.channel.label} 连接 ${connection.peer.name}（${connection.security.label}）",
+                )
+            }
             fileManager.resumeQueuedSends()
         }
 
@@ -161,6 +168,7 @@ class BtEngine private constructor(context: Context) {
                     phase = if (connections.isListening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE,
                     peer = null,
                     channel = null,
+                    security = null,
                 )
             }
             notifyListeners { it.onNotice(reason) }
@@ -483,8 +491,16 @@ class BtEngine private constructor(context: Context) {
 
     fun acceptOffer(taskId: String) {
         pendingOffers.remove(taskId)
+        // 用户手动接受文件即视为确认当前设备身份；旧版 legacy 无法提升。
+        connections.trustCurrentPeer()
         fileManager.acceptOffer(taskId, true)
     }
+
+    /** 当前连接若是未确认的新身份，用户可在界面上显式确认。 */
+    fun trustCurrentPeer(): Boolean = connections.trustCurrentPeer()
+
+    /** 撤销设备信任；若正是当前连接会立即断开。 */
+    fun revokePeer(deviceId: String): Boolean = connections.revokePeer(deviceId)
 
     fun rejectOffer(taskId: String, reason: String = "接收方拒绝") {
         pendingOffers.remove(taskId)

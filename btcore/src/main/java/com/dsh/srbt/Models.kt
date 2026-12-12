@@ -11,9 +11,15 @@ import java.util.UUID
 /** Stable protocol identity, independent of the Bluetooth MAC (which is randomised on many phones). */
 class BtIdentity(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("srbt_identity", Context.MODE_PRIVATE)
+    private val authKeys = PeerIdentityKeys.loadOrCreate(prefs)
 
     val deviceId: String = prefs.getString("deviceId", null)
         ?: UUID.randomUUID().toString().also { prefs.edit().putString("deviceId", it).apply() }
+
+    /** 长期身份公钥（Base64 X.509）；只用于证明身份，不是秘密。 */
+    val publicKey: String get() = authKeys.publicKey
+
+    internal fun signAuth(data: ByteArray): String = authKeys.sign(data)
 
     var displayName: String
         get() = prefs.getString("displayName", null)?.takeIf { it.isNotBlank() } ?: defaultName()
@@ -114,6 +120,12 @@ data class TransferTask(
         get() = if (size <= 0L) 0f else (confirmedOffset.toDouble() / size).coerceIn(0.0, 1.0).toFloat()
 
     val displayName: String get() = savedName ?: fileName
+}
+
+/** 接收策略：只有用户确认过身份的设备才可能自动接收。 */
+object TransferAcceptPolicy {
+    fun canAutoAccept(trusted: Boolean, autoAccept: Boolean, resumable: Boolean): Boolean =
+        trusted && (autoAccept || resumable)
 }
 
 object BtUtil {

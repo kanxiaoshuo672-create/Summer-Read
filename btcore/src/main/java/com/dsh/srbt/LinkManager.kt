@@ -37,6 +37,11 @@ class LinkManager(
     private val identity: BtIdentity,
     private val host: Host,
 ) {
+    private val peers = PeerRegistry(
+        SharedPreferencesPeerStore(
+            context.applicationContext.getSharedPreferences("srbt_peers", Context.MODE_PRIVATE),
+        ),
+    )
     interface Host {
         fun onPhase(phase: ConnectionPhase, peer: BtPeer?)
         fun onFrame(connection: PeerConnection, frame: Frame)
@@ -575,6 +580,7 @@ class LinkManager(
         val timedOut = AtomicBoolean(false)
         val cancel = armClose(BtConstants.HANDSHAKE_TIMEOUT_MS, timedOut) { runCatching { stream.close() } }
         try {
+            val dialerNonce = if (dialer) PeerAuth.newNonce() else null
             val hello = Hello(
                 protocol = BtConstants.PROTOCOL_VERSION,
                 deviceId = identity.deviceId,
@@ -582,6 +588,11 @@ class LinkManager(
                 model = identity.model,
                 app = "SummerRead",
                 role = if (dialer) BtConstants.ROLE_DIALER else BtConstants.ROLE_RESPONDER,
+                identityKey = identity.publicKey,
+                authNonce = dialerNonce,
+                authSig = dialerNonce?.let {
+                    identity.signAuth(PeerAuth.transcript(BtConstants.ROLE_DIALER, identity.deviceId, it))
+                },
             )
             val remote: Hello
             if (dialer) {
@@ -589,6 +600,19 @@ class LinkManager(
                 val frame = FrameCodec.read(stream.input)
                 if (frame.type != MessageType.HELLO_ACK) throw BtProtocolException("expected hello ack")
                 remote = Messages.parseHello(frame.payload)
+                validateAuthShape(remote)
+                if (hasCompleteAuth(remote)) {
+                    val data = PeerAuth.transcript(
+                        BtConstants.ROLE_RESPONDER,
+                        remote.deviceId,
+                        remote.authNonce!!,
+                        identity.deviceId,
+                        dialerNonce,
+                    )
+                    if (!PeerAuth.verify(remote.identityKey!!, data, remote.authSig!!)) {
+                        throw BtProtocolException("设备身份签名验证失败")
+                    }
+                }
             } else {
                 val frame = FrameCodec.read(stream.input)
                 if (frame.type != MessageType.HELLO) throw BtProtocolException("expected hello")
@@ -597,7 +621,39 @@ class LinkManager(
                     throw BtProtocolException("协议版本不一致")
                 }
                 if (remote.deviceId == identity.deviceId) throw BtProtocolException("不能连接本机")
-                val ack = hello.copy(role = BtConstants.ROLE_RESPONDER)
+                validateAuthShape(remote)
+                val ack = if (hasCompleteAuth(remote)) {
+                    val data = PeerAuth.transcript(
+                        BtConstants.ROLE_DIALER,
+                        remote.deviceId,
+                        remote.authNonce!!,
+                    )
+                    if (!PeerAuth.verify(remote.identityKey!!, data, remote.authSig!!)) {
+                        throw BtProtocolException("设备身份签名验证失败")
+                    }
+                    val serverNonce = PeerAuth.newNonce()
+                    hello.copy(
+                        role = BtConstants.ROLE_RESPONDER,
+                        authNonce = serverNonce,
+                        authSig = identity.signAuth(
+                            PeerAuth.transcript(
+                                BtConstants.ROLE_RESPONDER,
+                                identity.deviceId,
+                                serverNonce,
+                                remote.deviceId,
+                                remote.authNonce,
+                            ),
+                        ),
+                    )
+                } else {
+                    // 旧版对端不发送身份字段；ACK 也不携带，双方明确进入 legacy。
+                    hello.copy(
+                        role = BtConstants.ROLE_RESPONDER,
+                        identityKey = null,
+                        authNonce = null,
+                        authSig = null,
+                    )
+                }
                 FrameCodec.write(stream.output, MessageType.HELLO_ACK, Messages.encodeHello(ack))
             }
             if (remote.protocol != BtConstants.PROTOCOL_VERSION) {
@@ -616,7 +672,8 @@ class LinkManager(
             } else {
                 ConnectionKey(remote.deviceId, identity.deviceId)
             }
-            return PeerConnection(stream, peer, key, dialer, channel)
+            val security = securityFor(remote)
+            return PeerConnection(stream, peer, key, dialer, channel, security)
         } catch (error: Exception) {
             Log.w(tag, "handshake failed on $channel: ${error.message}")
             runCatching { stream.close() }
@@ -625,6 +682,45 @@ class LinkManager(
             cancel()
         }
     }
+
+    private fun hasCompleteAuth(hello: Hello): Boolean =
+        hello.identityKey != null && hello.authNonce != null && hello.authSig != null
+
+    private fun validateAuthShape(hello: Hello) {
+        val any = hello.identityKey != null || hello.authNonce != null || hello.authSig != null
+        if (any && !hasCompleteAuth(hello)) {
+            // 不能把“只带一部分身份字段”的包降级成 legacy；这既不是旧版，
+            // 也不是完整握手，直接拒绝。
+            throw BtProtocolException("设备身份字段不完整")
+        }
+    }
+
+    private fun securityFor(remote: Hello): PeerSecurity {
+        if (!hasCompleteAuth(remote)) return PeerSecurity.LEGACY
+        return when (peers.evaluate(remote.deviceId, remote.identityKey!!, remote.name)) {
+            PeerTrust.TRUSTED -> PeerSecurity.AUTHENTICATED
+            PeerTrust.NEW, PeerTrust.UNVERIFIED -> PeerSecurity.UNVERIFIED
+            PeerTrust.REVOKED -> throw BtProtocolException("设备已被撤销信任")
+            PeerTrust.IDENTITY_CHANGED -> throw BtProtocolException("设备身份密钥已变化")
+        }
+    }
+
+    /** 用户接受文件/显式确认后，把当前身份从“未确认”提升为可信。 */
+    fun trustCurrentPeer(): Boolean {
+        val current = active ?: return false
+        if (current.security == PeerSecurity.LEGACY) return false
+        if (!peers.trust(current.peer.deviceId)) return false
+        current.markTrusted()
+        return true
+    }
+
+    fun revokePeer(deviceId: String): Boolean {
+        val revoked = peers.revoke(deviceId)
+        if (revoked && active?.peer?.deviceId == deviceId) disconnect("已撤销该设备的信任")
+        return revoked
+    }
+
+    fun isPeerTrusted(deviceId: String): Boolean = peers.isTrusted(deviceId)
 
     // ------------------------------------------------------------------ accept & arbitration
 
