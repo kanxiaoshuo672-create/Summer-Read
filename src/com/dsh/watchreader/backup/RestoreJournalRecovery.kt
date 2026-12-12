@@ -1,6 +1,6 @@
 package com.dsh.watchreader.backup
 
-import com.dsh.watchreader.data.BookFileCoordinator
+import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.diagnostics.AppLog
 import java.io.File
 
@@ -251,7 +251,7 @@ internal object RestoreJournalRecovery {
                 // 文件名可能被其他任务占用；没有内容证据时不删除。
                 continue
             }
-            if (!BookFileCoordinator.delete(target) && target.exists()) ok = false
+            if (!files.delete(target) && target.exists()) ok = false
         }
         return ok
     }

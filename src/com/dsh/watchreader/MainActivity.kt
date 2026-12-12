@@ -25,7 +25,7 @@ import com.dsh.watchreader.imports.ImportIntentHandler
 import com.dsh.watchreader.navigation.AppNavigator
 import com.dsh.watchreader.navigation.LibraryViewport
 import com.dsh.watchreader.navigation.ScreenStateManager
-import com.dsh.watchreader.repository.ReaderRepository
+import com.dsh.watchreader.app.AppCompositionRoot
 import com.dsh.watchreader.repository.SettingsRepository
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.viewmodel.BackupViewModel
@@ -56,7 +56,8 @@ open class MainActivity : ComponentActivity() {
     @get:JvmName("readingSettingsRepository")
     internal val settings by lazy { SettingsRepository.get(this) }
     @get:JvmName("readerRepository")
-    internal val repository by lazy { ReaderRepository(applicationContext) }
+    private val composition by lazy { AppCompositionRoot(applicationContext) }
+    internal val repository get() = composition.repository
     private val hostModel by lazy {
         model {
             ReaderHostViewModel(
@@ -66,7 +67,7 @@ open class MainActivity : ComponentActivity() {
         }
     }
     internal val importModel by lazy { model { ImportViewModel(repository.imports) } }
-    internal val backupModel by lazy { model { BackupViewModel(repository.backup) } }
+    internal val backupModel by lazy { model { BackupViewModel(composition.backup) } }
     internal fun libraryModel() = model {
         LibraryViewModel(repository.catalog, repository.shelf, repository.stats, repository.collections, libraryExpanded)
     }
@@ -143,7 +144,7 @@ open class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // 上次恢复可能停在书籍写入/偏好替换/回滚中间；必须在任何页面读取数据前
         // 处理完持久化日志。失败时保留日志和快照，并在界面上明确告知。
-        val recovery = repository.startupRecovery
+        val recovery = composition.startupRecovery
         if (recovery?.handled == true) {
             Toast.makeText(this, recovery.message, Toast.LENGTH_LONG).show()
         }
@@ -379,7 +380,7 @@ open class MainActivity : ComponentActivity() {
     /** 需要时启动传书服务；返回 null 表示端口被占用。 */
     open fun ensureServer(): TransferServer? {
         val controller = transferController ?: TransferServerController(
-            this, repository.catalog, repository.backup, transferListener,
+            this, repository.catalog, composition.backup, transferListener,
         ).also { transferController = it }
         val transfer = controller.ensure()
         server = transfer

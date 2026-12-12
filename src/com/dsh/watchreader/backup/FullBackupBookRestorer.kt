@@ -1,7 +1,8 @@
 package com.dsh.watchreader.backup
 
+import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.Limits
-import com.dsh.watchreader.data.BookFileCoordinator
+import com.dsh.watchreader.contracts.BookPublishResult
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
@@ -99,8 +100,8 @@ internal class FullBackupBookRestorer(private val files: BookFileAccess) {
                     if (!sha.equals(item.entry.sha256, ignoreCase = true)) {
                         throw ReadingBackupException("书籍文件 SHA-256 校验失败：$name")
                     }
-                    when (BookFileCoordinator.publish(temp, target, overwrite = false)) {
-                        BookFileCoordinator.Result.Saved -> {
+                    when (files.publish(temp, target, overwrite = false)) {
+                        BookPublishResult.Saved -> {
                             published++
                             current = persist(
                                 current.copy(
@@ -115,7 +116,7 @@ internal class FullBackupBookRestorer(private val files: BookFileAccess) {
                                 ),
                             )
                         }
-                        BookFileCoordinator.Result.Conflict -> {
+                        BookPublishResult.Conflict -> {
                             if (target.isFile &&
                                 BookDigest.sha256(target).equals(item.entry.sha256, ignoreCase = true)
                             ) {

@@ -1,7 +1,8 @@
 package com.dsh.watchreader.data
 
 import android.content.Context
-import com.dsh.watchreader.backup.BookFileAccess
+import com.dsh.watchreader.contracts.BookFileAccess
+import com.dsh.watchreader.contracts.BookPublishResult
 import java.io.File
 import java.util.Locale
 
@@ -20,6 +21,30 @@ internal class BookFiles(private val context: Context) : BookFileAccess {
     override fun bookDirectory(): File = directory()
     override fun bookFiles(): List<File> = list()
     override fun bookFile(name: String): File? = find(name)
+
+    override fun publish(temp: File, target: File, overwrite: Boolean): BookPublishResult =
+        when (BookFileCoordinator.publish(temp, target, overwrite)) {
+            BookFileCoordinator.Result.Saved -> BookPublishResult.Saved
+            BookFileCoordinator.Result.Conflict -> BookPublishResult.Conflict
+            BookFileCoordinator.Result.NoName -> BookPublishResult.NoName
+            BookFileCoordinator.Result.Failed -> BookPublishResult.Failed
+        }
+
+    override fun publishUnique(
+        temp: File,
+        directory: File,
+        preferred: File,
+        keepBoth: Boolean,
+    ): BookPublishResult = when (BookFileCoordinator.publishUnique(temp, directory, preferred, keepBoth)) {
+        BookFileCoordinator.Result.Saved -> BookPublishResult.Saved
+        BookFileCoordinator.Result.Conflict -> BookPublishResult.Conflict
+        BookFileCoordinator.Result.NoName -> BookPublishResult.NoName
+        BookFileCoordinator.Result.Failed -> BookPublishResult.Failed
+    }
+
+    override fun delete(target: File): Boolean = BookFileCoordinator.delete(target)
+    override fun exists(target: File): Boolean = BookFileCoordinator.exists(target)
+    override fun size(target: File): Long = BookFileCoordinator.size(target)
 
     companion object {
         fun supports(name: String): Boolean {

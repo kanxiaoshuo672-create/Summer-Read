@@ -14,10 +14,11 @@ import com.dsh.watchreader.backup.FullRestorePreparation
 import com.dsh.watchreader.backup.FullRestorePreview
 import com.dsh.watchreader.backup.FullRestoreResult
 import com.dsh.watchreader.backup.ParsedFullBackup
+import com.dsh.watchreader.backup.RestoreRecoveryResult
 import com.dsh.watchreader.backup.ReadingBackupPreview
 import com.dsh.watchreader.backup.ReadingRestorePreparation
 import com.dsh.watchreader.backup.ReadingRestoreResult
-import com.dsh.watchreader.repository.ReadingBackupStore
+import com.dsh.watchreader.backup.ReadingBackupStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -103,6 +104,11 @@ class FullBackupViewModelTest {
         override fun discardFullRestore(preparation: FullRestorePreparation) {
             preparation.close()
         }
+
+        override fun fullBackupCategories(): List<BackupCategory> = BackupCategory.entries
+
+        override fun recoverPendingRestore(): RestoreRecoveryResult =
+            RestoreRecoveryResult(false, true, "没有未完成事务")
 
         private fun parsed(): ParsedFullBackup {
             val manifest = FullBackupManifest(

@@ -15,7 +15,7 @@ import com.dsh.watchreader.backup.ReadingBackupException
 import com.dsh.watchreader.backup.ReadingBackupPreview
 import com.dsh.watchreader.backup.ReadingRestorePreparation
 import com.dsh.watchreader.backup.ReadingRestoreResult
-import com.dsh.watchreader.repository.ReadingBackupStore
+import com.dsh.watchreader.backup.ReadingBackupStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow

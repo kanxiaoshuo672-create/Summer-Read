@@ -3,10 +3,10 @@ package com.dsh.watchreader.repository
 import android.content.Context
 import android.net.Uri
 import com.dsh.watchreader.BookSearch
+import com.dsh.watchreader.contracts.BookFileAccess
+import com.dsh.watchreader.data.BookFiles
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.ReadingDays
-import com.dsh.watchreader.data.BookFiles
-import com.dsh.watchreader.data.BookFileCoordinator
 import com.dsh.watchreader.data.BookImport
 import com.dsh.watchreader.data.preferences.BookmarkDataStore
 import com.dsh.watchreader.data.preferences.ReadingCollection
@@ -26,17 +26,17 @@ import java.io.IOException
 
 internal class CatalogRepository(
     private val app: Context,
-    private val files: BookFiles,
+    private val files: BookFileAccess,
     private val reading: ReadingStateStore,
     private val shelfData: ShelfDataStore,
     private val wordCounts: WordCountDataStore,
     private val bookmarks: BookmarkStore,
 ) : BookCatalog, BookSearchStore, TransferBookStore {
-    override fun bookExists(name: String) = files.find(name) != null
-    override fun bookSize(name: String) = files.find(name)?.let(BookFileCoordinator::size) ?: 0L
+    override fun bookExists(name: String) = files.bookFile(name) != null
+    override fun bookSize(name: String) = files.bookFile(name)?.let(files::size) ?: 0L
 
     override fun cachedWordCount(name: String): Long? {
-        val file = files.find(name) ?: return null
+        val file = files.bookFile(name) ?: return null
         return WordCountRecord.parse(wordCounts.read(name))?.completed(file)
     }
 
@@ -82,7 +82,7 @@ internal class CatalogRepository(
     }
 
     override fun cacheWordCount(name: String, count: Long) {
-        val file = files.find(name) ?: return
+        val file = files.bookFile(name) ?: return
         wordCounts.write(name, "${file.length()}|${file.lastModified()}|$count")
     }
 
@@ -97,12 +97,12 @@ internal class CatalogRepository(
 
     override fun bookSeconds(name: String): Int = reading.bookSeconds(name)
 
-    override fun books() = files.list().map { file ->
+    override fun books() = files.bookFiles().map { file ->
         val name = file.name
         ShelfBook(name, shelfData.pinned(name), reading.progress(name), reading.bookSeconds(name))
     }
 
-    override fun openBook(name: String) = ReadingEngine.open(files.find(name) ?: throw FileNotFoundException(name))
+    override fun openBook(name: String) = ReadingEngine.open(files.bookFile(name) ?: throw FileNotFoundException(name))
 
     override fun searchBook(name: String, query: String): List<BookSearch.Result> {
         val book = openBook(name)
@@ -116,8 +116,8 @@ internal class CatalogRepository(
     override fun setPinned(name: String, pinned: Boolean) = shelfData.setPinned(name, pinned)
 
     override fun deleteBook(name: String): Boolean {
-        val file = files.find(name) ?: return false
-        if (!BookFileCoordinator.delete(file)) return false
+        val file = files.bookFile(name) ?: return false
+        if (!files.delete(file)) return false
         wordCounts.remove(name)
         onBookDeleted(name)
         return true
@@ -128,7 +128,7 @@ internal class CatalogRepository(
         reading.clearResume(name)
     }
 
-    override fun booksDirectory() = files.directory()
+    override fun booksDirectory() = files.bookDirectory()
 
     override fun transferPage(): String? = try {
         app.assets.open("transfer.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -139,13 +139,13 @@ internal class CatalogRepository(
 }
 
 internal class ReadingProgressRepository(
-    private val files: BookFiles,
+    private val files: BookFileAccess,
     private val progress: ReadingProgressStore,
     private val sessions: ReadingSessionStore,
     private val statistics: ReadingStatisticsStore,
 ) : ReadingStateStore {
     override fun resumeBook(): String? =
-        sessions.resumeBook()?.takeIf { files.find(it) != null }
+        sessions.resumeBook()?.takeIf { files.bookFile(it) != null }
 
     override fun clearResume(name: String) {
         sessions.clearResume(name)

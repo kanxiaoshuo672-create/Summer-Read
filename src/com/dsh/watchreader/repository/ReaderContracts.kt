@@ -4,20 +4,8 @@ import android.net.Uri
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.BookSearch
-import com.dsh.watchreader.backup.AnyRestorePreparation
-import com.dsh.watchreader.backup.BackupCategory
-import com.dsh.watchreader.backup.BackupContentPreview
-import com.dsh.watchreader.backup.BackupProgressListener
-import com.dsh.watchreader.backup.BackupSelection
-import com.dsh.watchreader.backup.FullBackupExportResult
-import com.dsh.watchreader.backup.FullRestorePreparation
-import com.dsh.watchreader.backup.FullRestoreResult
-import com.dsh.watchreader.backup.ReadingBackupPreview
 import com.dsh.watchreader.data.preferences.DayBookReading
 import com.dsh.watchreader.data.preferences.ReadingCollection
-import com.dsh.watchreader.backup.ReadingRestorePreparation
-import com.dsh.watchreader.backup.ReadingRestoreResult
-import com.dsh.watchreader.backup.RestoreRecoveryResult
 import com.dsh.watchreader.reading.ReaderSessionCoordinator
 
 internal interface BookCatalog {
@@ -87,53 +75,6 @@ internal interface ReadingStatisticsSource {
 
     /** 全部每日 × 单书明细（永久保留），供阅读记录详情页使用。 */
     fun dayBookStats(): List<DayBookReading>
-}
-
-internal interface ReadingBackupStore {
-    fun exportToDownload(): String
-    fun exportJson(): String
-    fun exportCsv(): String
-    fun previewCurrent(): ReadingBackupPreview
-    fun prepareRestore(uri: Uri): ReadingRestorePreparation
-    fun applyRestore(preparation: ReadingRestorePreparation): ReadingRestoreResult
-    fun restoreText(json: String?): ReadingRestoreResult
-
-    /** 新版全量/单项备份入口；默认实现让只关心旧接口的测试替身保持编译。 */
-    fun suggestedBackupName(selection: BackupSelection): String = "SummerRead-Backup.zip"
-
-    fun previewBackup(
-        selection: BackupSelection,
-        onProgress: BackupProgressListener? = null,
-    ): BackupContentPreview = throw UnsupportedOperationException("完整备份不可用")
-
-    fun exportBackup(
-        uri: Uri,
-        selection: BackupSelection,
-        onProgress: BackupProgressListener? = null,
-    ): FullBackupExportResult = throw UnsupportedOperationException("完整备份不可用")
-
-    fun exportBackupToDownloads(
-        selection: BackupSelection,
-        onProgress: BackupProgressListener? = null,
-    ): FullBackupExportResult = throw UnsupportedOperationException("完整备份不可用")
-
-    fun prepareAnyRestore(
-        uri: Uri,
-        onProgress: BackupProgressListener? = null,
-    ): AnyRestorePreparation = throw UnsupportedOperationException("完整恢复不可用")
-
-    fun applyFullRestore(
-        preparation: FullRestorePreparation,
-        selection: BackupSelection,
-        onProgress: BackupProgressListener? = null,
-    ): FullRestoreResult = throw UnsupportedOperationException("完整恢复不可用")
-
-    fun discardFullRestore(preparation: FullRestorePreparation) = Unit
-
-    fun fullBackupCategories(): List<BackupCategory> = BackupCategory.entries
-
-    /** 启动时检查并处理上次被杀留下的恢复事务；默认实现让旧测试替身保持编译。 */
-    fun recoverPendingRestore(): RestoreRecoveryResult? = null
 }
 
 internal interface BookImportStore {

@@ -4,7 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
-import com.dsh.watchreader.repository.ReadingBackupStore
+import com.dsh.watchreader.backup.ReadingBackupStore
 import com.dsh.watchreader.repository.TransferBookStore
 import com.dsh.watchreader.backup.ReadingRestoreResult
 import com.dsh.watchreader.diagnostics.AppLog

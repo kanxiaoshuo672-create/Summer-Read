@@ -1,13 +1,22 @@
 package com.dsh.watchreader.viewmodel
 
 import android.net.Uri
+import com.dsh.watchreader.backup.AnyRestorePreparation
+import com.dsh.watchreader.backup.BackupCategory
+import com.dsh.watchreader.backup.BackupContentPreview
 import com.dsh.watchreader.backup.BackupProgress
+import com.dsh.watchreader.backup.BackupProgressListener
+import com.dsh.watchreader.backup.BackupSelection
+import com.dsh.watchreader.backup.FullBackupExportResult
+import com.dsh.watchreader.backup.FullRestorePreparation
+import com.dsh.watchreader.backup.FullRestoreResult
+import com.dsh.watchreader.backup.RestoreRecoveryResult
 import com.dsh.watchreader.backup.ReadingBackup
 import com.dsh.watchreader.backup.ReadingBackupFormat
 import com.dsh.watchreader.backup.ReadingBackupPreview
 import com.dsh.watchreader.backup.ReadingRestorePreparation
 import com.dsh.watchreader.backup.ReadingRestoreResult
-import com.dsh.watchreader.repository.ReadingBackupStore
+import com.dsh.watchreader.backup.ReadingBackupStore
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +69,42 @@ class BackupViewModelTest {
         }
 
         override fun restoreText(json: String?): ReadingRestoreResult = ReadingRestoreResult(true, "ok")
+
+        override fun suggestedBackupName(selection: BackupSelection): String = "SummerRead-Backup.zip"
+
+        override fun previewBackup(
+            selection: BackupSelection,
+            onProgress: BackupProgressListener?,
+        ): BackupContentPreview = throw UnsupportedOperationException("legacy fake")
+
+        override fun exportBackup(
+            uri: Uri,
+            selection: BackupSelection,
+            onProgress: BackupProgressListener?,
+        ): FullBackupExportResult = throw UnsupportedOperationException("legacy fake")
+
+        override fun exportBackupToDownloads(
+            selection: BackupSelection,
+            onProgress: BackupProgressListener?,
+        ): FullBackupExportResult = throw UnsupportedOperationException("legacy fake")
+
+        override fun prepareAnyRestore(
+            uri: Uri,
+            onProgress: BackupProgressListener?,
+        ): AnyRestorePreparation = throw UnsupportedOperationException("legacy fake")
+
+        override fun applyFullRestore(
+            preparation: FullRestorePreparation,
+            selection: BackupSelection,
+            onProgress: BackupProgressListener?,
+        ): FullRestoreResult = throw UnsupportedOperationException("legacy fake")
+
+        override fun discardFullRestore(preparation: FullRestorePreparation) = Unit
+
+        override fun fullBackupCategories(): List<BackupCategory> = BackupCategory.entries
+
+        override fun recoverPendingRestore(): RestoreRecoveryResult =
+            RestoreRecoveryResult(false, true, "没有未完成事务")
 
         private fun backup() = ReadingBackup(
             format = ReadingBackupFormat.CURRENT,

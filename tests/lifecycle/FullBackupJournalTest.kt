@@ -1,5 +1,8 @@
 package com.dsh.watchreader.backup
 
+import com.dsh.watchreader.contracts.BookFileAccess
+import com.dsh.watchreader.contracts.BookPublishResult
+
 import com.dsh.watchreader.data.preferences.FakeSharedPreferences
 import com.dsh.watchreader.data.preferences.PreferenceFiles
 import java.io.File
@@ -35,6 +38,15 @@ class FullBackupJournalTest {
         override fun bookDirectory(): File = booksDir
         override fun bookFile(name: String): File? = File(booksDir, name).takeIf { it.isFile }
         override fun bookFiles(): List<File> = booksDir.listFiles().orEmpty().filter { it.isFile }
+        override fun publish(temp: File, target: File, overwrite: Boolean): BookPublishResult =
+            if (!overwrite && target.exists()) BookPublishResult.Conflict
+            else if (temp.renameTo(target)) BookPublishResult.Saved
+            else BookPublishResult.Failed
+        override fun publishUnique(temp: File, directory: File, preferred: File, keepBoth: Boolean): BookPublishResult =
+            publish(temp, preferred, overwrite = false)
+        override fun delete(target: File): Boolean = target.delete()
+        override fun exists(target: File): Boolean = target.isFile
+        override fun size(target: File): Long = if (target.isFile) target.length() else 0L
     }
 
     @After

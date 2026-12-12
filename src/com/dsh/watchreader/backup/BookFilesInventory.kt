@@ -1,5 +1,6 @@
 package com.dsh.watchreader.backup
 
+import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.engine.ReadingEngine
 import java.io.Closeable
