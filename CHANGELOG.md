@@ -4,7 +4,10 @@
 
 ### 蓝牙传书（实验）
 
-- 新增经典蓝牙 RFCOMM 双向传书：两端都可发起连接、等待连接、发送和接收。
+- 新增 BLE L2CAP CoC 双向传书：两端都可广播、扫描、发起连接、发送和接收。
+  OPPO Watch X2（ColorOS 17 / Android 11）的 SDP 只有 A2DP/HFP，没有 SPP，
+  经典 RFCOMM 不可用，因此主通道切换为 BLE L2CAP 字节流；原有 DRBT 帧、ACK、
+  SHA-256 与断点续传逻辑不变。
 - 统一协议 v1：`SRBT` 帧、CRC32、HELLO 握手、文本消息、任务/文件指纹、16 KiB
   分块、累计 ACK、窗口流控、SHA-256 校验。
 - 同时拨号竞争：两端用 `initiator|responder` 键在 700 ms 收敛窗口内选择同一条

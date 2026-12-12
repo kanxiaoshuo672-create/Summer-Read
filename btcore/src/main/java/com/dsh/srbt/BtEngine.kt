@@ -63,6 +63,9 @@ class BtEngine private constructor(context: Context) {
     @Volatile private var lastPeerAddress: String? = prefs.getString("lastPeerAddress", null)
     @Volatile private var manualDisconnect = false
     @Volatile private var scanToken = 0
+    @Volatile private var pendingBleAddress: String? = null
+    @Volatile private var pendingBleName: String? = null
+    @Volatile private var pendingAutoConnect = false
 
     private val fileManager: FileTransferManager = FileTransferManager(appContext, identity, store, object : FileTransferManager.Listener {
         override fun onOffer(task: TransferTask) {
@@ -91,7 +94,7 @@ class BtEngine private constructor(context: Context) {
     /** Set by the host app to move a verified temp file into its library. */
     @Volatile var publishCallback: ((TransferTask, File) -> FileTransferManager.PublishResult)? = null
 
-    private val connections: ConnectionManager = ConnectionManager(appContext, identity, object : ConnectionManager.Host {
+    private val connections: BleConnectionManager = BleConnectionManager(appContext, identity, object : BleConnectionManager.Host {
         override fun onPhase(phase: ConnectionPhase, peer: BtPeer?) {
             updateState {
                 it.copy(
@@ -159,6 +162,27 @@ class BtEngine private constructor(context: Context) {
         }
 
         override fun canReplaceActive(): Boolean = !fileManager.hasActiveTransfer()
+
+        override fun onBleDevice(device: BtDeviceInfo) {
+            discovered[device.address] = device
+            notifyDevices()
+            val pending = pendingBleAddress
+            if (pending != null &&
+                (device.address.equals(pending, ignoreCase = true) ||
+                    device.name?.equals(pendingBleName ?: "", ignoreCase = true) == true)
+            ) {
+                pendingBleAddress = null
+                pendingBleName = null
+                connections.stopScan()
+                updateState { it.copy(scanning = false) }
+                if (pendingAutoConnect) {
+                    connectBle(device)
+                } else {
+                    notice("BLE 服务：secure=${device.securePsm ?: 0} insecure=${device.insecurePsm ?: 0}")
+                }
+                pendingAutoConnect = false
+            }
+        }
     })
 
     private val receiver = object : BroadcastReceiver() {
@@ -256,7 +280,13 @@ class BtEngine private constructor(context: Context) {
         paired.values.forEach { merged[it.address] = it }
         discovered.values.forEach { found ->
             val old = merged[found.address]
-            merged[found.address] = if (old != null) old.copy(rssi = found.rssi, name = found.name ?: old.name) else found
+            merged[found.address] = if (old != null) old.copy(
+                rssi = found.rssi,
+                name = found.name ?: old.name,
+                securePsm = found.securePsm ?: old.securePsm,
+                insecurePsm = found.insecurePsm ?: old.insecurePsm,
+                ble = found.ble || old.ble,
+            ) else found
         }
         return merged.values.sortedWith(
             compareByDescending<BtDeviceInfo> { it.bonded }.thenBy { it.name ?: it.address },
@@ -277,46 +307,44 @@ class BtEngine private constructor(context: Context) {
     }
 
     fun scan(): Boolean {
-        val adapter = BtPermissions.adapter(appContext) ?: run {
-            notice("此设备没有蓝牙")
-            return false
-        }
         if (!BtPermissions.canScan(appContext)) {
             notice(BtPermissions.humanMessage(BtPermissions.missingForScan(appContext)))
             return false
         }
-        if (!runCatching { adapter.isEnabled }.getOrDefault(false)) {
+        if (!isAdapterEnabled()) {
             notice("请先开启蓝牙")
             return false
         }
-        return try {
-            scanToken++
-            val token = scanToken
-            adapter.cancelDiscovery()
-            discovered.clear()
-            updateState { it.copy(scanning = true, lastError = null) }
-            val started = adapter.startDiscovery()
-            if (!started) {
-                updateState { it.copy(scanning = false) }
-                notice("无法开始搜索，请稍后重试")
-                return false
-            }
-            scanStopTask?.cancel(false)
-            scanStopTask = scheduler.schedule({
-                if (token == scanToken) runCatching { adapter.cancelDiscovery() }
-            }, 20, TimeUnit.SECONDS)
-            notifyDevices()
-            true
-        } catch (_: SecurityException) {
+        scanToken++
+        val token = scanToken
+        discovered.clear()
+        if (!connections.startScan()) {
             updateState { it.copy(scanning = false) }
-            notice("缺少蓝牙搜索权限")
-            false
+            return false
         }
+        updateState { it.copy(scanning = true, lastError = null) }
+        scanStopTask?.cancel(false)
+        scanStopTask = scheduler.schedule({
+            if (token == scanToken) {
+                connections.stopScan()
+                updateState { it.copy(scanning = false) }
+                if (pendingBleAddress != null) {
+                    pendingBleAddress = null
+                    pendingAutoConnect = false
+                    notice("没有搜索到手表的 BLE 服务，请确认手表已打开蓝牙传书")
+                }
+            }
+        }, 15, TimeUnit.SECONDS)
+        notifyDevices()
+        return true
     }
 
     fun cancelScan() {
         scanToken++
-        runCatching { BtPermissions.adapter(appContext)?.cancelDiscovery() }
+        pendingBleAddress = null
+        pendingBleName = null
+        pendingAutoConnect = false
+        connections.stopScan()
         updateState { it.copy(scanning = false) }
         notifyDevices()
     }
@@ -342,14 +370,44 @@ class BtEngine private constructor(context: Context) {
 
     fun connect(address: String) {
         manualDisconnect = false
+        val known = discovered[address] ?: devices().firstOrNull { it.address.equals(address, ignoreCase = true) }
+        if (known?.securePsm != null || known?.insecurePsm != null) {
+            connectBle(known)
+            return
+        }
+        pendingBleAddress = address
+        pendingBleName = known?.name
+        pendingAutoConnect = true
+        if (!connections.isScanning) scan() else updateState { it.copy(scanning = true) }
+        notice("正在搜索手表的 BLE 服务…")
+    }
+
+    private fun connectBle(device: BtDeviceInfo) {
         reconnectFuture?.cancel(false)
         reconnectFuture = null
         reconnectAttempts = 0
-        if (!BtPermissions.canConnect(appContext)) {
-            notice("缺少蓝牙连接权限")
+        val secure = device.securePsm ?: 0
+        val insecure = device.insecurePsm ?: 0
+        if (secure <= 0 && insecure <= 0) {
+            notice("没有发现手表的 BLE 服务")
             return
         }
-        connections.connect(address)
+        connections.connect(device.address, secure, insecure)
+    }
+
+    fun describeBle(address: String): String? {
+        val info = discovered[address] ?: devices().firstOrNull { it.address.equals(address, ignoreCase = true) }
+        if (info?.securePsm != null || info?.insecurePsm != null) {
+            val text = "BLE 服务：secure=${info?.securePsm ?: 0} insecure=${info?.insecurePsm ?: 0}"
+            notice(text)
+            return text
+        }
+        pendingBleAddress = address
+        pendingBleName = info?.name
+        pendingAutoConnect = false
+        if (!connections.isScanning) scan()
+        notice("正在搜索手表的 BLE 服务…")
+        return null
     }
 
     fun disconnect() {
@@ -465,7 +523,7 @@ class BtEngine private constructor(context: Context) {
         }
         if (!unfinished) return
         scheduler.schedule({
-            if (state.adapterEnabled && connections.current == null) connections.connect(address)
+            if (state.adapterEnabled && connections.current == null) connect(address)
         }, 2_500L, TimeUnit.MILLISECONDS)
     }
 
@@ -483,7 +541,7 @@ class BtEngine private constructor(context: Context) {
         val address = lastPeerAddress ?: return
         reconnectFuture = scheduler.schedule({
             if (connections.current == null && state.adapterEnabled) {
-                connections.connect(address)
+                connect(address)
             }
         }, BtConstants.RECONNECT_DELAY_MS, TimeUnit.MILLISECONDS)
     }

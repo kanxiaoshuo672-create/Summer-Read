@@ -1,16 +1,22 @@
-# Summer Link 蓝牙传书协议 v1
+# Summer Link 蓝牙传书协议 v1.1
 
-- 协议版本：`1`
+- 协议版本：`1`（帧与文件协议不变）
+- 传输版本：`BLE L2CAP CoC`（2026-12-12 起）
 - 适用版本：Summer Read 9.1.0（手表端） / Summer Link 1.0（手机端）
-- 传输层：Android 经典蓝牙 RFCOMM（安全连接）
 - 状态：源码与 JVM 单元测试完成；真机双向验证待两台设备执行，见 `test-report.md`
+
+> 通道变更：目标手表 OPPO Watch X2（ColorOS 17 / Android 11）的 SDP 只返回
+> A2DP/HFP 等音频服务，没有 SPP，也没有 SummerRead 自定义服务，因此经典
+> RFCOMM 无法连接。当前默认通道改为 **BLE L2CAP Connection-oriented Channel**；
+> 原有 RFCOMM 源码保留但不再作为默认通道。帧、ACK、SHA-256 与断点续传协议不变。
 
 ## 1. 角色与目标
 
 两端使用同一套实现，没有固定的“服务端 / 客户端”角色：
 
-- 任一端都可以 `listenUsingRfcommWithServiceRecord()` 等待连接；
-- 任一端都可以 `createRfcommSocketToServiceRecord()` 主动连接；
+- 任一端都可以 `listenUsingL2capChannel()`/`listenUsingInsecureL2capChannel()`
+  等待连接，并用 BLE 广播发布 PSM；
+- 任一端都可以扫描 BLE 广播、读取 PSM，并用 `createL2capChannel()` 主动连接；
 - 任一端都可以发送或接收文件；
 - 双方可以同时发起连接，由确定性的竞争规则收敛到一条连接。
 
@@ -22,14 +28,33 @@
 | 项目 | 值 |
 | --- | --- |
 | 服务 UUID | `8e6f2a4c-1b7d-4c9e-9a3f-5d2b8c7e1f60` |
-| SDP 服务名 | `SummerRead-BT` |
-| Socket 类型 | `listenUsingRfcommWithServiceRecord` / `createRfcommSocketToServiceRecord` |
-| 安全 | 使用系统安全 RFCOMM，依赖系统配对、认证与链路加密 |
-| 连接超时 | 15 s |
+| 广播 | BLE legacy advertising，service data 携带版本与两个 PSM |
+| 字节流 | LE L2CAP CoC（`listenUsingL2capChannel` / `createL2capChannel`） |
+| 安全 | 优先 secure PSM；无 LE 绑定/加密时回退 insecure PSM |
+| 连接超时 | 10 s |
 | 握手超时 | 8 s |
 | 并发收敛等待 | 700 ms |
 
-不使用 BLE GATT 传输文件。BLE 只可能作为后续的设备发现补充，v1 不依赖 BLE。
+### 2.1 广播格式
+
+BLE 广播使用 service data，UUID 为上面的 128 位服务 UUID，数据 5 字节：
+
+```text
+[0]      version = 1
+[1..2]   securePsm   little-endian，0 表示未提供
+[3..4]   insecurePsm little-endian，0 表示未提供
+```
+
+广播不包含设备名，避免超过 legacy 31 字节上限；扫描端用地址/名称展示。
+服务端同时创建 secure 和 insecure 两个 L2CAP server socket；任意一个成功即可广播。
+客户端先尝试 secure PSM，失败后再尝试 insecure PSM。
+
+### 2.2 发现与连接
+
+- 扫描端用 `BluetoothLeScanner` 扫描 15 s，解析 service data 得到 PSM；
+- 连接端用 `BluetoothDevice.createL2capChannel(psm)`（或 insecure 版本）；
+- L2CAP socket 提供可靠的字节流，直接复用 SRBT 帧；
+- 扫描和广播都需要 BLE 中心/外设角色；不依赖 SDP/RFCOMM。
 
 ## 3. 帧格式
 
@@ -87,15 +112,15 @@
 
 ### 5.1 主动连接方（dialer）
 
-1. 对目标地址取消搜索；
-2. 创建安全 RFCOMM socket，15 s 内必须 `connect()` 成功；
+1. 扫描 BLE 广播，读取目标设备的 secure/insecure PSM；
+2. 创建 L2CAP CoC socket，10 s 内必须 `connect()` 成功；
 3. 发送 `HELLO`，`role = dialer`；
 4. 读取 `HELLO_ACK`，校验协议版本与 deviceId（不能等于本机）；
 5. 创建 `PeerConnection`，进入 700 ms 收敛窗口。
 
 ### 5.2 等待方（responder）
 
-1. `accept()` 收到 socket；
+1. L2CAP server `accept()` 收到 socket；
 2. 8 s 内读取 `HELLO`；
 3. 校验版本与 deviceId；
 4. 返回 `HELLO_ACK`，`role = responder`；
@@ -278,7 +303,8 @@ FileChannel.write → FileChannel.force(false) → 更新任务 JSON 的 confirm
 
 ## 9. 安全与隐私
 
-- 使用系统安全 RFCOMM，链路需要系统配对/认证；协议本身不额外做应用层加密。
+- 优先使用 L2CAP secure PSM，依赖系统 LE 绑定/加密；如果设备没有 LE 绑定，
+  回退 insecure PSM，此时协议本身不额外做应用层加密，应只在可信设备间使用。
 - 所有帧有 CRC32，文件有 SHA-256；CRC 只用于发现传输错误，不提供密码学完整性。
 - 文件名会被规范化：去掉目录、控制字符和 Windows 保留字符；只接受 `.txt` / `.epub`。
 - 接收端只写入自己的临时目录，发布时用原子改名；不会按对端给出的路径写文件。
@@ -287,7 +313,8 @@ FileChannel.write → FileChannel.force(false) → 更新任务 JSON 的 confirm
 ## 10. 兼容性与限制
 
 - 两端必须都安装支持本协议的 Summer Read / Summer Link；旧版本没有该 UUID 服务。
-- 依赖经典蓝牙 RFCOMM；只支持 BLE 的设备无法使用。
+- 依赖 BLE L2CAP CoC 与 BLE 广播/扫描；不支持 BLE 外设模式的手表无法被手机发现。
+- 经典 RFCOMM 在部分手表上不暴露 SPP，已不再作为默认通道。
 - 首次连接需要在系统蓝牙设置中完成配对；未配对设备点按会触发 `createBond()`。
 - 协议版本不一致时握手失败，不会降级传输。
 - 分块大小当前固定 16 KiB；协议保留 `ACCEPT.chunkSize` 字段，后续可在兼容范围内调整。

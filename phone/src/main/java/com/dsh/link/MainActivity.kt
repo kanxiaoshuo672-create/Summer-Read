@@ -234,7 +234,7 @@ class MainActivity : ComponentActivity() {
             requestBtPermissions()
             return
         }
-        engine.fetchUuids(device.address)
+        engine.describeBle(device.address)
     }
 
     fun sendMessage(text: String): Boolean {

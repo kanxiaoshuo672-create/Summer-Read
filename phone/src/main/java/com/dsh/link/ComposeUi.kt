@@ -615,7 +615,7 @@ private fun SettingsPage(activity: MainActivity) {
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "连接失败时点设备右侧「诊断」，可查看手表 SDP 是否暴露经典 SPP。",
+                    "连接失败时点设备右侧「诊断」，可查看手表是否广播 BLE 服务。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
