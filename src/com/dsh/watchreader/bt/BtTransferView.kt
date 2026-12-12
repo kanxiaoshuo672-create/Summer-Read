@@ -90,7 +90,7 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
         refresh()
     }
 
-    /** Opening this page means the user wants to pair; keep the RFCOMM server up by default. */
+    /** Opening this page means the user wants to pair; keep the BLE L2CAP server up by default. */
     private fun ensureAutoListen() {
         if (autoListenAsked) return
         val state = engine.snapshot()
@@ -242,7 +242,7 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
         }
         state.lastError?.let { return it }
         return if (state.listening) {
-            "RFCOMM 服务已启动 · ${state.localName} · v$appVersion"
+            "BLE L2CAP 服务已启动 · ${state.localName} · v$appVersion"
         } else {
             "监听未启动 · ${state.localName} · v$appVersion"
         }
