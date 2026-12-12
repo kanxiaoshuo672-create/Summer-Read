@@ -228,7 +228,11 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     private fun statusLine(state: BtEngine.EngineState): String = when {
         !state.adapterAvailable -> "此设备不支持蓝牙"
         !state.adapterEnabled -> "蓝牙未开启"
-        state.phase == ConnectionPhase.CONNECTED -> "已连接 ${state.peer?.name ?: "设备"}"
+        state.phase == ConnectionPhase.CONNECTED -> {
+            val channel = state.channel
+            if (channel.isNullOrBlank()) "已连接 ${state.peer?.name ?: "设备"}"
+            else "已连接 ${state.peer?.name ?: "设备"}（$channel）"
+        }
         state.phase == ConnectionPhase.CONNECTING -> "正在连接…"
         state.phase == ConnectionPhase.HANDSHAKING -> "正在建立连接…"
         state.listening -> "等待手机连接"
@@ -238,11 +242,14 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     private fun detailLine(state: BtEngine.EngineState): String {
         val peer = state.peer
         if (peer != null && state.phase == ConnectionPhase.CONNECTED) {
-            return "${peer.model} · ${peer.app}"
+            val channel = state.channel
+            return if (channel.isNullOrBlank()) "${peer.model} · ${peer.app}"
+            else "$channel · ${peer.model} · ${peer.app}"
         }
         state.lastError?.let { return it }
         return if (state.listening) {
-            "BLE L2CAP 服务已启动 · ${state.localName} · v$appVersion"
+            val channels = state.channels.ifBlank { "BLE L2CAP" }
+            "$channels 已启动 · ${state.localName} · v$appVersion"
         } else {
             "监听未启动 · ${state.localName} · v$appVersion"
         }

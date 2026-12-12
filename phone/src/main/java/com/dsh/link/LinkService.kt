@@ -107,7 +107,11 @@ class LinkService : Service() {
         val active = LinkNotifications.activeSummary(tasks)
         if (active.isNotEmpty()) return active
         val state = engine.snapshot()
-        if (state.phase == ConnectionPhase.CONNECTED) return "已连接 ${state.peer?.name ?: "手表"}"
+        if (state.phase == ConnectionPhase.CONNECTED) {
+            val channel = state.channel
+            return if (channel.isNullOrBlank()) "已连接 ${state.peer?.name ?: "手表"}"
+            else "已连接 ${state.peer?.name ?: "手表"}（$channel）"
+        }
         return if (state.listening) "等待手表连接" else "蓝牙传输已暂停"
     }
 

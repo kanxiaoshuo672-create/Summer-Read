@@ -1,5 +1,41 @@
 # Changelog
 
+## 9.1.1 — 2026-12-12
+
+### 蓝牙传书（多通道）
+
+- **修复“连上又立刻被判失败”的根因**：连接超时看门狗和“取消看门狗”共用了同一个
+  标志位，`connect()` 成功后调用取消会把标志置为 true，调用方据此关掉刚连上的
+  socket。9.1.0 里“扫描能看到 secure=131 / insecure=132，但每次连接都报
+  BLE 连接失败”正是这个原因；RFCOMM 路径也存在同样的判断。
+- **新增 BLE GATT 数据通道**：手表端运行 GATT 服务（RX 写入 / TX 通知），手机端
+  运行 GATT 客户端；每个 GATT 包带序号与 CRC32，丢包或乱序时主动断开，重连后
+  按接收端 ACK 的偏移续传，不会把错位字节拼进书里。
+- **新增经典 RFCOMM 双向通道**：手表同时监听 SummerRead 服务 UUID 和独立的不加密
+  UUID；手机依次尝试加密自定义 UUID、经典 SPP、不加密 UUID。
+- **统一 LinkManager**：两端一次开齐 BLE L2CAP（加密/不加密）、BLE GATT、经典
+  RFCOMM；BLE 广播增加到 6 字节能力位（版本、两个 PSM、能力位），拨号端据此
+  按 L2CAP → GATT → RFCOMM 自动回退，不再需要用户一个个通道手动试。
+- 连接过程在状态卡实时显示“第 N 个通道：正在尝试 …”，成功和失败都写出所用通道；
+  已连接时状态卡、通知都显示具体通道名（如“BLE GATT”）。
+- BLE 连接改用扫描结果里的 `BluetoothDevice`（保留随机/公有地址类型），不再用
+  `getRemoteDevice(字符串)` 猜地址类型；经典 RFCOMM 仍使用系统配对地址。
+- 未配对设备也能走 GATT / 不加密 L2CAP 连接；经典 RFCOMM 仍要求系统配对。
+- 手机端设备行显示对端广播的通道（如 `BLE+GATT+RFCOMM`），“诊断”会列出可用通道。
+
+### 验证状态
+
+- 新增广告能力位与 GATT 包编解码的 JVM 单元测试；`btcore` 测试全部通过。
+- 两个正式包通过 R8 裁剪、v3 签名与静态检查。
+- **仍未在真机手表上验收**：开发环境没有连接手表，L2CAP 修复与 GATT/RFCOMM 通道
+  需要在 OPPO Watch X2 上实测；验证步骤见 `docs/bt/test-report.md`。
+
+### 构建
+
+- 手表端 versionCode 91，versionName 9.1.1（`summerread-9.1.1.apk`）。
+- 手机端 Summer Link versionCode 2，versionName 1.1（`summerlink-1.1.apk`）。
+
+
 ## 9.1.0 — 2026-12-12
 
 ### 蓝牙传书（实验）

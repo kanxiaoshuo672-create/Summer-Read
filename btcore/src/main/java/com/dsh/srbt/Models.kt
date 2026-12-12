@@ -45,9 +45,25 @@ data class BtDeviceInfo(
     /** LE L2CAP PSM for an unauthenticated channel, 0/absent when not advertised. */
     val insecurePsm: Int? = null,
     val ble: Boolean = false,
+    /** Advertised channel capabilities; see [LinkCaps]. */
+    val supportsL2cap: Boolean = true,
+    val supportsGatt: Boolean = false,
+    val supportsRfcomm: Boolean = false,
 ) {
     val displayName: String
         get() = name?.takeIf { it.isNotBlank() } ?: address
+
+    /** Short description used by the device row, e.g. "BLE L2CAP+GATT". */
+    val channelHint: String
+        get() {
+            val parts = mutableListOf<String>()
+            if (ble) {
+                if (supportsL2cap) parts += "BLE"
+                if (supportsGatt) parts += "GATT"
+            }
+            if (bonded) parts += "RFCOMM"
+            return parts.joinToString("+")
+        }
 }
 
 data class BtPeer(

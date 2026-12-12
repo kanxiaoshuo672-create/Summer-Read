@@ -18,8 +18,8 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * Process-wide Bluetooth facade used by both UI layers. It owns discovery, the secure RFCOMM
- * connection and the file transfer manager; UI code only calls these methods and observes
+ * Process-wide Bluetooth facade used by both UI layers. It owns discovery, the multi-channel
+ * link manager and the file transfer manager; UI code only calls these methods and observes
  * [Listener] callbacks on a background thread.
  */
 class BtEngine private constructor(context: Context) {
@@ -41,6 +41,10 @@ class BtEngine private constructor(context: Context) {
         val peer: BtPeer? = null,
         val localName: String = "",
         val lastError: String? = null,
+        /** Label of the transport carrying the active connection, e.g. "BLE GATT". */
+        val channel: String? = null,
+        /** Transports this device currently accepts connections on. */
+        val channels: String = "",
     )
 
     private val appContext = context.applicationContext
@@ -94,13 +98,14 @@ class BtEngine private constructor(context: Context) {
     /** Set by the host app to move a verified temp file into its library. */
     @Volatile var publishCallback: ((TransferTask, File) -> FileTransferManager.PublishResult)? = null
 
-    private val connections: BleConnectionManager = BleConnectionManager(appContext, identity, object : BleConnectionManager.Host {
+    private val connections: LinkManager = LinkManager(appContext, identity, object : LinkManager.Host {
         override fun onPhase(phase: ConnectionPhase, peer: BtPeer?) {
             updateState {
                 it.copy(
                     phase = phase,
                     peer = if (phase == ConnectionPhase.CONNECTED) peer ?: it.peer else null,
                     listening = connections.isListening,
+                    channels = if (connections.isListening) connections.describeChannels() else "",
                 )
             }
         }
@@ -141,24 +146,36 @@ class BtEngine private constructor(context: Context) {
                     peer = connection.peer,
                     listening = connections.isListening,
                     lastError = null,
+                    channel = connection.channel.label,
+                    channels = if (connections.isListening) connections.describeChannels() else it.channels,
                 )
             }
+            notifyListeners { it.onNotice("已通过 ${connection.channel.label} 连接 ${connection.peer.name}") }
             fileManager.resumeQueuedSends()
         }
 
         override fun onDisconnected(reason: String) {
             fileManager.unbind()
             updateState {
-                it.copy(phase = if (connections.isListening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE, peer = null)
+                it.copy(
+                    phase = if (connections.isListening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE,
+                    peer = null,
+                    channel = null,
+                )
             }
             notifyListeners { it.onNotice(reason) }
             scheduleReconnect()
         }
 
         override fun onError(message: String) {
-            updateState { it.copy(lastError = message) }
+            updateState { it.copy(lastError = message, channel = null) }
             notifyListeners { it.onNotice(message) }
             if (connections.current == null) scheduleReconnect()
+        }
+
+        override fun onProgress(message: String) {
+            // Progress belongs in the status card, not in a toast for every channel.
+            updateState { it.copy(lastError = message) }
         }
 
         override fun canReplaceActive(): Boolean = !fileManager.hasActiveTransfer()
@@ -176,9 +193,9 @@ class BtEngine private constructor(context: Context) {
                 connections.stopScan()
                 updateState { it.copy(scanning = false) }
                 if (pendingAutoConnect) {
-                    connectBle(device)
+                    connections.connect(device)
                 } else {
-                    notice("BLE 服务：secure=${device.securePsm ?: 0} insecure=${device.insecurePsm ?: 0}")
+                    notice(describeText(device))
                 }
                 pendingAutoConnect = false
             }
@@ -207,8 +224,10 @@ class BtEngine private constructor(context: Context) {
                     val rssi = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE)
                         .takeIf { it != Short.MIN_VALUE }?.toInt()
                     val bonded = runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
-                    discovered[device.address] = BtDeviceInfo(device.address, name, bonded, rssi)
-                    notifyDevices()
+                    if (!discovered.containsKey(device.address)) {
+                        discovered[device.address] = BtDeviceInfo(device.address, name, bonded, rssi)
+                        notifyDevices()
+                    }
                 }
                 BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
                     updateState { it.copy(scanning = false) }
@@ -220,7 +239,7 @@ class BtEngine private constructor(context: Context) {
                     val uuids = uuidArray(intent)?.mapNotNull { it?.uuid }
                     Log.i("SummerBT", "SDP ${device?.address}: ${uuids?.joinToString()}")
                     val ours = BtConstants.SERVICE_UUID
-                    val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+                    val spp = BtConstants.SPP_UUID
                     val short = uuids?.joinToString(",") { it.toString().take(8) }.orEmpty()
                     val text = when {
                         uuids.isNullOrEmpty() ->
@@ -232,7 +251,7 @@ class BtEngine private constructor(context: Context) {
                         spp in uuids ->
                             "SDP 只发现经典 SPP，手表端 SummerRead 未监听"
                         else ->
-                            "SDP 未发现 SummerRead/SPP（${uuids.size} 项），可能不支持经典蓝牙"
+                            "SDP 未发现 SummerRead/SPP（${uuids.size} 项），可能只支持 BLE"
                     }
                     notice(if (short.isEmpty()) text else "$text [$short]")
                 }
@@ -281,11 +300,14 @@ class BtEngine private constructor(context: Context) {
         discovered.values.forEach { found ->
             val old = merged[found.address]
             merged[found.address] = if (old != null) old.copy(
-                rssi = found.rssi,
+                rssi = found.rssi ?: old.rssi,
                 name = found.name ?: old.name,
                 securePsm = found.securePsm ?: old.securePsm,
                 insecurePsm = found.insecurePsm ?: old.insecurePsm,
                 ble = found.ble || old.ble,
+                supportsL2cap = found.supportsL2cap || old.supportsL2cap,
+                supportsGatt = found.supportsGatt || old.supportsGatt,
+                supportsRfcomm = found.supportsRfcomm || old.supportsRfcomm,
             ) else found
         }
         return merged.values.sortedWith(
@@ -317,7 +339,7 @@ class BtEngine private constructor(context: Context) {
         }
         scanToken++
         val token = scanToken
-        discovered.clear()
+        discovered.values.removeAll { it.securePsm == null && it.insecurePsm == null && it.ble }
         if (!connections.startScan()) {
             updateState { it.copy(scanning = false) }
             return false
@@ -354,7 +376,13 @@ class BtEngine private constructor(context: Context) {
         val ok = connections.startListening()
         if (ok) {
             prefs.edit().putBoolean("wantListening", true).apply()
-            updateState { it.copy(listening = true, lastError = null) }
+            updateState {
+                it.copy(
+                    listening = true,
+                    lastError = null,
+                    channels = connections.describeChannels(),
+                )
+            }
         }
         notifyDevices()
         return ok
@@ -363,7 +391,7 @@ class BtEngine private constructor(context: Context) {
     fun stopListening() {
         connections.stopListening()
         prefs.edit().putBoolean("wantListening", false).apply()
-        updateState { it.copy(listening = false) }
+        updateState { it.copy(listening = false, channels = "") }
     }
 
     fun wantsListening(): Boolean = prefs.getBoolean("wantListening", false)
@@ -371,34 +399,14 @@ class BtEngine private constructor(context: Context) {
     fun connect(address: String) {
         manualDisconnect = false
         val known = discovered[address] ?: devices().firstOrNull { it.address.equals(address, ignoreCase = true) }
-        if (known?.securePsm != null || known?.insecurePsm != null) {
-            connectBle(known)
-            return
-        }
-        pendingBleAddress = address
-        pendingBleName = known?.name
-        pendingAutoConnect = true
-        if (!connections.isScanning) scan() else updateState { it.copy(scanning = true) }
-        notice("正在搜索手表的 BLE 服务…")
-    }
-
-    private fun connectBle(device: BtDeviceInfo) {
-        reconnectFuture?.cancel(false)
-        reconnectFuture = null
-        reconnectAttempts = 0
-        val secure = device.securePsm ?: 0
-        val insecure = device.insecurePsm ?: 0
-        if (secure <= 0 && insecure <= 0) {
-            notice("没有发现手表的 BLE 服务")
-            return
-        }
-        connections.connect(device.address, secure, insecure)
+        val info = known ?: BtDeviceInfo(address, null, bonded = isBonded(address))
+        connections.connect(info)
     }
 
     fun describeBle(address: String): String? {
         val info = discovered[address] ?: devices().firstOrNull { it.address.equals(address, ignoreCase = true) }
-        if (info?.securePsm != null || info?.insecurePsm != null) {
-            val text = "BLE 服务：secure=${info?.securePsm ?: 0} insecure=${info?.insecurePsm ?: 0}"
+        if (info != null && info.ble) {
+            val text = describeText(info)
             notice(text)
             return text
         }
@@ -406,8 +414,24 @@ class BtEngine private constructor(context: Context) {
         pendingBleName = info?.name
         pendingAutoConnect = false
         if (!connections.isScanning) scan()
-        notice("正在搜索手表的 BLE 服务…")
+        notice("正在搜索手表的多通道广播…")
         return null
+    }
+
+    private fun describeText(info: BtDeviceInfo): String {
+        val parts = mutableListOf<String>()
+        if ((info.securePsm ?: 0) > 0 || (info.insecurePsm ?: 0) > 0) {
+            parts += "L2CAP ${info.securePsm ?: 0}/${info.insecurePsm ?: 0}"
+        }
+        if (info.supportsGatt) parts += "GATT"
+        if (info.supportsRfcomm) parts += "RFCOMM"
+        return if (parts.isEmpty()) "未发现可用通道" else "可用通道：" + parts.joinToString(" + ")
+    }
+
+    private fun isBonded(address: String): Boolean = try {
+        BtPermissions.adapter(appContext)?.getRemoteDevice(address)?.bondState == BluetoothDevice.BOND_BONDED
+    } catch (_: Exception) {
+        false
     }
 
     fun disconnect() {

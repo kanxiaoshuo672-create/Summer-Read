@@ -4,8 +4,8 @@
 
 | 文件 | 说明 |
 | --- | --- |
-| `summerread-9.1.0.apk` | 手表端，含蓝牙传书入口 |
-| `summerlink-1.0.apk` | 手机伴侣端 |
+| `summerread-9.1.1.apk` | 手表端，含蓝牙传书入口 |
+| `summerlink-1.1.apk` | 手机伴侣端 |
 | `btcore/` | 两端共享的协议、连接与文件传输库 |
 | `phone/` | 手机伴侣端源码 |
 | `docs/bt/protocol.md` | 通信协议 |
@@ -16,22 +16,22 @@
 APK 也复制到了手机上：
 
 ```text
-/sdcard/Download/DSH-Go/summerread-9.1.0.apk
-/sdcard/Download/DSH-Go/summerlink-1.0.apk
+/sdcard/Download/DSH-Go/summerread-9.1.1.apk
+/sdcard/Download/DSH-Go/summerlink-1.1.apk
 ```
 
 最终 SHA-256：
 
 ```text
-d666bba35a2a032fafcedb83588a6f01034b781b9600079f08924019784783d9  summerread-9.1.0.apk
-e88e0a30910091d182e3cf823181d29b83aafca147166614d0f089e53d74e982  summerlink-1.0.apk
+f69b3f8c13777e05a3447a9e2e4c563968cb7ed4dabfbcee9ca83927169f537d  summerread-9.1.1.apk
+9368137083949cf92b7aedfebd29f67b0371b51b885a88af2cdfbdaa6741c504  summerlink-1.1.apk
 ```
 
 ## 2. 安装
 
 ```bash
-adb install -r summerread-9.1.0.apk   # 手表
-adb install -r summerlink-1.0.apk     # 手机
+adb install -r summerread-9.1.1.apk   # 手表
+adb install -r summerlink-1.1.apk     # 手机
 ```
 
 也可以在手机/手表文件管理器里点 APK 安装。两个 APK 使用同一正式签名，可直接覆盖
@@ -99,7 +99,7 @@ export DSH_AAPT2=/root/workspace/.summer-read-toolchain/arm-bin/aapt2
 - 任务持久化、安全偏移续传、暂停/取消/重试；
 - 两端前台服务、通知入口；
 - 手表 466×466 自绘页面、手机 Compose Material 3 Expressive 页面；
-- 传输通道：BLE L2CAP CoC（secure PSM 优先，insecure PSM 兜底），经典 RFCOMM 保留
+- 传输通道：BLE L2CAP（secure/insecure PSM）、BLE GATT、经典 RFCOMM 一次全开；手机按 L2CAP → GATT → RFCOMM 自动回退
   源码但不再作为默认通道；
 - 手机端使用 `androidx.compose.material3:material3:1.5.0-alpha01`（兼容当前
   AGP 8.12 / compileSdk 36 的 Expressive 版本；稳定版 1.5.0 需要 AGP 9.1 / SDK 37）；
