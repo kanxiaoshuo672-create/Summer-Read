@@ -72,6 +72,12 @@ internal class ReadingSessionStore(private val access: PreferenceAccess) {
         else editor.putString(ReadingPreferenceKeys.PENDING_CHUNKS, encodePending(chunks))
     }
 
+    /** 全量恢复统计/进度前清空结算日志，避免旧日志在恢复后再次累计到新数据。 */
+    fun clearJournal(): Boolean = access.transaction { _, editor ->
+        editor.remove(ReadingPreferenceKeys.PENDING_CHUNKS)
+        editor.remove(ReadingPreferenceKeys.APPLIED_CHUNKS)
+    }
+
     private fun encodePending(chunks: List<PendingReadingChunk>): String {
         val array = JSONArray()
         for (chunk in chunks) {

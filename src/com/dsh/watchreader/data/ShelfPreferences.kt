@@ -23,5 +23,12 @@ internal class ShelfPreferences(private val access: PreferenceAccess) {
                 emptyList()
             }
         }
-        set(value) = access.apply { it.putString("library_view_custom_order", JSONArray(value).toString()) }
+        set(value) {
+            setOrder(value)
+        }
+
+    /** 备份恢复需要确认落盘，不能只 apply 后假设成功。 */
+    fun setOrder(value: List<String>): Boolean = access.transaction { _, editor ->
+        editor.putString("library_view_custom_order", JSONArray(value).toString())
+    }
 }

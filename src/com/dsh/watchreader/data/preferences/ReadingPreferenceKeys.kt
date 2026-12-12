@@ -38,6 +38,8 @@ internal object ReadingPreferenceKeys {
     /** 单书最近一次结算时的百分比，用于计算下一次的进度增量。 */
     const val BOOK_LAST_PERCENT_PREFIX = "lp:"
     const val BOOKMARK_PREFIX = "bm:"
+    /** 全量备份恢复时，书籍缺失/内容不匹配的书签暂存在这里，等书籍出现后再匹配。 */
+    const val BOOKMARK_PENDING = "backup.bookmarks.pending.v1"
     const val PINNED_PREFIX = "pin:"
     const val LEGACY_OFFSET_PREFIX = "p:"
     const val CHAPTER_PREFIX = "ch:"
@@ -47,6 +49,8 @@ internal object ReadingPreferenceKeys {
     const val LAST_READ_PREFIX = "t:"
     const val PENDING_CHUNKS = "session.pending.v1"
     const val APPLIED_CHUNKS = "session.settled.v1"
+    /** 旧版阅读数据 JSON（v2）恢复的待匹配进度；与书签待匹配分开。 */
+    const val READING_PENDING = "backup.pending.v1"
 
     /** 手动合集与自动合并豁免；存在同一个 reader 文件里，随阅读数据一起恢复。 */
     const val COLLECTIONS = "collections.v1"

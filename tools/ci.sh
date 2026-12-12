@@ -26,8 +26,8 @@ ns = '{http://schemas.android.com/apk/res/android}'
 root = ET.parse('AndroidManifest.xml').getroot()
 code = int(root.attrib[ns + 'versionCode'])
 name = root.attrib[ns + 'versionName']
-if code < 76 or not name.startswith('8.9'):
-    sys.exit(f'unexpected version {name} ({code}); expected 8.9/76+')
+if code < 93 or not name.startswith('9.3'):
+    sys.exit(f'unexpected version {name} ({code}); expected 9.3/93+')
 print(f'version {name} code={code}')
 PY
 
@@ -44,7 +44,7 @@ echo "== release =="
 if [[ "$QUICK" == "--quick" ]]; then
   "$GRADLE" assembleStandardRelease "${GRADLE_ARGS[@]}"
 else
-  bash build.sh
+  DSH_GRADLE_OFFLINE=1 bash build.sh
   version=$(python3 - <<'PY'
 import xml.etree.ElementTree as ET
 ns = '{http://schemas.android.com/apk/res/android}'

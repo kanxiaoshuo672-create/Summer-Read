@@ -44,6 +44,21 @@ class Limits private constructor() {
         const val MAX_BOOKMARKS = 50
         const val MAX_STATS_BACKUP_BYTES = MAX_READING_BACKUP_BYTES
 
+        // 全量备份（ZIP）边界。数据 JSON 与书籍文件分开限制，避免一份超大 JSON
+        // 或压缩炸弹在解析阶段耗尽手表内存。
+        const val MAX_FULL_BACKUP_ARCHIVE_BYTES = 4L * 1024L * 1024L * 1024L
+        const val MAX_FULL_BACKUP_TOTAL_BYTES = 8L * 1024L * 1024L * 1024L
+        const val MAX_FULL_BACKUP_ENTRY_BYTES = SAF_BYTES
+        const val MAX_FULL_BACKUP_ENTRIES = 10032
+        const val MAX_FULL_BACKUP_DATA_BYTES = 16L * 1024L * 1024L
+        const val MAX_FULL_BACKUP_MANIFEST_BYTES = 1024L * 1024L
+        const val MAX_FULL_BACKUP_COMPRESSION_RATIO = 200L
+        const val MAX_FULL_BACKUP_BOOK_COMPRESSION_RATIO = 500L
+        const val MAX_FULL_BACKUP_TOTAL_COMPRESSION_RATIO = 500L
+        const val MAX_FULL_BACKUP_SETTINGS = 128
+        const val MAX_BOOKMARK_PENDING = 1000
+        const val MAX_BOOKMARK_PENDING_BOOKS = 1000
+
         @JvmStatic fun bookBytesFor(filename: String, inputLimit: Long): Long =
             if (filename.lowercase(Locale.ROOT).endsWith(".txt")) minOf(TXT_BYTES, inputLimit) else inputLimit
 

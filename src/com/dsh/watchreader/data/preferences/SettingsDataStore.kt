@@ -2,6 +2,15 @@ package com.dsh.watchreader.data.preferences
 
 import android.content.SharedPreferences
 
+/** 备份恢复时由 SettingsDataStore 校验后得到的写入集合。 */
+internal data class SettingsRestoreWrite(
+    val puts: Map<String, Any>,
+    val warnings: List<String>,
+    val committed: Boolean = true,
+) {
+    val applied: Int get() = puts.size
+}
+
 /**
  * 阅读设置与新手引导的唯一入口。
  *
@@ -93,6 +102,107 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
     }
 
     fun fontName(value: Int): String = readingFontName(value)
+
+    /**
+     * 备份用的规范化键值：迁移后的 DPI、自动滚动速度都取当前生效值，不把旧键
+     * `uiscale` 或旧档位写进备份，避免迁移逻辑在另一台设备上再次猜测。
+     */
+    fun backupValues(): Map<String, Any> = access.read { prefs -> backupValues(prefs.all) }
+
+    /**
+     * 从已经取好的 reader 文件快照解析设置，避免备份时五次独立读锁读到不同时间点。
+     * 旧键迁移只影响“读出来的有效值”，不会为了备份而修改磁盘。
+     */
+    fun backupValues(snapshot: Map<String, Any?>): Map<String, Any> {
+        fun int(key: String, fallback: Int): Int = (snapshot[key] as? Int) ?: fallback
+        fun bool(key: String, fallback: Boolean): Boolean = (snapshot[key] as? Boolean) ?: fallback
+        val storedDpi = int(ReadingPreferenceKeys.DPI, 0)
+        val dpi = if (storedDpi > 0) storedDpi.coerceIn(DPI_MIN, DPI_MAX) else {
+            val oldScale = int(ReadingPreferenceKeys.LEGACY_UI_SCALE, 100)
+            Math.round(DPI_BASE * oldScale / 100f).coerceIn(DPI_MIN, DPI_MAX)
+        }
+        val storedSpeed = int(ReadingPreferenceKeys.AUTO_SPEED, AUTO_SPEED_DEFAULT)
+        val autoSpeed = (if (storedSpeed <= 5) 60 + (storedSpeed.coerceAtLeast(1) - 1) * 40 else storedSpeed)
+            .coerceIn(AUTO_SPEED_MIN, AUTO_SPEED_MAX)
+        return linkedMapOf(
+            ReadingPreferenceKeys.FONT_SIZE to int(ReadingPreferenceKeys.FONT_SIZE, 14),
+            ReadingPreferenceKeys.LINE_SPACING to int(ReadingPreferenceKeys.LINE_SPACING, 170),
+            ReadingPreferenceKeys.THEME to int(ReadingPreferenceKeys.THEME, 4),
+            ReadingPreferenceKeys.DPI to dpi,
+            ReadingPreferenceKeys.FONT_FACE to int(ReadingPreferenceKeys.FONT_FACE, 1),
+            ReadingPreferenceKeys.CLEAN_TEXT to bool(ReadingPreferenceKeys.CLEAN_TEXT, true),
+            ReadingPreferenceKeys.BRIGHTNESS to int(ReadingPreferenceKeys.BRIGHTNESS, -1),
+            ReadingPreferenceKeys.TAP_TO_PAGE to bool(ReadingPreferenceKeys.TAP_TO_PAGE, true),
+            ReadingPreferenceKeys.HAPTICS to bool(ReadingPreferenceKeys.HAPTICS, true),
+            ReadingPreferenceKeys.HAPTIC_STRENGTH to int(ReadingPreferenceKeys.HAPTIC_STRENGTH, HAPTIC_DEFAULT)
+                .coerceIn(HAPTIC_MIN, HAPTIC_MAX),
+            ReadingPreferenceKeys.AUTO_SPEED to autoSpeed,
+            ReadingPreferenceKeys.CROWN_SENSITIVITY to int(ReadingPreferenceKeys.CROWN_SENSITIVITY, CROWN_DEFAULT)
+                .coerceIn(CROWN_MIN, CROWN_MAX),
+            ReadingPreferenceKeys.CROWN_REVERSED to bool(ReadingPreferenceKeys.CROWN_REVERSED, false),
+            ReadingPreferenceKeys.TOUCH_SENSITIVITY to int(ReadingPreferenceKeys.TOUCH_SENSITIVITY, 100)
+                .coerceIn(TOUCH_MIN, TOUCH_MAX),
+        )
+    }
+
+    /**
+     * 校验备份里的设置。未知键、类型不符或版本新增字段都不会写盘；合法键按范围
+     * 夹紧并写入，避免把越界值直接交给界面或阅读引擎。只覆盖备份中出现的键，
+     * 旧备份缺少的新设置保留本机值。
+     */
+    fun prepareRestore(values: Map<String, Any?>): SettingsRestoreWrite {
+        val puts = LinkedHashMap<String, Any>()
+        val warnings = ArrayList<String>()
+        fun int(key: String, min: Int, max: Int) {
+            if (!values.containsKey(key)) return
+            val raw = values[key]
+            if (raw is Int) {
+                val next = raw.coerceIn(min, max)
+                puts[key] = next
+                if (next != raw) warnings.add("设置 $key=$raw 超出范围，已按 $next 恢复")
+            } else if (raw is Long && raw in min.toLong()..max.toLong()) {
+                puts[key] = raw.toInt()
+            } else {
+                warnings.add("设置 $key 类型或范围无效，已保本机值")
+            }
+        }
+        fun bool(key: String) {
+            val raw = values[key] ?: return
+            if (raw is Boolean) puts[key] = raw
+            else warnings.add("设置 $key 类型无效，已保留本机值")
+        }
+        int(ReadingPreferenceKeys.FONT_SIZE, 8, 40)
+        int(ReadingPreferenceKeys.LINE_SPACING, 100, 300)
+        int(ReadingPreferenceKeys.THEME, 0, 4)
+        int(ReadingPreferenceKeys.DPI, DPI_MIN, DPI_MAX)
+        int(ReadingPreferenceKeys.FONT_FACE, 0, 2)
+        bool(ReadingPreferenceKeys.CLEAN_TEXT)
+        int(ReadingPreferenceKeys.BRIGHTNESS, -1, 100)
+        bool(ReadingPreferenceKeys.TAP_TO_PAGE)
+        bool(ReadingPreferenceKeys.HAPTICS)
+        int(ReadingPreferenceKeys.HAPTIC_STRENGTH, HAPTIC_MIN, HAPTIC_MAX)
+        int(ReadingPreferenceKeys.AUTO_SPEED, AUTO_SPEED_MIN, AUTO_SPEED_MAX)
+        int(ReadingPreferenceKeys.CROWN_SENSITIVITY, CROWN_MIN, CROWN_MAX)
+        bool(ReadingPreferenceKeys.CROWN_REVERSED)
+        int(ReadingPreferenceKeys.TOUCH_SENSITIVITY, TOUCH_MIN, TOUCH_MAX)
+        return SettingsRestoreWrite(puts, warnings)
+    }
+
+    fun restore(values: Map<String, Any?>): SettingsRestoreWrite {
+        val write = prepareRestore(values)
+        if (write.puts.isEmpty()) return write
+        val committed = access.transaction { _, editor ->
+            for ((key, value) in write.puts) {
+                when (value) {
+                    is Int -> editor.putInt(key, value)
+                    is Long -> editor.putLong(key, value)
+                    is Boolean -> editor.putBoolean(key, value)
+                    is String -> editor.putString(key, value)
+                }
+            }
+        }
+        return write.copy(committed = committed)
+    }
 
     private fun autoSpeed(prefs: SharedPreferences): Int {
         val stored = prefs.getInt(ReadingPreferenceKeys.AUTO_SPEED, AUTO_SPEED_DEFAULT)

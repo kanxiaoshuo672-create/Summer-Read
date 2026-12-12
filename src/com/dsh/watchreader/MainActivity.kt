@@ -141,6 +141,12 @@ open class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 上次恢复可能停在书籍写入/偏好替换/回滚中间；必须在任何页面读取数据前
+        // 处理完持久化日志。失败时保留日志和快照，并在界面上明确告知。
+        val recovery = repository.startupRecovery
+        if (recovery?.handled == true) {
+            Toast.makeText(this, recovery.message, Toast.LENGTH_LONG).show()
+        }
         setupBluetooth()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val container = FrameLayout(this)
@@ -257,7 +263,64 @@ open class MainActivity : ComponentActivity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (data != null && importHandler.onActivityResult(requestCode, resultCode, data)) return
         if (resultCode != RESULT_OK || data == null) return
-        if (requestCode == REQ_RESTORE_STATS) data.data?.let { restoreStats(it) }
+        when (requestCode) {
+            REQ_RESTORE_STATS -> data.data?.let { restoreStats(it) }
+            REQ_BACKUP_CREATE -> data.data?.let { uri ->
+                showBackupView()
+                backupModel.exportSelected(uri)
+            }
+            REQ_BACKUP_OPEN -> data.data?.let { uri ->
+                showBackupView()
+                backupModel.restoreFrom(uri)
+            }
+        }
+    }
+
+    private fun showBackupView() {
+        if (screen !is BackupView) setScreen(BackupView(this, Runnable { recreate() }))
+    }
+
+    /** 全量备份：优先 SAF 保存；没有文件选择器时明确回退到下载目录。 */
+    open fun pickBackupDestination() {
+        try {
+            val name = backupModel.suggestedBackupName()
+            val picker = Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/zip")
+                .putExtra(Intent.EXTRA_TITLE, name)
+                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            startActivityForResult(picker, REQ_BACKUP_CREATE)
+        } catch (_: Exception) {
+            runOnUiThread {
+                val message = "当前手表没有文件选择器，改为保存到下载目录"
+                val view = screen as? BackupView
+                if (view != null) view.onMessage(message)
+                else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                backupModel.exportSelectedToDownloads()
+            }
+        }
+    }
+
+    /** 恢复：选择 ZIP 或旧版 JSON。 */
+    open fun pickBackupFile() {
+        try {
+            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*")
+                .putExtra(
+                    Intent.EXTRA_MIME_TYPES,
+                    arrayOf("application/zip", "application/json", "application/octet-stream", "text/plain"),
+                )
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivityForResult(picker, REQ_BACKUP_OPEN)
+        } catch (_: Exception) {
+            runOnUiThread {
+                val message = "当前手表没有文件选择器，请用手机传书页恢复"
+                val view = screen as? BackupView
+                if (view != null) view.onMessage(message)
+                else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     fun requestBtPermissions() {
@@ -419,6 +482,8 @@ open class MainActivity : ComponentActivity() {
 
     companion object {
         private const val REQ_RESTORE_STATS = 1203
+        private const val REQ_BACKUP_CREATE = 1206
+        private const val REQ_BACKUP_OPEN = 1207
         private const val REQ_BT_PERMISSION = 1204
         private const val REQ_BT_ENABLE = 1205
     }

@@ -167,7 +167,7 @@ internal class SettingsCardRenderer(private val act: MainActivity) {
         SettingsCardSpec.T_UI -> "DPI" to "${current.dpi} dpi"
         SettingsCardSpec.T_MODES -> "亮度模式" to
             if (current.brightness < 0) "跟随系统" else "当前 ${current.brightness}%"
-        SettingsCardSpec.T_BACKUP -> "数据备份" to "进度与时长 JSON"
+        SettingsCardSpec.T_BACKUP -> "数据备份" to "五类全量 / 单项备份"
         SettingsCardSpec.T_GUIDE -> act.getString(R.string.guide) to "重新查看操作说明"
         SettingsCardSpec.T_ABOUT -> "Summer Read" to "v$appVersion · M3E"
         else -> "" to ""

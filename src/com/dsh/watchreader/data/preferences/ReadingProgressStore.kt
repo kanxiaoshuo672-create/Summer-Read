@@ -87,4 +87,49 @@ internal class ReadingProgressStore(private val access: PreferenceAccess) {
 
     fun setLegacyOffset(book: String, offset: Int) =
         access.apply { it.putInt(ReadingPreferenceKeys.LEGACY_OFFSET_PREFIX + book, offset) }
+
+    /**
+     * 备份恢复：整体替换阅读位置、最近书籍、会话标记和旧版待匹配进度。
+     * 只清理进度相关键，绝不碰 `sec:` / `d:` / `bm:` / 设置键。
+     */
+    fun replaceAll(
+        progresses: Map<String, Progress>,
+        lastBook: String?,
+        readingActive: Boolean,
+        pendingRaw: String?,
+    ): Boolean = access.transaction { prefs, editor ->
+        for (key in prefs.all.keys) {
+            if (key.startsWith(ReadingPreferenceKeys.CHAPTER_PREFIX) ||
+                key.startsWith(ReadingPreferenceKeys.OFFSET_PREFIX) ||
+                key.startsWith(ReadingPreferenceKeys.PERCENT_PREFIX) ||
+                key.startsWith(ReadingPreferenceKeys.TITLE_PREFIX) ||
+                key.startsWith(ReadingPreferenceKeys.LAST_READ_PREFIX) ||
+                key.startsWith(ReadingPreferenceKeys.LEGACY_OFFSET_PREFIX) ||
+                key == ReadingPreferenceKeys.LAST_BOOK ||
+                key == ReadingPreferenceKeys.READING_ACTIVE ||
+                key == ReadingPreferenceKeys.READING_PENDING
+            ) {
+                editor.remove(key)
+            }
+        }
+        for ((book, progress) in progresses.entries.sortedBy { it.key }) {
+            if (book.isEmpty()) continue
+            write(
+                editor,
+                book,
+                progress.chapter.coerceAtLeast(0),
+                progress.offset.coerceAtLeast(0),
+                progress.percent.coerceIn(0, 100),
+                progress.title.take(com.dsh.watchreader.Limits.MAX_READING_CHAPTER_TITLE),
+                progress.lastRead.coerceAtLeast(0L),
+            )
+        }
+        if (!lastBook.isNullOrBlank()) {
+            editor.putString(ReadingPreferenceKeys.LAST_BOOK, lastBook)
+            editor.putBoolean(ReadingPreferenceKeys.READING_ACTIVE, readingActive)
+        }
+        if (!pendingRaw.isNullOrBlank()) {
+            editor.putString(ReadingPreferenceKeys.READING_PENDING, pendingRaw)
+        }
+    }
 }

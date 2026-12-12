@@ -17,6 +17,7 @@ internal class FakeSharedPreferences(
     var failNextCommit = false
     var failCommitAt: Int? = null
     var throwNextCommit = false
+    var failAllCommits = false
 
     override fun getAll(): MutableMap<String, *> = LinkedHashMap(values)
     override fun getString(key: String, defValue: String?): String? = values[key] as? String ?: defValue
@@ -57,7 +58,7 @@ internal class FakeSharedPreferences(
                 throwNextCommit = false
                 throw IllegalStateException("injected commit failure")
             }
-            if (failNextCommit || failCommitAt == commits) {
+            if (failAllCommits || failNextCommit || failCommitAt == commits) {
                 failNextCommit = false
                 return false
             }

@@ -75,6 +75,71 @@ internal class BookmarkDataStore(private val access: PreferenceAccess) {
 
     fun count(book: String): Int = list(book).size
 
+    /** 备份用：所有书签键的原始 JSON；顺序按书名稳定排序。 */
+    fun snapshotAll(): Map<String, MutableList<Bookmark>> = access.read { prefs ->
+        val result = LinkedHashMap<String, MutableList<Bookmark>>()
+        for ((key, _) in prefs.all.entries.sortedBy { it.key }) {
+            if (!key.startsWith(ReadingPreferenceKeys.BOOKMARK_PREFIX)) continue
+            val book = key.substring(ReadingPreferenceKeys.BOOKMARK_PREFIX.length)
+            if (book.isEmpty()) continue
+            val list = listLocked(prefs, book)
+            result[book] = list
+        }
+        result
+    }
+
+    fun pendingRaw(): String? = access.read {
+        it.getString(ReadingPreferenceKeys.BOOKMARK_PENDING, null)
+    }
+
+    /**
+     * 整体替换所有书签，只改 `bm:` 和书签待匹配键；阅读进度、时长、设置不受影响。
+     * 未出现在 [bookmarks] 里的书会被清空，符合“选中书签类别即整体替换”的语义。
+     */
+    fun replaceAll(
+        bookmarks: Map<String, List<Bookmark>>,
+        pendingRaw: String?,
+    ): Boolean = access.transaction { prefs, editor ->
+        for (key in prefs.all.keys) {
+            if (key.startsWith(ReadingPreferenceKeys.BOOKMARK_PREFIX)) editor.remove(key)
+        }
+        for ((book, list) in bookmarks.entries.sortedBy { it.key }) {
+            if (book.isEmpty() || list.isEmpty()) continue
+            editor.putString(ReadingPreferenceKeys.BOOKMARK_PREFIX + book, encode(list))
+        }
+        if (pendingRaw.isNullOrBlank()) editor.remove(ReadingPreferenceKeys.BOOKMARK_PENDING)
+        else editor.putString(ReadingPreferenceKeys.BOOKMARK_PENDING, pendingRaw)
+    }
+
+    private fun listLocked(prefs: android.content.SharedPreferences, book: String): MutableList<Bookmark> {
+        val bookmarks = ArrayList<Bookmark>()
+        try {
+            val json = prefs.getString(ReadingPreferenceKeys.BOOKMARK_PREFIX + book, "[]") ?: return bookmarks
+            val array = JSONArray(json)
+            for (index in 0 until array.length()) {
+                if (bookmarks.size >= Limits.MAX_BOOKMARKS) break
+                val item = array.optJSONObject(index) ?: continue
+                val chapter = item.optInt("ch", -1)
+                val offset = item.optInt("of", -1)
+                if (chapter < 0 || offset < 0) continue
+                bookmarks.add(
+                    Bookmark(
+                        chapter,
+                        offset,
+                        item.optInt("pc", 0),
+                        item.optString("ti", "").take(Limits.MAX_BOOKMARK_TITLE),
+                        item.optString("sn", "").take(Limits.MAX_BOOKMARK_SNIPPET),
+                        item.optLong("at", 0L),
+                    ),
+                )
+            }
+        } catch (_: Exception) {
+            bookmarks.clear()
+        }
+        bookmarks.sortWith(ORDER)
+        return bookmarks
+    }
+
     private fun decode(raw: String?): MutableList<Bookmark> {
         if (raw.isNullOrBlank()) return ArrayList()
         return try {

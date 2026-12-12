@@ -12,6 +12,15 @@ internal data class DayBookReading(
     val progress: Int,
 )
 
+/** 备份/恢复使用的统计快照；所有维度来自同一个 reader 文件快照。 */
+internal data class ReadingStatsBackupValues(
+    val totalSeconds: Int,
+    val days: Map<String, Int>,
+    val bookSeconds: Map<String, Int>,
+    val dayBooks: List<DayBookReading>,
+    val lastPercent: Map<String, Int>,
+)
+
 /**
  * 阅读时长的唯一写入入口。
  *
@@ -30,6 +39,99 @@ internal class ReadingStatisticsStore(private val access: PreferenceAccess) {
 
     fun todaySeconds(nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ReadingDays.zone()): Int =
         daySeconds(ReadingDays.key(nowMs, zone))
+
+    fun lastPercentStats(): Map<String, Int> = access.read { prefs ->
+        val result = LinkedHashMap<String, Int>()
+        for ((key, value) in prefs.all.entries.sortedBy { it.key }) {
+            if (!key.startsWith(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX) || value !is Int) continue
+            val name = key.substring(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX.length)
+            if (name.isNotEmpty() && value in 0..100) result[name] = value
+        }
+        result
+    }
+
+    /** 在一个读锁里读出统计的五个维度，避免备份时跨日期/跨书读到半写状态。 */
+    fun snapshotForBackup(): ReadingStatsBackupValues = access.read { prefs ->
+        val total = prefs.getInt(ReadingPreferenceKeys.TOTAL_SECONDS, 0).coerceAtLeast(0)
+        val days = LinkedHashMap<String, Int>()
+        val books = LinkedHashMap<String, Int>()
+        val daySeconds = HashMap<Pair<String, String>, Int>()
+        val dayProgress = HashMap<Pair<String, String>, Int>()
+        val lastPercent = LinkedHashMap<String, Int>()
+        for ((key, value) in prefs.all.entries.sortedBy { it.key }) {
+            when {
+                key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) -> {
+                    val date = key.substring(ReadingPreferenceKeys.DAY_PREFIX.length)
+                    if (date.isNotEmpty() && value is Int && value >= 0) days[date] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) -> {
+                    val name = key.substring(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX.length)
+                    if (name.isNotEmpty() && value is Int && value >= 0) books[name] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) -> {
+                    val entry = parseDayBook(key, ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) ?: continue
+                    if (value is Int && value >= 0) daySeconds[entry] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) -> {
+                    val entry = parseDayBook(key, ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) ?: continue
+                    if (value is Int && value >= 0) dayProgress[entry] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX) -> {
+                    val name = key.substring(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX.length)
+                    if (name.isNotEmpty() && value is Int && value in 0..100) lastPercent[name] = value
+                }
+            }
+        }
+        val detailKeys = LinkedHashSet<Pair<String, String>>(daySeconds.size + dayProgress.size)
+        detailKeys.addAll(daySeconds.keys)
+        detailKeys.addAll(dayProgress.keys)
+        val dayBooks = detailKeys.map { (date, book) ->
+            DayBookReading(date, book, daySeconds[date to book] ?: 0, dayProgress[date to book] ?: 0)
+        }.sortedWith(compareBy<DayBookReading> { it.date }.thenBy { it.book })
+        ReadingStatsBackupValues(total, days, books, dayBooks, lastPercent)
+    }
+
+    /**
+     * 整体替换统计：只清理 `sec_total` / `d:` / `sec:` / `dbs:` / `dbp:` / `lp:`。
+     * 不碰阅读位置、书签、书架和设置，因此单独恢复时长不会影响其他类别。
+     */
+    fun replaceAll(values: ReadingStatsBackupValues): Boolean = access.transaction { prefs, editor ->
+        for (key in prefs.all.keys) {
+            if (key == ReadingPreferenceKeys.TOTAL_SECONDS ||
+                key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) ||
+                key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) ||
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) ||
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) ||
+                key.startsWith(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX)
+            ) {
+                editor.remove(key)
+            }
+        }
+        editor.putInt(ReadingPreferenceKeys.TOTAL_SECONDS, values.totalSeconds.coerceAtLeast(0))
+        for ((date, seconds) in values.days.entries.sortedBy { it.key }) {
+            if (date.isNotEmpty() && seconds >= 0) {
+                editor.putInt(ReadingPreferenceKeys.DAY_PREFIX + date, seconds)
+            }
+        }
+        for ((name, seconds) in values.bookSeconds.entries.sortedBy { it.key }) {
+            if (name.isNotEmpty() && seconds >= 0) {
+                editor.putInt(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX + name, seconds)
+            }
+        }
+        for (detail in values.dayBooks.sortedWith(compareBy({ it.date }, { it.book }))) {
+            if (detail.date.isEmpty() || detail.book.isEmpty()) continue
+            val suffix = "${detail.date}|${detail.book}"
+            editor.putInt(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX + suffix, detail.seconds.coerceAtLeast(0))
+            if (detail.progress >= 0) {
+                editor.putInt(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX + suffix, detail.progress)
+            }
+        }
+        for ((name, percent) in values.lastPercent.entries.sortedBy { it.key }) {
+            if (name.isNotEmpty() && percent in 0..100) {
+                editor.putInt(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX + name, percent)
+            }
+        }
+    }
 
     fun dayStats(): Map<String, Int> = access.read { prefs ->
         val result = LinkedHashMap<String, Int>()

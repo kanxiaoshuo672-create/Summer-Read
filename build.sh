@@ -44,7 +44,9 @@ if [[ -z ${DSH_STOREPASS:-} ]]; then
 fi
 export DSH_STOREPASS DSH_KEYPASS=${DSH_KEYPASS:-$DSH_STOREPASS}
 
-"${gradle[@]}" "assemble${flavor^}Release"
+gradle_args=()
+if [[ ${DSH_GRADLE_OFFLINE:-0} == 1 ]]; then gradle_args+=(--offline); fi
+"${gradle[@]}" "assemble${flavor^}Release" "${gradle_args[@]}"
 
 if [[ ! -f $ks ]]; then
   mkdir -p "$(dirname "$ks")"

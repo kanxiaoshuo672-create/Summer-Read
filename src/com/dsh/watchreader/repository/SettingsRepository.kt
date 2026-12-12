@@ -68,6 +68,11 @@ internal class SettingsRepository private constructor(context: Context) : Reader
     fun setCrownDirectionReversed(value: Boolean) = change { data.setCrownDirectionReversed(value) }
     fun adjustTouchSensitivity(direction: Int) = change { data.adjustTouchSensitivity(direction) }
 
+    /** 全量备份恢复写入设置后刷新内存状态；不重新构造单例。 */
+    fun refreshFromStore() {
+        mutableState.value = read()
+    }
+
     companion object {
         @Volatile private var instance: SettingsRepository? = null
 

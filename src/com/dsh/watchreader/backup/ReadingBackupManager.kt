@@ -1,10 +1,14 @@
 package com.dsh.watchreader.backup
 
-import com.dsh.watchreader.diagnostics.AppLog
 import android.content.Context
 import android.net.Uri
 import com.dsh.watchreader.data.BookFiles
+import com.dsh.watchreader.data.ShelfPreferences
+import com.dsh.watchreader.data.preferences.AuxiliaryStores
+import com.dsh.watchreader.data.preferences.ReaderStores
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.engine.ReadingEngine
+import com.dsh.watchreader.reading.ReadingSessionRecovery
 import com.dsh.watchreader.reading.ReadingSessionRegistry
 import com.dsh.watchreader.repository.ReadingBackupStore
 import java.io.File
@@ -15,18 +19,38 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * 统一阅读数据备份入口：导出、预览、解析、确认恢复、CSV、Web 恢复。
+ * 统一阅读数据备份入口。
  *
- * 所有会读写阅读数据的操作都串行化；导出/恢复前会强制 checkpoint 当前会话。
- * 恢复只在内存中解析和预演，用户确认后才进入 Repository 的单 Editor 事务。
+ * 旧版 JSON（v1/v2）接口保持不变；新版五类 ZIP 备份/恢复走同一把锁和同一套
+ * checkpoint。任何时刻只允许一个备份或恢复任务；恢复计划阶段绝不写用户数据。
  */
 internal class ReadingBackupManager(
     private val app: Context,
-    private val files: BookFiles,
+    private val files: BookFileAccess,
     private val repository: ReadingBackupRepository,
+    storeRoot: ReaderStores? = null,
+    auxiliaryRoot: AuxiliaryStores? = null,
+    private val onSettingsRestored: () -> Unit = {},
 ) : ReadingBackupStore {
-    private val lock = Any()
+    private val stores: ReaderStores = storeRoot ?: ReaderStores(app)
+    private val auxiliary: AuxiliaryStores = auxiliaryRoot ?: AuxiliaryStores(app)
+    private val readerStore: ReadingKeyValueStore = SharedPreferencesReadingStore(stores.access)
+    private val shelfViewStore: ReadingKeyValueStore = SharedPreferencesReadingStore(auxiliary.shelfView)
+    private val shelfPreferences = ShelfPreferences(auxiliary.shelfView)
     private val fileStore = ReadingBackupFileStore(app)
+    private val fullFileStore = FullBackupFileStore(app)
+    private val snapshotter = BackupSnapshotCoordinator(
+        readerStore, shelfViewStore, files, stores.settings,
+    )
+    private val journalStore = RestoreJournalStore(File(app.filesDir, "restore-journal"))
+    private val transaction = FullBackupTransaction(
+        readerStore, shelfViewStore, files, stores, shelfPreferences, journalStore, onSettingsRestored,
+    )
+    private val lock = Any()
+    private var operation: String? = null
+    private var restoreReserved = false
+
+    // ---------------------------------------------------------------- 旧版入口
 
     override fun exportToDownload(): String = synchronized(lock) {
         checkpointOrThrow()
@@ -59,6 +83,7 @@ internal class ReadingBackupManager(
     }
 
     override fun prepareRestore(uri: Uri): ReadingRestorePreparation = synchronized(lock) {
+        if (restoreReserved) throw ReadingBackupException("已有恢复预览待确认，请先完成或取消该恢复")
         if (ReadingSessionRegistry.hasOpenReader()) {
             throw ReadingBackupException("请先退回书架（退出阅读器），再恢复阅读数据")
         }
@@ -68,6 +93,7 @@ internal class ReadingBackupManager(
     }
 
     override fun applyRestore(preparation: ReadingRestorePreparation): ReadingRestoreResult = synchronized(lock) {
+        if (restoreReserved) return ReadingRestoreResult(false, "已有恢复预览待确认，请先完成或取消该恢复")
         if (ReadingSessionRegistry.hasOpenReader()) {
             return ReadingRestoreResult(false, "请先退回书架（退出阅读器），再恢复阅读数据")
         }
@@ -87,12 +113,282 @@ internal class ReadingBackupManager(
             }
         }
         return synchronized(lock) {
+            if (restoreReserved) {
+                return ReadingRestoreResult(false, "已有恢复预览待确认，请先完成或取消该恢复")
+            }
             if (ReadingSessionRegistry.hasOpenReader()) {
                 return ReadingRestoreResult(false, "请先退回书架（退出阅读器），再恢复阅读数据")
             }
             applyPlan(buildPlan(backup))
         }
     }
+
+    // ------------------------------------------------------------ 新版全量备份
+
+    override fun fullBackupCategories(): List<BackupCategory> = BackupCategory.entries
+
+    override fun suggestedBackupName(selection: BackupSelection): String {
+        val ordered = selection.ordered().ifEmpty { BackupCategory.entries }
+        return fullFileStore.suggestedName(ordered)
+    }
+
+    override fun previewBackup(
+        selection: BackupSelection,
+        onProgress: BackupProgressListener?,
+    ): BackupContentPreview = synchronized(lock) {
+        begin("正在准备备份预览")
+        try {
+            cleanupStaleTemps()
+            checkpointAndRecover()
+            val snapshot = snapshotter.snapshot(selection, onProgress = onProgress)
+            FullBackupImporter.previewExport(snapshot)
+        } finally {
+            end()
+        }
+    }
+
+    override fun exportBackup(
+        uri: Uri,
+        selection: BackupSelection,
+        onProgress: BackupProgressListener?,
+    ): FullBackupExportResult = synchronized(lock) {
+        begin("正在备份")
+        var temp: File? = null
+        try {
+            cleanupStaleTemps()
+            checkpointAndRecover()
+            val snapshot = snapshotter.snapshot(selection, onProgress = onProgress)
+            temp = fullFileStore.createStagingFile()
+            val exported = FullBackupExporter.export(
+                snapshot = snapshot,
+                target = temp,
+                appVersion = fullFileStore.appVersion(),
+                onProgress = onProgress,
+            )
+            val name = fullFileStore.displayName(uri)
+            val copied = fullFileStore.copyToUri(exported.file, uri, onProgress)
+            resultOf(exported.manifest, name, copied, location = name)
+        } catch (error: Exception) {
+            AppLog.w("Backup", "full export failed ${AppLog.errorClass(error)}")
+            throw asBackupException(error, "备份失败")
+        } finally {
+            fullFileStore.delete(temp)
+            end()
+        }
+    }
+
+    override fun exportBackupToDownloads(
+        selection: BackupSelection,
+        onProgress: BackupProgressListener?,
+    ): FullBackupExportResult = synchronized(lock) {
+        begin("正在备份")
+        var temp: File? = null
+        try {
+            cleanupStaleTemps()
+            checkpointAndRecover()
+            val snapshot = snapshotter.snapshot(selection, onProgress = onProgress)
+            temp = fullFileStore.createStagingFile()
+            val exported = FullBackupExporter.export(
+                snapshot = snapshot,
+                target = temp,
+                appVersion = fullFileStore.appVersion(),
+                onProgress = onProgress,
+            )
+            val name = fullFileStore.suggestedName(selection.ordered())
+            val location = fullFileStore.writeToDownloads(exported.file, name, onProgress)
+            resultOf(exported.manifest, name, exported.file.length(), location)
+        } catch (error: Exception) {
+            AppLog.w("Backup", "download export failed ${AppLog.errorClass(error)}")
+            throw asBackupException(error, "备份失败")
+        } finally {
+            fullFileStore.delete(temp)
+            end()
+        }
+    }
+
+    private fun resultOf(
+        manifest: FullBackupManifest,
+        name: String,
+        size: Long,
+        location: String,
+    ): FullBackupExportResult = FullBackupExportResult(
+        ok = true,
+        message = buildString {
+            append("备份成功：")
+            append(if (manifest.categories.size == BackupCategory.entries.size) "全量备份" else "单项备份")
+            append(" · ")
+            append(Label.time(manifest.createdAt))
+            append(" · ")
+            append(Label.bytes(size))
+            append(" · 书籍 ")
+            append(manifest.counts[BackupCategory.BOOKS] ?: 0)
+            append(" 本")
+        },
+        fileName = name,
+        createdAt = manifest.createdAt,
+        sizeBytes = size,
+        bookCount = manifest.counts[BackupCategory.BOOKS] ?: 0,
+        counts = manifest.counts,
+        location = location,
+    )
+
+    // -------------------------------------------------------- 启动事务恢复
+
+    override fun recoverPendingRestore(): RestoreRecoveryResult = synchronized(lock) {
+        if (operation != null) {
+            return RestoreRecoveryResult(
+                handled = true,
+                success = false,
+                message = "当前已有备份或恢复任务，不能同时处理未完成事务",
+                needsAttention = true,
+            )
+        }
+        if (ReadingSessionRegistry.hasOpenReader()) {
+            return RestoreRecoveryResult(
+                handled = true,
+                success = false,
+                message = "阅读器仍打开，请先退回书架再处理未完成的恢复",
+                needsAttention = true,
+            )
+        }
+        RestoreJournalRecovery.recover(
+            store = journalStore,
+            reader = readerStore,
+            shelfView = shelfViewStore,
+            files = files,
+            onDataRestored = onSettingsRestored,
+        )
+    }
+
+    /** 任何可能读写用户数据的新任务开始前，先处理上次留下的恢复事务。 */
+    private fun recoverPendingOrThrow() {
+        if (!RestoreJournalRecovery.hasPending(journalStore)) return
+        if (ReadingSessionRegistry.hasOpenReader()) {
+            throw ReadingBackupException("请先退回书架，处理上次未完成的恢复")
+        }
+        val result = RestoreJournalRecovery.recover(
+            store = journalStore,
+            reader = readerStore,
+            shelfView = shelfViewStore,
+            files = files,
+            onDataRestored = onSettingsRestored,
+        )
+        if (result.needsAttention) throw ReadingBackupException(result.message)
+    }
+
+    // ------------------------------------------------------------ 新版恢复
+
+    override fun prepareAnyRestore(
+        uri: Uri,
+        onProgress: BackupProgressListener?,
+    ): AnyRestorePreparation = synchronized(lock) {
+        if (ReadingSessionRegistry.hasOpenReader()) {
+            throw ReadingBackupException("请先退回书架（退出阅读器），再恢复数据")
+        }
+        recoverPendingOrThrow()
+        begin("正在读取备份")
+        cleanupStaleTemps()
+        var temp: File? = null
+        try {
+            temp = fullFileStore.copyToStaging(uri, onProgress)
+            if (fullFileStore.isZip(temp)) {
+                val parsed = FullBackupValidator.inspect(temp, onProgress = onProgress)
+                val name = fullFileStore.displayName(uri)
+                val selection = BackupSelection.of(parsed.categories)
+                val plan = planRestore(parsed, selection, onProgress)
+                val preview = plan.preview.copy(fileName = name)
+                restoreReserved = true
+                AnyRestorePreparation.Full(
+                    FullRestorePreparation(parsed, name, preview),
+                )
+            } else {
+                val text = fullFileStore.readLegacyText(temp)
+                temp.delete()
+                temp = null
+                val backup = parseOrThrow(text)
+                val plan = buildPlan(backup)
+                restoreReserved = false
+                AnyRestorePreparation.Legacy(ReadingRestorePreparation(backup, plan.preview))
+            }
+        } catch (error: Exception) {
+            restoreReserved = false
+            temp?.delete()
+            throw asBackupException(error, "备份校验失败")
+        } finally {
+            end()
+        }
+    }
+
+    override fun applyFullRestore(
+        preparation: FullRestorePreparation,
+        selection: BackupSelection,
+        onProgress: BackupProgressListener?,
+    ): FullRestoreResult = synchronized(lock) {
+        if (ReadingSessionRegistry.hasOpenReader()) {
+            return FullRestoreResult(false, "请先退回书架（退出阅读器），再恢复数据")
+        }
+        if (selection.isEmpty) return FullRestoreResult(false, "请至少选择一个恢复类别")
+        if (!preparation.parsed.archive.isFile) {
+            return FullRestoreResult(false, "备份临时文件已被清理，请重新选择备份文件")
+        }
+        for (category in selection.categories) {
+            if (category !in preparation.parsed.categories) {
+                return FullRestoreResult(false, "备份不包含${category.title}，不能恢复该类别")
+            }
+        }
+        recoverPendingOrThrow()
+        begin("正在恢复", allowReserved = true)
+        try {
+            cleanupStaleTemps()
+            // 确认时重新检查书籍/章节等关键条件，不复用预览阶段的结论。
+            // 只有本次确实恢复阅读时长时才结算旧日志；恢复书签/进度/设置不能
+            // 借机改动未选中的时长数据。
+            checkpointOrThrow()
+            if (selection.contains(BackupCategory.READING_STATS) &&
+                !ReadingSessionRecovery.recover(stores.statistics, stores.sessions)
+            ) {
+                return FullRestoreResult(false, "阅读会话结算失败，请稍后重试")
+            }
+            val plan = planRestore(preparation.parsed, selection, onProgress)
+            val result = transaction.execute(preparation.parsed, plan, onProgress)
+            if (result.ok) onSettingsRestored()
+            return result
+        } catch (error: Exception) {
+            AppLog.w("Backup", "full restore failed ${AppLog.errorClass(error)}")
+            return FullRestoreResult(
+                ok = false,
+                message = asBackupException(error, "恢复失败").message ?: "恢复失败",
+                rollbackFailed = false,
+            )
+        } finally {
+            restoreReserved = false
+            preparation.close()
+            end()
+        }
+    }
+
+    override fun discardFullRestore(preparation: FullRestorePreparation) {
+        synchronized(lock) {
+            restoreReserved = false
+            preparation.close()
+        }
+    }
+
+    private fun planRestore(
+        parsed: ParsedFullBackup,
+        selection: BackupSelection,
+        onProgress: BackupProgressListener?,
+    ): FullRestorePlan {
+        val inventory = BookFilesInventory(files)
+        return try {
+            onProgress?.invoke(BackupProgress(stage = "检查本机书籍", total = 1))
+            FullBackupImporter.plan(parsed, selection, inventory)
+        } finally {
+            inventory.close()
+        }
+    }
+
+    // ---------------------------------------------------------------- 旧版实现
 
     private fun applyPlan(plan: ReadingRestorePlan): ReadingRestoreResult {
         val ok = try {
@@ -148,8 +444,41 @@ internal class ReadingBackupManager(
     }
 
     private fun checkpointOrThrow() {
+        recoverPendingOrThrow()
         if (!ReadingSessionRegistry.checkpointAll()) {
             throw ReadingBackupException("当前阅读会话保存失败，请稍后重试")
+        }
+    }
+
+    /** 新备份/恢复前的统一点：先 checkpoint，再把崩溃遗留日志结算掉。 */
+    private fun checkpointAndRecover() {
+        checkpointOrThrow()
+        if (!ReadingSessionRecovery.recover(stores.statistics, stores.sessions)) {
+            throw ReadingBackupException("阅读会话结算失败，请稍后重试")
+        }
+    }
+
+    private fun begin(label: String, allowReserved: Boolean = false) {
+        if (operation != null) throw ReadingBackupException("已有备份或恢复任务正在进行，请稍候")
+        if (restoreReserved && !allowReserved) {
+            throw ReadingBackupException("已有恢复预览待确认，请先完成或取消该恢复")
+        }
+        operation = label
+    }
+
+    private fun end() {
+        operation = null
+    }
+
+    /** 上次恢复中途被杀留下的临时文件不是书籍，启动新任务时清理即可。 */
+    private fun cleanupStaleTemps() {
+        if (RestoreJournalRecovery.hasPending(journalStore)) return
+        try {
+            files.bookDirectory().listFiles { file ->
+                file.name.startsWith(".summer-restore-") && file.name.endsWith(".tmp")
+            }?.forEach { it.delete() }
+        } catch (error: Exception) {
+            AppLog.d("Backup", "stale temp cleanup failed ${AppLog.errorClass(error)}")
         }
     }
 
@@ -167,7 +496,7 @@ internal class ReadingBackupManager(
 
     private fun buildPlan(backup: ReadingBackup): ReadingRestorePlan {
         val snapshot = repository.snapshot()
-        val localNames = files.list().mapTo(LinkedHashSet()) { it.name }
+        val localNames = files.bookFiles().mapTo(LinkedHashSet()) { it.name }
         val infos = localInfos(backup)
         return try {
             ReadingBackupImporter.plan(
@@ -188,7 +517,7 @@ internal class ReadingBackupManager(
         if (backup.isLegacy) return emptyMap()
         val result = LinkedHashMap<String, LocalBookInfo>()
         for (book in backup.books) {
-            val file = files.find(book.name) ?: continue
+            val file = files.bookFile(book.name) ?: continue
             val fingerprint = if (book.contentFingerprint != null) BookFingerprint.of(file) else null
             result[book.name] = LocalBookInfo(
                 name = book.name,
@@ -222,7 +551,7 @@ internal class ReadingBackupManager(
         var fingerprintBytesLeft = 16L * 1024L * 1024L
         val books = names.sorted().map { name ->
             val local = snapshot.books[name]
-            val file = files.find(name)
+            val file = files.bookFile(name)
             val progress = local?.progress
             val fingerprint = if (file != null) {
                 val cost = file.length().coerceAtMost(2L * BookFingerprint.SAMPLE_BYTES)
@@ -280,4 +609,26 @@ internal class ReadingBackupManager(
     private fun formatOf(name: String): String =
         if (name.lowercase(Locale.ROOT).endsWith(".epub")) "EPUB" else "TXT"
 
+    private fun asBackupException(error: Exception, fallback: String): ReadingBackupException =
+        when (error) {
+            is ReadingBackupException -> error
+            else -> ReadingBackupException(
+                error.message?.let { "$fallback：$it" } ?: fallback,
+            )
+        }
+
+    private object Label {
+        fun time(epochMs: Long): String = try {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(epochMs))
+        } catch (_: Exception) {
+            "时间未知"
+        }
+
+        fun bytes(size: Long): String = when {
+            size >= 1024L * 1024L * 1024L -> String.format(Locale.US, "%.2f GB", size / 1073741824.0)
+            size >= 1024L * 1024L -> String.format(Locale.US, "%.1f MB", size / 1048576.0)
+            size >= 1024L -> String.format(Locale.US, "%.1f KB", size / 1024.0)
+            else -> "$size B"
+        }
+    }
 }

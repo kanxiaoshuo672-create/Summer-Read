@@ -107,6 +107,16 @@ internal class ReadingCollectionsStore(private val access: PreferenceAccess) {
         decodeNames(prefs.getString(ReadingPreferenceKeys.AUTO_IGNORE, null))
     }
 
+    /** 备份恢复：整体替换手动合集与自动合并豁免；只碰这两个键。 */
+    fun replaceAll(collections: List<ReadingCollection>, autoIgnored: Set<String>): Boolean =
+        access.transaction { _, editor ->
+            val valid = collections.filter { it.books.isNotEmpty() }
+            if (valid.isEmpty()) editor.remove(ReadingPreferenceKeys.COLLECTIONS)
+            else editor.putString(ReadingPreferenceKeys.COLLECTIONS, ReadingCollectionsCodec.encode(valid))
+            if (autoIgnored.isEmpty()) editor.remove(ReadingPreferenceKeys.AUTO_IGNORE)
+            else editor.putString(ReadingPreferenceKeys.AUTO_IGNORE, encodeNames(autoIgnored))
+        }
+
     fun setAutoIgnored(book: String, ignored: Boolean) {
         access.transaction { prefs, editor ->
             val current = decodeNames(prefs.getString(ReadingPreferenceKeys.AUTO_IGNORE, null))
