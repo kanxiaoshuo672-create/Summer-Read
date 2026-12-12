@@ -24,7 +24,7 @@ APK 也复制到了手机上：
 
 ```text
 aa80dd6341f45cb4233728741ba95d0e6764c1c2e4c2537f6fdb02eee17e18f5  summerread-9.1.0.apk
-1b694ecd78fb536b192bdbcc67c64a7881aafe3bd67fc923b6585c226152702f  summerlink-1.0.apk
+0e3d4895485c662131052efa1395b6f766949fe25988d2a37632cb638ed02b00  summerlink-1.0.apk
 ```
 
 ## 2. 安装
