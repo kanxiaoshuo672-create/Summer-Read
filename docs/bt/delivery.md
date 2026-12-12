@@ -5,7 +5,7 @@
 | 文件 | 说明 |
 | --- | --- |
 | `summerread-9.1.1.apk` | 手表端，含蓝牙传书入口 |
-| `summerlink-1.1.apk` | 手机伴侣端 |
+| `summerlink-1.2.apk` | 手机伴侣端 |
 | `btcore/` | 两端共享的协议、连接与文件传输库 |
 | `phone/` | 手机伴侣端源码 |
 | `docs/bt/protocol.md` | 通信协议 |
@@ -17,21 +17,21 @@ APK 也复制到了手机上：
 
 ```text
 /sdcard/Download/DSH-Go/summerread-9.1.1.apk
-/sdcard/Download/DSH-Go/summerlink-1.1.apk
+/sdcard/Download/DSH-Go/summerlink-1.2.apk
 ```
 
 最终 SHA-256：
 
 ```text
 f69b3f8c13777e05a3447a9e2e4c563968cb7ed4dabfbcee9ca83927169f537d  summerread-9.1.1.apk
-9368137083949cf92b7aedfebd29f67b0371b51b885a88af2cdfbdaa6741c504  summerlink-1.1.apk
+bce3a023a383423226748f3c22b3da6cde66e8e3bfc6dc5887d6f2c97bf396a3  summerlink-1.2.apk
 ```
 
 ## 2. 安装
 
 ```bash
 adb install -r summerread-9.1.1.apk   # 手表
-adb install -r summerlink-1.1.apk     # 手机
+adb install -r summerlink-1.2.apk     # 手机
 ```
 
 也可以在手机/手表文件管理器里点 APK 安装。两个 APK 使用同一正式签名，可直接覆盖
