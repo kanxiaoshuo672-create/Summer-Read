@@ -9,6 +9,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
+import android.os.ParcelUuid
+import android.util.Log
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -189,6 +191,26 @@ class BtEngine private constructor(context: Context) {
                     notifyDevices()
                 }
                 BluetoothDevice.ACTION_BOND_STATE_CHANGED -> notifyDevices()
+                BluetoothDevice.ACTION_UUID -> {
+                    val device = deviceExtra(intent)
+                    val uuids = uuidArray(intent)?.mapNotNull { it?.uuid }
+                    Log.i("SummerBT", "SDP ${device?.address}: ${uuids?.joinToString()}")
+                    val ours = BtConstants.SERVICE_UUID
+                    val spp = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+                    val text = when {
+                        uuids.isNullOrEmpty() ->
+                            "SDP 未返回服务：手表可能未监听，或只支持 BLE"
+                        ours in uuids && spp in uuids ->
+                            "SDP 已发现 SummerRead 与经典 SPP，可以连接"
+                        ours in uuids ->
+                            "SDP 已发现 SummerRead 服务，可以连接"
+                        spp in uuids ->
+                            "SDP 只发现经典 SPP，手表端 SummerRead 未监听"
+                        else ->
+                            "SDP 未发现 SummerRead/SPP（${uuids.size} 项），可能不支持经典蓝牙"
+                    }
+                    notice(text)
+                }
             }
         }
     }
@@ -392,6 +414,28 @@ class BtEngine private constructor(context: Context) {
 
     fun retryTask(taskId: String) = fileManager.retryTask(taskId)
 
+    /** Fetches the remote SDP UUIDs so the UI can tell RFCOMM/SPP support from a raw timeout. */
+    fun fetchUuids(address: String): Boolean {
+        if (!BtPermissions.canConnect(appContext)) {
+            notice("缺少蓝牙连接权限")
+            return false
+        }
+        return try {
+            val device = BtPermissions.adapter(appContext)?.getRemoteDevice(address)
+                ?: return false
+            val started = device.fetchUuidsWithSdp()
+            if (!started) notice("无法发起 SDP 查询")
+            else notice("正在查询手表蓝牙服务…")
+            started
+        } catch (_: SecurityException) {
+            notice("蓝牙权限被拒绝")
+            false
+        } catch (_: IllegalArgumentException) {
+            notice("设备地址无效")
+            false
+        }
+    }
+
     fun createBond(address: String): Boolean {
         if (!BtPermissions.canConnect(appContext)) {
             notice("缺少蓝牙连接权限")
@@ -481,6 +525,7 @@ class BtEngine private constructor(context: Context) {
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+            addAction(BluetoothDevice.ACTION_UUID)
         }
         try {
             if (Build.VERSION.SDK_INT >= 33) {
@@ -503,6 +548,14 @@ class BtEngine private constructor(context: Context) {
         } else {
             @Suppress("DEPRECATION")
             intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        }
+
+    private fun uuidArray(intent: Intent): Array<ParcelUuid?>? =
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableArrayExtra(BluetoothDevice.EXTRA_UUID, ParcelUuid::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableArrayExtra(BluetoothDevice.EXTRA_UUID) as? Array<ParcelUuid?>
         }
 
     fun shutdown() {

@@ -1,5 +1,6 @@
 package com.dsh.watchreader.bt
 
+import android.app.AlertDialog
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -199,14 +200,21 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
             act.requestBtPermissions()
             return
         }
-        if (!device.bonded) {
-            if (engine.createBond(device.address)) {
-                Toast.makeText(act, "正在配对，完成后再次点按连接", Toast.LENGTH_LONG).show()
-            }
-            return
+        AlertDialog.Builder(act)
+            .setTitle(if (device.bonded) "连接设备" else "配对设备")
+            .setMessage("${device.displayName}\n${device.address}")
+            .setPositiveButton(if (device.bonded) "连接" else "配对") { _, _ -> doConnect(device) }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun doConnect(device: BtDeviceInfo) {
+        if (device.bonded) {
+            engine.connect(device.address)
+            Toast.makeText(act, "正在连接 ${device.displayName}", Toast.LENGTH_SHORT).show()
+        } else if (engine.createBond(device.address)) {
+            Toast.makeText(act, "正在配对，完成后再次点按连接", Toast.LENGTH_LONG).show()
         }
-        engine.connect(device.address)
-        Toast.makeText(act, "正在连接 ${device.displayName}", Toast.LENGTH_SHORT).show()
     }
 
     private fun handleScanButton() {

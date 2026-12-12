@@ -381,11 +381,16 @@ private fun DeviceCard(activity: MainActivity, state: BtEngine.EngineState, devi
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            FilledTonalButton(
-                onClick = { activity.connectDevice(device) },
-                enabled = !connected,
-            ) {
-                Text(if (connected) "已连接" else if (device.bonded) "连接" else "配对")
+            Column(horizontalAlignment = Alignment.End) {
+                FilledTonalButton(
+                    onClick = { activity.connectDevice(device) },
+                    enabled = !connected,
+                ) {
+                    Text(if (connected) "已连接" else if (device.bonded) "连接" else "配对")
+                }
+                TextButton(onClick = { activity.diagnose(device) }) {
+                    Text("诊断", style = MaterialTheme.typography.labelSmall)
+                }
             }
         }
     }
@@ -596,9 +601,22 @@ private fun SettingsPage(activity: MainActivity) {
         }
         item {
             SettingsCard("状态") {
+                val version = remember {
+                    try {
+                        activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "?"
+                    } catch (_: Exception) {
+                        "?"
+                    }
+                }
                 Text(
-                    "${statusLine(state)} · ${state.localName}",
+                    "Summer Link $version · ${statusLine(state)} · ${state.localName}",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "连接失败时点设备右侧「诊断」，可查看手表 SDP 是否暴露经典 SPP。",
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
