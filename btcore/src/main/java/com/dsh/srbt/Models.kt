@@ -1,0 +1,227 @@
+package com.dsh.srbt
+
+import android.content.Context
+import android.os.Build
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.UUID
+
+/** Stable protocol identity, independent of the Bluetooth MAC (which is randomised on many phones). */
+class BtIdentity(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences("srbt_identity", Context.MODE_PRIVATE)
+
+    val deviceId: String = prefs.getString("deviceId", null)
+        ?: UUID.randomUUID().toString().also { prefs.edit().putString("deviceId", it).apply() }
+
+    var displayName: String
+        get() = prefs.getString("displayName", null)?.takeIf { it.isNotBlank() } ?: defaultName()
+        set(value) {
+            val clean = value.replace('\n', ' ').replace('\r', ' ').trim().take(48)
+            prefs.edit().putString("displayName", clean.ifEmpty { defaultName() }).apply()
+        }
+
+    val model: String get() = "${Build.MANUFACTURER} ${Build.MODEL}".trim().take(96)
+
+    private fun defaultName(): String = Build.MODEL?.takeIf { it.isNotBlank() } ?: "Android"
+
+    companion object {
+        fun isProbablyWatch(context: Context): Boolean {
+            val pm = context.packageManager
+            return pm.hasSystemFeature("android.hardware.type.watch") ||
+                context.resources.configuration.smallestScreenWidthDp <= 240
+        }
+    }
+}
+
+data class BtDeviceInfo(
+    val address: String,
+    val name: String?,
+    val bonded: Boolean,
+    val rssi: Int? = null,
+) {
+    val displayName: String
+        get() = name?.takeIf { it.isNotBlank() } ?: address
+}
+
+data class BtPeer(
+    val deviceId: String,
+    val name: String,
+    val model: String,
+    val app: String,
+    val address: String,
+)
+
+enum class TaskDirection { SEND, RECEIVE }
+
+enum class TaskState {
+    PREPARING,
+    QUEUED,
+    WAITING_ACCEPT,
+    TRANSFERRING,
+    PAUSED,
+    INTERRUPTED,
+    COMPLETED,
+    FAILED,
+    CANCELLED;
+
+    val terminal: Boolean get() = this == COMPLETED || this == CANCELLED
+}
+
+data class TransferTask(
+    val id: String,
+    val direction: TaskDirection,
+    val peerId: String,
+    val peerName: String,
+    val fileName: String,
+    val size: Long,
+    val sha256: String,
+    val chunkSize: Int = BtConstants.CHUNK_SIZE,
+    val mime: String = "application/octet-stream",
+    val state: TaskState = TaskState.QUEUED,
+    val confirmedOffset: Long = 0L,
+    val localPath: String? = null,
+    val sourceUri: String? = null,
+    val savedName: String? = null,
+    val error: String? = null,
+    val startedAt: Long = 0L,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+) {
+    val progress: Float
+        get() = if (size <= 0L) 0f else (confirmedOffset.toDouble() / size).coerceIn(0.0, 1.0).toFloat()
+
+    val displayName: String get() = savedName ?: fileName
+}
+
+object BtUtil {
+    fun sha256(file: File): String = file.inputStream().use(::sha256)
+
+    fun sha256(input: InputStream): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            digest.update(buffer, 0, count)
+        }
+        return hex(digest.digest())
+    }
+
+    fun hex(bytes: ByteArray): String {
+        val out = StringBuilder(bytes.size * 2)
+        for (byte in bytes) {
+            val value = byte.toInt() and 0xff
+            out.append(HEX[value ushr 4]).append(HEX[value and 0x0f])
+        }
+        return out.toString()
+    }
+
+    /**
+     * Produces a single safe file name. Path separators are removed rather than escaped so a
+     * peer can never address a directory outside the receive folder.
+     */
+    fun sanitizeFileName(raw: String): String? {
+        val leaf = raw.replace('\\', '/').substringAfterLast('/')
+        val stripped = buildString {
+            for (ch in leaf) {
+                when {
+                    ch == '\u0000' || ch == '\r' || ch == '\n' || ch == '\t' -> continue
+                    ch < ' ' -> continue
+                    ch in "\\/:*?\"<>|" -> append('_')
+                    else -> append(ch)
+                }
+            }
+        }.trim().trim('.')
+        if (stripped.isEmpty() || stripped == "." || stripped == "..") return null
+        val lower = stripped.lowercase(Locale.ROOT)
+        if (!lower.endsWith(".txt") && !lower.endsWith(".epub")) return null
+        if (stripped.length <= 160) return stripped
+        val dot = stripped.lastIndexOf('.')
+        val ext = if (dot > 0) stripped.substring(dot) else ""
+        return stripped.substring(0, (160 - ext.length).coerceAtLeast(1)) + ext
+    }
+
+    fun supportedBook(name: String): Boolean {
+        val lower = name.lowercase(Locale.ROOT)
+        return lower.endsWith(".txt") || lower.endsWith(".epub")
+    }
+
+    fun freeBytes(context: Context): Long = try {
+        android.os.StatFs(context.filesDir.absolutePath).availableBytes
+    } catch (_: Exception) {
+        0L
+    }
+
+    fun formatBytes(bytes: Long): String {
+        if (bytes < 1024) return "$bytes B"
+        val units = arrayOf("KiB", "MiB", "GiB")
+        var value = bytes / 1024.0
+        var index = 0
+        while (value >= 1024 && index < units.lastIndex) {
+            value /= 1024
+            index++
+        }
+        return if (value >= 100) String.format(Locale.ROOT, "%.0f %s", value, units[index])
+        else String.format(Locale.ROOT, "%.1f %s", value, units[index])
+    }
+
+    fun formatDuration(millis: Long): String {
+        val seconds = (millis / 1000).coerceAtLeast(0)
+        return if (seconds < 60) "${seconds}秒" else "${seconds / 60}分${seconds % 60}秒"
+    }
+
+    private const val HEX = "0123456789abcdef"
+}
+
+/** Pure resume decisions, unit-tested without Android. */
+object ResumePolicy {
+    /**
+     * Only a prefix that was already forced to disk and recorded may be kept. A temp file
+     * shorter than the recorded offset means the durable guarantee is gone, so restart at zero.
+     */
+    fun safeOffset(confirmedOffset: Long, tempLength: Long, totalSize: Long, chunkSize: Int): Long {
+        if (chunkSize <= 0 || totalSize <= 0L || tempLength <= 0L || confirmedOffset <= 0L) return 0L
+        if (tempLength < confirmedOffset) return 0L
+        var offset = minOf(confirmedOffset, tempLength, totalSize)
+        if (offset < totalSize && offset % chunkSize != 0L) {
+            offset = (offset / chunkSize) * chunkSize
+        }
+        return offset.coerceAtLeast(0L)
+    }
+
+    /** Sender-side alignment: preserve EOF, otherwise fall back to the previous chunk boundary. */
+    fun alignResumeOffset(acceptedOffset: Long, totalSize: Long, chunkSize: Int): Long {
+        if (totalSize <= 0L) return 0L
+        if (acceptedOffset >= totalSize) return totalSize
+        if (acceptedOffset <= 0L) return 0L
+        if (chunkSize <= 0) return acceptedOffset
+        return (acceptedOffset / chunkSize) * chunkSize
+    }
+
+    fun sameFingerprint(
+        taskSha: String,
+        taskSize: Long,
+        offeredSha: String,
+        offeredSize: Long,
+    ): Boolean = taskSize == offeredSize && taskSha.equals(offeredSha, ignoreCase = true)
+}
+
+/** Deterministic duplicate-connection choice, identical on both ends. */
+data class ConnectionKey(val initiatorId: String, val responderId: String) : Comparable<ConnectionKey> {
+    val value: String get() = "$initiatorId|$responderId"
+    override fun compareTo(other: ConnectionKey): Int = value.compareTo(other.value)
+}
+
+object DuplicateResolver {
+    /** Returns the index of the preferred candidate, or -1 for an empty list. */
+    fun choose(keys: List<ConnectionKey>): Int {
+        if (keys.isEmpty()) return -1
+        var best = 0
+        for (index in 1 until keys.size) {
+            if (keys[index] < keys[best]) best = index
+        }
+        return best
+    }
+}
