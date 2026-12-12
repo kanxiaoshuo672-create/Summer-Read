@@ -13,16 +13,16 @@ import com.dsh.srbt.BtUtil
 import com.dsh.srbt.TaskDirection
 import com.dsh.srbt.TaskState
 import com.dsh.srbt.TransferTask
-import com.dsh.watchreader.MainActivity
 import com.dsh.watchreader.Screen
+import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.placeTransferButton
 import com.dsh.watchreader.transferButton
 import kotlin.math.abs
 
 /** Transfer queue and history with per-task pause / retry / cancel. */
-class BtTasksView(activity: MainActivity) : Screen(activity) {
-    private val engine = BtEngine.get(activity)
+internal class BtTasksView(host: ScreenHost) : Screen(host) {
+    private val engine = BtEngine.get(context)
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
@@ -41,25 +41,25 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
     private var scrollStart = 0f
     private var downTime = 0L
     private var dragging = false
-    private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-    private val backButton = transferButton(act, "返回", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
-        act.setScreen(BtTransferView(act))
+    private val backButton = transferButton(host, "返回", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+        host.setScreen(BtTransferView(host))
     }
 
     private val listener = object : BtEngine.Listener {
-        override fun onStateChanged(state: BtEngine.EngineState) = refresh()
+        override fun onStateChanged(state: BtEngine.EngineState) { refresh() }
 
         override fun onTasksChanged(tasks: List<TransferTask>) = refresh()
 
         override fun onOffer(task: TransferTask) {
-            act.runOnUiThread { showOffer(task) }
+            post { showOffer(task) }
         }
     }
 
     override fun onShown() {
         engine.addListener(listener)
-        if (engine.snapshot().phase == com.dsh.srbt.ConnectionPhase.CONNECTED) BtService.start(act)
+        if (engine.snapshot().phase == com.dsh.srbt.ConnectionPhase.CONNECTED) BtService.start(context)
         refresh()
     }
 
@@ -68,7 +68,7 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
-        unit = minOf(Ui.unit(act), h / 250f)
+        unit = minOf(Ui.unit(context), h / 250f)
         listTop = 52 * unit
         listBottom = h - 58 * unit
         rowHeight = 46 * unit
@@ -78,7 +78,7 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val palette = Ui.palette(act)
+        val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_TITLE * unit
         title.color = palette[Ui.C_ON_SURFACE]
@@ -157,7 +157,7 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onBack(): Boolean {
-        act.setScreen(BtTransferView(act))
+        host.setScreen(BtTransferView(host))
         return true
     }
 
@@ -210,7 +210,7 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
         var delta = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        scroll -= Ui.dp(act, act.settings.current.crownScrollDp(delta))
+        scroll -= Ui.dp(context, host.settings.current.crownScrollDp(delta))
         clampScroll()
         invalidate()
         return true
@@ -221,35 +221,35 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
             TaskState.WAITING_ACCEPT -> {
                 if (task.direction == TaskDirection.RECEIVE) {
                     engine.acceptOffer(task.id)
-                    Toast.makeText(act, "已接受，开始接收", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已接受，开始接收", Toast.LENGTH_SHORT).show()
                 } else {
                     engine.pauseTask(task.id)
                 }
             }
             TaskState.TRANSFERRING -> {
                 engine.pauseTask(task.id)
-                Toast.makeText(act, "已暂停", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, "已暂停", Toast.LENGTH_SHORT).show()
             }
             TaskState.PAUSED, TaskState.INTERRUPTED, TaskState.FAILED, TaskState.QUEUED -> {
                 engine.retryTask(task.id)
                 val message = if (task.direction == TaskDirection.RECEIVE) "等待手机重新发送" else "已加入重试"
-                Toast.makeText(act, message, Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
             }
             TaskState.COMPLETED -> {
                 val name = task.savedName
                 if (task.direction == TaskDirection.RECEIVE && name != null) {
-                    act.openBook(name)
+                    host.openBook(name)
                 }
             }
-            TaskState.CANCELLED -> Toast.makeText(act, "任务已取消", Toast.LENGTH_SHORT).show()
-            TaskState.PREPARING -> Toast.makeText(act, "正在准备文件", Toast.LENGTH_SHORT).show()
+            TaskState.CANCELLED -> Toast.makeText(context, "任务已取消", Toast.LENGTH_SHORT).show()
+            TaskState.PREPARING -> Toast.makeText(context, "正在准备文件", Toast.LENGTH_SHORT).show()
         }
         refresh()
     }
 
     private fun cancel(task: TransferTask) {
         if (task.state.terminal) return
-        AlertDialog.Builder(act)
+        AlertDialog.Builder(context)
             .setTitle("取消传输")
             .setMessage(task.fileName)
             .setPositiveButton("取消任务") { _, _ -> engine.cancelTask(task.id) }
@@ -258,8 +258,8 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
     }
 
     private fun showOffer(task: TransferTask) {
-        if (act.screen !== this || offerDialog?.isShowing == true) return
-        offerDialog = AlertDialog.Builder(act)
+        if (host.currentScreen !== this || offerDialog?.isShowing == true) return
+        offerDialog = AlertDialog.Builder(context)
             .setTitle("接收文件")
             .setMessage("${task.fileName}\n${BtUtil.formatBytes(task.size)} · 来自 ${task.peerName.ifBlank { "手机" }}")
             .setPositiveButton("接收") { _, _ -> engine.acceptOffer(task.id) }
@@ -289,8 +289,8 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
     }
 
     private fun refresh() {
-        act.runOnUiThread {
-            if (act.screen !== this) return@runOnUiThread
+        post {
+            if (host.currentScreen !== this) return@post
             rows = engine.tasks().take(30)
             clampScroll()
             invalidate()

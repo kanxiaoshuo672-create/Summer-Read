@@ -1,5 +1,6 @@
 package com.dsh.watchreader;
 
+import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -19,7 +20,7 @@ import java.util.Locale;
  * 调用一次，所以章节名、时间文案和胶囊几何都按输入缓存，避免每帧重新测量/格式化。
  */
 final class ReaderChromeRenderer {
-    private final MainActivity act;
+    private final Context act;
     private final Path arcPath = new Path();
     private final RectF arcRect = new RectF();
     private final PathMeasure arcMeasure = new PathMeasure();
@@ -55,7 +56,7 @@ final class ReaderChromeRenderer {
     private long clockMinute = -1L;
     private String clockText = "";
 
-    ReaderChromeRenderer(MainActivity act) {
+    ReaderChromeRenderer(Context act) {
         this.act = act;
         arcPaint.setTypeface(Ui.TITLE_FACE);
         try {

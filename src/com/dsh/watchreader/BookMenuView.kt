@@ -15,7 +15,7 @@ import java.util.Locale
 import kotlin.math.abs
 
 /** Full book identity, laid out once and scrolled together with its actions. */
-open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) {
+internal open class BookMenuView(host: ScreenHost, internal val name: String) : Screen(host) {
     private val head = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val text = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -43,7 +43,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
     private var moved = false
     private var armed = false
     private var armedAt = 0L
-    private val model = screenModel { BookDetailsViewModel(a.repository.catalog, a.repository.collections, name) }
+    private val model = screenModel { BookDetailsViewModel(host.catalog, host.collections, name) }
 
     init {
         val dot = name.lastIndexOf('.')
@@ -82,7 +82,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
 
     private fun layoutContent() {
         if (width <= 0) return
-        d = Math.min(Ui.unit(act), height / Ui.DESIGN_WIDTH)
+        d = Math.min(Ui.unit(context), height / Ui.DESIGN_WIDTH)
         listTop = 52 * d
         listBottom = height - 34 * d
         head.textSize = 19 * d
@@ -119,7 +119,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
     }
 
     protected override fun onDraw(c: Canvas) {
-        val t = Ui.palette(act)
+        val t = Ui.palette(context)
         c.drawColor(t[Ui.C_BG])
         head.color = t[Ui.C_ON_SURFACE]
         text.color = t[Ui.C_ON_SURFACE]
@@ -131,8 +131,8 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
         c.save()
         c.clipRect(0f, listTop, width.toFloat(), listBottom)
         c.translate(0f, -scroll)
-        paint.color = Ui.cardHighColor(act, t)
-        c.drawRoundRect(info, Ui.cardRadius(act), Ui.cardRadius(act), paint)
+        paint.color = Ui.cardHighColor(context, t)
+        c.drawRoundRect(info, Ui.cardRadius(context), Ui.cardRadius(context), paint)
         val x = info.left + 12 * d
         c.drawText(titleLabel, x, titleY - 10 * d, small)
         drawLayout(c, title, x, titleY)
@@ -160,9 +160,9 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
             t[Ui.C_ON_SECONDARY_CONTAINER],
         )
         drawButton(c, backButton, "返回书架", t[Ui.C_SECONDARY_CONTAINER], t[Ui.C_ON_SECONDARY_CONTAINER])
-        drawButton(c, deleteButton, if (armed) "再点一次删除" else "删除书籍", Ui.cardColor(act, t), t[Ui.C_ERROR])
+        drawButton(c, deleteButton, if (armed) "再点一次删除" else "删除书籍", Ui.cardColor(context, t), t[Ui.C_ERROR])
         c.restore()
-        Ui.drawScrollBlur(c, 0f, listTop, width.toFloat(), listBottom, t[Ui.C_BG], scroll, maxScroll(), Ui.scrollBlurEdge(act))
+        Ui.drawScrollBlur(c, 0f, listTop, width.toFloat(), listBottom, t[Ui.C_BG], scroll, maxScroll(), Ui.scrollBlurEdge(context))
     }
 
     private fun drawLayout(c: Canvas, layout: StaticLayout, x: Float, y: Float) {
@@ -174,7 +174,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
 
     private fun drawButton(c: Canvas, bounds: RectF, label: String, bg: Int, fg: Int) {
         paint.color = bg
-        val radius = Ui.buttonRadius(act, bounds.height())
+        val radius = Ui.buttonRadius(context, bounds.height())
         c.drawRoundRect(bounds, radius, radius, paint)
         small.color = fg
         c.drawText(label, bounds.centerX() - small.measureText(label) / 2, bounds.centerY() + small.textSize * .35f, small)
@@ -190,7 +190,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
             }
             MotionEvent.ACTION_MOVE -> {
                 if (abs(e.y - downY) > 8 * d || abs(e.x - downX) > 8 * d) moved = true
-                if (moved) scrollByAmount((lastY - e.y) * act.settings.current.touchGain)
+                if (moved) scrollByAmount((lastY - e.y) * host.settings.current.touchGain)
                 lastY = e.y
             }
             MotionEvent.ACTION_CANCEL -> {
@@ -201,8 +201,8 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
                 if (moved || e.y < listTop || e.y > listBottom) return true
                 val y = e.y + scroll
                 when {
-                    openButton.contains(e.x, y) -> act.openBook(name)
-                    collectionButton.contains(e.x, y) -> act.setScreen(CollectionPickerView(act, name))
+                    openButton.contains(e.x, y) -> host.openBook(name)
+                    collectionButton.contains(e.x, y) -> host.setScreen(CollectionPickerView(host, name))
                     backButton.contains(e.x, y) -> return onBack()
                     deleteButton.contains(e.x, y) -> confirmDelete()
                     else -> {
@@ -220,14 +220,14 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
         if (!armed || now - armedAt > 4000L) {
             armed = true
             armedAt = now
-            Haptics.warning(act)
+            Haptics.warning(context)
             invalidate()
         } else if (model.delete()) {
-            Haptics.success(act)
-            act.showLibrary()
+            Haptics.success(context)
+            host.showLibrary()
         } else {
             armed = false
-            Toast.makeText(act, "删除失败", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "删除失败", Toast.LENGTH_SHORT).show()
             invalidate()
         }
     }
@@ -237,7 +237,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
         var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        scrollByAmount(-Ui.dp(act, act.settings.current.crownScrollDp(delta)))
+        scrollByAmount(-Ui.dp(context, host.settings.current.crownScrollDp(delta)))
         return true
     }
 
@@ -251,7 +251,7 @@ open class BookMenuView(a: MainActivity, internal val name: String) : Screen(a) 
     }
 
     override fun onBack(): Boolean {
-        act.showLibrary()
+        host.showLibrary()
         return true
     }
 }

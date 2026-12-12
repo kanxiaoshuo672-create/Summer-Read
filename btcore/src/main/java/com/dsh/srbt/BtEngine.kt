@@ -53,7 +53,7 @@ class BtEngine private constructor(context: Context) {
     private val prefs = appContext.getSharedPreferences("srbt_engine", Context.MODE_PRIVATE)
     val identity = BtIdentity(appContext)
     val store = TaskStore(appContext)
-    private val listeners = java.util.concurrent.CopyOnWriteArrayList<Listener>()
+    private val listeners = ListenerRegistry<Listener>()
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "srbt-sched").apply { isDaemon = true }
     }
@@ -290,7 +290,7 @@ class BtEngine private constructor(context: Context) {
     }
 
     fun addListener(listener: Listener) {
-        listeners.addIfAbsent(listener)
+        listeners.add(listener)
         listener.onStateChanged(state)
         listener.onDevicesChanged(devices())
         listener.onTasksChanged(store.all())
@@ -619,9 +619,7 @@ class BtEngine private constructor(context: Context) {
     }
 
     private fun notifyListeners(block: (Listener) -> Unit) {
-        listeners.forEach { listener ->
-            runCatching { block(listener) }
-        }
+        listeners.forEach(block)
     }
 
     private fun registerReceiver() {
@@ -665,6 +663,7 @@ class BtEngine private constructor(context: Context) {
         }
 
     fun shutdown() {
+        listeners.clear()
         runCatching { if (receiverRegistered) appContext.unregisterReceiver(receiver) }
         receiverRegistered = false
         scanStopTask?.cancel(false)

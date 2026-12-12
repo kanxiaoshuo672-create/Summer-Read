@@ -66,7 +66,7 @@ final class ReaderCanvasRenderer {
                     canvas.drawRoundRect(blockRect, radius, radius, imageBackground);
                 }
             } else if (block.type == Block.HR) {
-                Ui.drawDivider(view.readerActivity(), canvas, padX, y + block.height / 2f, padX + contentW,
+                Ui.drawDivider(view.readerContext(), canvas, padX, y + block.height / 2f, padX + contentW,
                         Ui.withAlpha(colors[Ui.C_OUTLINE], 90));
             } else if (block.type == Block.NAV_PREV || block.type == Block.NAV_NEXT) {
                 blockRect.set(padX, y, padX + contentW, y + block.height);

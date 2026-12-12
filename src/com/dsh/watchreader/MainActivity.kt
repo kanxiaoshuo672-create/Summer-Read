@@ -2,6 +2,7 @@ package com.dsh.watchreader
 
 import android.app.Dialog
 import android.bluetooth.BluetoothAdapter
+import android.content.Context
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -25,11 +26,12 @@ import com.dsh.watchreader.imports.ImportIntentHandler
 import com.dsh.watchreader.navigation.AppNavigator
 import com.dsh.watchreader.navigation.LibraryViewport
 import com.dsh.watchreader.navigation.ScreenStateManager
-import com.dsh.watchreader.app.AppCompositionRoot
+import com.dsh.watchreader.app.SummerReadApp
 import com.dsh.watchreader.repository.SettingsRepository
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.viewmodel.BackupViewModel
 import com.dsh.watchreader.viewmodel.LibraryViewModel
+import com.dsh.watchreader.viewmodel.SettingsViewModel
 import com.dsh.watchreader.viewmodel.BookmarksViewModel
 import com.dsh.watchreader.viewmodel.BookBookmarkViewModel
 import com.dsh.watchreader.viewmodel.ReadingStatsViewModel
@@ -49,15 +51,27 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
-open class MainActivity : ComponentActivity() {
+internal open class MainActivity : ComponentActivity(), ScreenHost {
     @JvmField var root: FrameLayout? = null
     @JvmField var screen: Screen? = null
     @JvmField var server: TransferServer? = null
     @get:JvmName("readingSettingsRepository")
-    internal val settings by lazy { SettingsRepository.get(this) }
+    override val settings: com.dsh.watchreader.repository.ReaderSettings by lazy { SettingsRepository.get(this) }
     @get:JvmName("readerRepository")
-    private val composition by lazy { AppCompositionRoot(applicationContext) }
+    private val composition get() = (application as SummerReadApp).graph
     internal val repository get() = composition.repository
+    override val appContext: Context get() = this
+    override val currentScreen: Screen? get() = screen
+    override val catalog get() = repository.catalog
+    override val search get() = repository.catalog
+    override val shelf get() = repository.shelf
+    override val books get() = repository.catalog
+    override val reading get() = repository.reading
+    override val bookmarks get() = repository.bookmarks
+    override val collections get() = repository.collections
+    override val stats get() = repository.stats
+    override val imports get() = repository.imports
+    override val backup get() = composition.backup
     private val hostModel by lazy {
         model {
             ReaderHostViewModel(
@@ -66,18 +80,19 @@ open class MainActivity : ComponentActivity() {
             )
         }
     }
-    internal val importModel by lazy { model { ImportViewModel(repository.imports) } }
-    internal val backupModel by lazy { model { BackupViewModel(composition.backup) } }
-    internal fun libraryModel() = model {
+    override val importModel by lazy { model { ImportViewModel(repository.imports) } }
+    override val backupModel by lazy { model { BackupViewModel(composition.backup) } }
+    override fun libraryModel() = model {
         LibraryViewModel(repository.catalog, repository.shelf, repository.stats, repository.collections, libraryExpanded)
     }
-    internal fun bookmarksModel() = model { BookmarksViewModel(repository.catalog, repository.bookmarks) }
-    internal fun bookBookmarksModel(name: String) = model { BookBookmarkViewModel(repository.bookmarks, name) }
-    internal fun statsModel() = model { ReadingStatsViewModel(repository.catalog, repository.stats, repository.collections) }
-    internal fun bookDetailsModel(name: String) = model {
+    override fun bookmarksModel() = model { BookmarksViewModel(repository.catalog, repository.bookmarks) }
+    override fun bookBookmarksModel(name: String) = model { BookBookmarkViewModel(repository.bookmarks, name) }
+    override fun statsModel() = model { ReadingStatsViewModel(repository.catalog, repository.stats, repository.collections) }
+    override fun bookDetailsModel(name: String) = model {
         BookDetailsViewModel(repository.catalog, repository.collections, name)
     }
-    internal fun bookSearchModel(name: String) = model { BookSearchViewModel(repository.catalog, name) }
+    override fun bookSearchModel(name: String) = model { BookSearchViewModel(repository.catalog, name) }
+    override fun settingsModel() = model { SettingsViewModel(SettingsRepository.get(this)) }
     /**
      * Activity 级 UI 作用域：只承载 openState 收集这类主线程任务，onDestroy 统一取消。
      * 单个子任务失败由 SupervisorJob 隔离，异常写入统一日志，不会静默消失。
@@ -96,12 +111,12 @@ open class MainActivity : ComponentActivity() {
     private val importHandler by lazy { ImportIntentHandler(this, navigator) }
     private var bookSearchDialog: Dialog? = null
     private var renderOpening: Job? = null
-    @JvmField var libraryScroll: Int = 0
-    @JvmField var libraryAnchor: String? = null
-    @JvmField var libraryAnchorFraction: Float = 0f
+    override var libraryScroll: Int = 0
+    override var libraryAnchor: String? = null
+    override var libraryAnchorFraction: Float = 0f
 
     /** 已展开的合集 key；书架页每次重建，展开状态跟 Activity 走。 */
-    @JvmField var libraryExpanded: MutableSet<String> = LinkedHashSet()
+    override var libraryExpanded: MutableSet<String> = LinkedHashSet()
 
     private var transferController: TransferServerController? = null
     private val btShelfListener = object : BtEngine.Listener {
@@ -185,9 +200,13 @@ open class MainActivity : ComponentActivity() {
         // 防御重复 onStart：先取消上一份收集，避免两个 openState 收集同时创建 ReaderView。
         renderOpening?.cancel()
         renderOpening = viewScope.launch { hostModel.openState.collect(::showOpenState) }
+        // 书架只在可见时关心蓝牙接收完成事件；add/remove 必须成对，
+        // BtEngine.addListener 自身按对象去重，重复 onStart 不会产生重复回调。
+        BtEngine.get(this).addListener(btShelfListener)
     }
 
     override fun onStop() {
+        BtEngine.get(this).removeListener(btShelfListener)
         renderOpening?.cancel()
         renderOpening = null
         super.onStop()
@@ -211,26 +230,26 @@ open class MainActivity : ComponentActivity() {
         if (hostModel.onboardingDone()) importHandler.consume()
     }
 
-    open fun setScreen(next: Screen) = navigator.setScreen(next)
+    override fun setScreen(next: Screen) = navigator.setScreen(next)
 
-    open fun showLibrary() = navigator.showLibrary()
+    override fun showLibrary() = navigator.showLibrary()
 
-    fun openBook(name: String) = navigator.openBook(name)
+    override fun openBook(name: String) = navigator.openBook(name)
 
-    fun openBookAt(name: String, chapter: Int, offset: Int) = navigator.openBookAt(name, chapter, offset)
+    override fun openBookAt(name: String, chapter: Int, offset: Int) = navigator.openBookAt(name, chapter, offset)
 
-    fun openBookAt(name: String, chapter: Int, offset: Int, auto: Boolean) =
+    override fun openBookAt(name: String, chapter: Int, offset: Int, auto: Boolean) =
         navigator.openBookAt(name, chapter, offset, auto)
 
     private fun showOpenState(state: OpenState) = navigator.showOpenState(state)
 
-    internal fun showBookSearch(dialog: Dialog) {
+    override fun showBookSearch(dialog: Dialog) {
         dismissBookSearch()
         bookSearchDialog = dialog
         dialog.show()
     }
 
-    internal fun onBookSearchDismissed(dialog: Dialog) {
+    override fun onBookSearchDismissed(dialog: Dialog) {
         if (bookSearchDialog === dialog) bookSearchDialog = null
     }
 
@@ -239,7 +258,7 @@ open class MainActivity : ComponentActivity() {
         bookSearchDialog = null
     }
 
-    open fun applyBrightness() {
+    override fun applyBrightness() {
         try {
             val params = window.attributes
             val brightness = settings.current.brightness
@@ -250,15 +269,15 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    open fun applyThemeBackground() {
+    override fun applyThemeBackground() {
         checkNotNull(root).setBackgroundColor(Ui.palette(this)[0])
     }
 
-    open fun pickFolder() = importHandler.pickFolder()
+    override fun pickFolder() = importHandler.pickFolder()
 
-    open fun pickFiles() = importHandler.pickFiles()
+    override fun pickFiles() = importHandler.pickFiles()
 
-    open fun pickOtherFiles() = importHandler.pickOtherFiles()
+    override fun pickOtherFiles() = importHandler.pickOtherFiles()
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
@@ -282,7 +301,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     /** 全量备份：优先 SAF 保存；没有文件选择器时明确回退到下载目录。 */
-    open fun pickBackupDestination() {
+    override fun pickBackupDestination() {
         try {
             val name = backupModel.suggestedBackupName()
             val picker = Intent(Intent.ACTION_CREATE_DOCUMENT)
@@ -303,7 +322,7 @@ open class MainActivity : ComponentActivity() {
     }
 
     /** 恢复：选择 ZIP 或旧版 JSON。 */
-    open fun pickBackupFile() {
+    override fun pickBackupFile() {
         try {
             val picker = Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
@@ -324,13 +343,13 @@ open class MainActivity : ComponentActivity() {
         }
     }
 
-    fun requestBtPermissions() {
+    override fun requestBtPermissions() {
         val permissions = (BtPermissions.requiredForScan(this) + BtPermissions.requiredForNotifications(this))
             .distinct()
         requestPermissions(permissions.toTypedArray(), REQ_BT_PERMISSION)
     }
 
-    fun requestEnableBluetooth() {
+    override fun requestEnableBluetooth() {
         try {
             startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT_ENABLE)
         } catch (error: Exception) {
@@ -344,7 +363,7 @@ open class MainActivity : ComponentActivity() {
         engine.setReceiveSizeLimit(WatchPublish::receiveLimit)
         // Use the application context only: the engine can outlive this Activity via the
         // foreground service, and a bound Activity reference here would leak it.
-        engine.publishCallback = { task, temp -> WatchPublish.publish(app, task, temp) }
+        engine.publishCallback = { task, temp -> WatchPublish.publish(composition.bookFiles, task, temp) }
         if (engine.wantsListening() && BtPermissions.canConnect(this) && engine.isAdapterEnabled()) {
             BtService.start(this)
             engine.startListening()
@@ -375,10 +394,32 @@ open class MainActivity : ComponentActivity() {
         backupModel.restore(uri)
     }
 
+    override fun currentServer(): TransferServer? = server
+
+    override fun isCurrent(screen: Screen): Boolean = this.screen === screen
+
+    override fun showMessage(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    override fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: Exception) {
+            showMessage(url)
+        }
+    }
+
+    override fun appVersion(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "未知"
+    } catch (_: Exception) {
+        "未知"
+    }
+
     open fun cancelImport() = importHandler.cancelImport()
 
     /** 需要时启动传书服务；返回 null 表示端口被占用。 */
-    open fun ensureServer(): TransferServer? {
+    override fun ensureServer(): TransferServer? {
         val controller = transferController ?: TransferServerController(
             this, repository.catalog, composition.backup, transferListener,
         ).also { transferController = it }
@@ -387,7 +428,7 @@ open class MainActivity : ComponentActivity() {
         return transfer
     }
 
-    open fun stopServer() {
+    override fun stopServer() {
         transferController?.stop()
         server = null
     }
@@ -434,26 +475,26 @@ open class MainActivity : ComponentActivity() {
         screen?.onResume()
     }
 
-    open class LoadingView(activity: MainActivity) : Screen(activity) {
+    internal class LoadingView(host: ScreenHost) : Screen(host) {
         private val brand = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = Ui.sp(activity, 28f)
+            textSize = Ui.sp(context, 28f)
             typeface = Ui.TITLE_FACE
             textAlign = Paint.Align.CENTER
         }
         private val hint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = Ui.BODY_FACE
-            textSize = Ui.sp(activity, 11f)
+            textSize = Ui.sp(context, 11f)
             textAlign = Paint.Align.CENTER
         }
         private val track = Paint(Paint.ANTI_ALIAS_FLAG)
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
 
         override fun onDraw(canvas: Canvas) {
-            val colors = Ui.palette(act)
+            val colors = Ui.palette(context)
             canvas.drawColor(colors[0])
             val w = width.toFloat()
             val h = height.toFloat()
-            val d = Ui.unit(act)
+            val d = Ui.unit(context)
             brand.color = colors[Ui.C_PRIMARY]
             canvas.drawText("Summer Read", w / 2f, h / 2f - 12 * d, brand)
 

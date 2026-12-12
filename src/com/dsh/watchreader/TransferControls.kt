@@ -14,17 +14,17 @@ import kotlin.math.roundToInt
 
 // Shared by the four transfer screens. Their view bounds follow the watch canvas layout.
 internal fun Screen.transferButton(
-    activity: MainActivity,
+    host: ScreenHost,
     label: String,
     backgroundRole: Int,
     textRole: Int,
     onClick: () -> Unit,
 ): MaterialButton {
-    val palette = Ui.palette(activity)
+    val palette = Ui.palette(host.appContext)
     val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
     val style = if (backgroundRole == Ui.C_PRIMARY) MaterialR.attr.materialButtonStyle
         else MaterialR.attr.materialButtonTonalStyle
-    return MaterialButton(M3eControls.context(activity), null, style).apply {
+    return MaterialButton(M3eControls.context(host), null, style).apply {
         text = label
         setAllCaps(false)
         setOnClickListener { onClick() }
@@ -40,9 +40,9 @@ internal fun Screen.transferButton(
     }
 }
 
-internal fun Screen.transferProgress(activity: MainActivity): LinearProgressIndicator {
-    val palette = Ui.palette(activity)
-    return LinearProgressIndicator(M3eControls.context(activity)).apply {
+internal fun Screen.transferProgress(host: ScreenHost): LinearProgressIndicator {
+    val palette = Ui.palette(host.appContext)
+    return LinearProgressIndicator(M3eControls.context(host)).apply {
         setIndicatorColor(palette[Ui.C_PRIMARY])
         trackColor = palette[Ui.C_SURFACE_LOW]
         this@transferProgress.addView(this, FrameLayout.LayoutParams(0, 0))

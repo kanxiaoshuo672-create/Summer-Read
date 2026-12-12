@@ -19,10 +19,10 @@ import github.summer_moon.dsh.R
  * 三种行：普通书卡（98dp）、合集头（98dp，带展开箭头和卷数/已读）、展开后的
  * 分卷（54dp，紧凑、无按钮）。
  */
-internal class LibraryRenderer(private val act: MainActivity) {
-    val rowHeight: Float = 98 * Ui.unit(act)
-    val childHeight: Float = 54 * Ui.unit(act)
-    val listTop: Float = 83 * Ui.unit(act)
+internal class LibraryRenderer(private val context: android.content.Context) {
+    val rowHeight: Float = 98 * Ui.unit(context)
+    val childHeight: Float = 54 * Ui.unit(context)
+    val listTop: Float = 83 * Ui.unit(context)
 
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val item = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
@@ -79,8 +79,8 @@ internal class LibraryRenderer(private val act: MainActivity) {
         offsets: FloatArray,
     ): LibraryLayout.ActionBounds? {
         if (index < 0 || index + 1 >= offsets.size) return null
-        val d = Ui.unit(act)
-        action.textSize = Ui.sp(act, 10.5f)
+        val d = Ui.unit(context)
+        action.textSize = Ui.sp(context, 10.5f)
         action.typeface = Ui.LABEL_FACE
         val top = listTop - scroll + offsets[index]
         val rowHeight = offsets[index + 1] - offsets[index]
@@ -99,8 +99,8 @@ internal class LibraryRenderer(private val act: MainActivity) {
     }
 
     fun draw(canvas: Canvas, state: RenderState) {
-        val colors = Ui.palette(act)
-        val d = Ui.unit(act)
+        val colors = Ui.palette(context)
+        val d = Ui.unit(context)
         canvas.drawColor(colors[0])
         drawHeader(canvas, state, colors, d)
         canvas.save()
@@ -124,7 +124,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
         drawTabs(canvas, colors, d, state)
         Ui.drawScrollBlur(
             canvas, 0f, listTop, state.width.toFloat(), state.listBottom, colors[0],
-            state.scroll.toFloat(), maxScroll(state).toFloat(), Ui.scrollBlurEdge(act),
+            state.scroll.toFloat(), maxScroll(state).toFloat(), Ui.scrollBlurEdge(context),
         )
     }
 
@@ -153,7 +153,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
             LibraryGeometry.contentInset(state.width, state.height, d),
             LibraryGeometry.roundInset(state.width, state.height, summaryY + small.fontMetrics.top, 2 * d),
         )
-        val heading = Ui.ellipsis(title, act.getString(R.string.library), state.width - 2 * left)
+        val heading = Ui.ellipsis(title, context.getString(R.string.library), state.width - 2 * left)
         val shown = Ui.ellipsis(small, summary, state.width - 2 * summaryInset)
         canvas.drawText(heading, (state.width - title.measureText(heading)) / 2f, headingY, title)
         canvas.drawText(shown, (state.width - small.measureText(shown)) / 2f, summaryY, small)
@@ -174,7 +174,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
         val bottom = top + height
         card.color = colors[Ui.C_SURFACE_LOW]
         cardRect.set(left, top, right, bottom)
-        Ui.drawSurface(act, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
+        Ui.drawSurface(context, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
         if (index < state.rows.lastIndex) {
             accent.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 55)
             canvas.drawRect(left + 16 * d, bottom - maxOf(1f, d * .5f), right - 16 * d, bottom, accent)
@@ -211,7 +211,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
         val bottom = top + height
         card.color = colors[Ui.C_SURFACE_HIGH]
         cardRect.set(left, top, right, bottom)
-        Ui.drawSurface(act, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
+        Ui.drawSurface(context, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
         if (index < state.rows.lastIndex) {
             accent.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 55)
             canvas.drawRect(left + 16 * d, bottom - maxOf(1f, d * .5f), right - 16 * d, bottom, accent)
@@ -257,7 +257,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
             LibraryGeometry.baseline(item.ascent(), item.descent(), centerY), item,
         )
 
-        small.textSize = Ui.sp(act, 10.5f)
+        small.textSize = Ui.sp(context, 10.5f)
         small.typeface = Ui.BODY_FACE
         small.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val kind = if (group.manual) "合集" else "自动合并"
@@ -282,7 +282,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
             state.width, state.height, listTop, state.listBottom, barTop, barBottom, d,
         )
         Ui.drawProgressBar(
-            act, canvas, barLeft, barTop, state.width - barLeft, barBottom, group.percent / 100f,
+            context, canvas, barLeft, barTop, state.width - barLeft, barBottom, group.percent / 100f,
             Ui.withAlpha(colors[Ui.C_OUTLINE], 70), colors[Ui.C_PRIMARY],
         )
 
@@ -360,7 +360,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
     ) {
         val chapter = book.progress.title.takeIf { it.trim { ch -> ch <= ' ' }.isNotEmpty() }
             ?: if (percent > 0) "第 ${book.progress.chapter + 1} 章" else "尚未开始阅读"
-        small.textSize = Ui.sp(act, 10f)
+        small.textSize = Ui.sp(context, 10f)
         small.typeface = Ui.BODY_FACE
         small.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val chapterLeft = LibraryGeometry.bandInset(
@@ -369,7 +369,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
         )
         var chapterRight = state.width - chapterLeft
         state.wordCounts[book.name]?.let { count ->
-            value.textSize = Ui.sp(act, 9.5f)
+            value.textSize = Ui.sp(context, 9.5f)
             value.color = colors[Ui.C_ON_SURFACE_VARIANT]
             val label = Ui.wordCountLabel(count)
             val labelWidth = value.measureText(label)
@@ -382,7 +382,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
             state.width, state.height, listTop, state.listBottom, barTop, barBottom, d,
         )
         Ui.drawProgressBar(
-            act, canvas, barLeft, barTop, state.width - barLeft, barBottom, percent / 100f,
+            context, canvas, barLeft, barTop, state.width - barLeft, barBottom, percent / 100f,
             Ui.withAlpha(colors[Ui.C_OUTLINE], 70), colors[Ui.C_PRIMARY],
         )
     }
@@ -458,7 +458,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
     private fun drawChip(canvas: Canvas, colors: IntArray, rect: RectF, label: String, danger: Boolean) {
         if (rect.isEmpty) return
         chip.color = colors[if (danger) Ui.C_ERROR else Ui.C_SECONDARY_CONTAINER]
-        val radius = Ui.buttonRadius(act, rect.height())
+        val radius = Ui.buttonRadius(context, rect.height())
         canvas.drawRoundRect(rect, radius, radius, chip)
         action.color = colors[if (danger) Ui.C_ON_ERROR else Ui.C_ON_SECONDARY_CONTAINER]
         canvas.drawText(
@@ -472,10 +472,10 @@ internal class LibraryRenderer(private val act: MainActivity) {
         val step = LibraryGeometry.emptyStep(d, listTop, state.listBottom)
         val filtered = state.query.isNotEmpty()
         small.color = colors[1]
-        small.textSize = Ui.sp(act, 17f)
+        small.textSize = Ui.sp(context, 17f)
         val heading = if (filtered) "没有匹配的书籍" else "书架还是空的"
         canvas.drawText(heading, cx - small.measureText(heading) / 2f, listTop + 34 * step, small)
-        small.textSize = Ui.sp(act, 10.5f)
+        small.textSize = Ui.sp(context, 10.5f)
         small.color = colors[2]
         val description = if (filtered) "点下方清除搜索" else "扫码传书，或从文件夹导入 .txt / .epub"
         val shown = Ui.ellipsis(small, description, state.width - 32 * d)
@@ -483,7 +483,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
     }
 
     private fun drawTabs(canvas: Canvas, colors: IntArray, d: Float, state: RenderState) {
-        small.textSize = Ui.sp(act, 10.5f)
+        small.textSize = Ui.sp(context, 10.5f)
         small.typeface = Ui.LABEL_FACE
         val strip = LibraryLayout.tabStrip(
             width = state.width,
@@ -504,7 +504,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
             rect.set(x, strip.top, x + strip.cell, strip.top + strip.height)
             val selected = index == 0
             chip.color = colors[if (selected) Ui.C_PRIMARY_CONTAINER else Ui.C_SURFACE_HIGH]
-            val radius = Ui.tabRadius(act, strip.height)
+            val radius = Ui.tabRadius(context, strip.height)
             canvas.drawRoundRect(rect, radius, radius, chip)
             small.typeface = if (selected) Ui.LABEL_FACE else Ui.BODY_FACE
             small.color = colors[if (selected) Ui.C_ON_PRIMARY_CONTAINER else Ui.C_ON_SURFACE]
@@ -516,7 +516,7 @@ internal class LibraryRenderer(private val act: MainActivity) {
         canvas.restore()
     }
 
-    fun tabLabel(index: Int): String = if (index == 1) "搜索" else act.getString(TABS[index])
+    fun tabLabel(index: Int): String = if (index == 1) "搜索" else context.getString(TABS[index])
 
     private fun maxScroll(state: RenderState): Int =
         ShelfMetrics.maxScroll(state.offsets, listTop, state.listBottom, state.height)

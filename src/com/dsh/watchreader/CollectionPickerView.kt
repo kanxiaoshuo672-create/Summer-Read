@@ -12,9 +12,9 @@ import kotlin.math.abs
  * 书详情 →「归入合集」：选择已有合集、移出手动合集、新建合集，或让这本书
  * 退出按文件名自动合并。
  */
-open class CollectionPickerView(a: MainActivity, internal val name: String) : Screen(a) {
+internal open class CollectionPickerView(host: ScreenHost, internal val name: String) : Screen(host) {
     private val model = screenModel {
-        CollectionsViewModel(a.repository.catalog, a.repository.collections, name)
+        CollectionsViewModel(host.catalog, host.collections, name)
     }
 
     private val head = textPaint(Ui.T_TITLE, Ui.TITLE_FACE)
@@ -24,12 +24,12 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val check = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 1.8f * Ui.unit(act)
+        strokeWidth = 1.8f * Ui.unit(context)
         strokeCap = Paint.Cap.ROUND
         strokeJoin = Paint.Join.ROUND
     }
 
-    private val d get() = Ui.unit(act)
+    private val d get() = Ui.unit(context)
     private val rowPad get() = 30 * d
     private val pitch get() = 58 * d
     private var listTop = 0f
@@ -58,7 +58,7 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
 
     private fun textPaint(size: Float, face: android.graphics.Typeface) =
         TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = Ui.sp(act, size)
+            textSize = Ui.sp(context, size)
             typeface = face
         }
 
@@ -82,14 +82,14 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
     }
 
     override fun onDraw(canvas: Canvas) {
-        val colors = Ui.palette(act)
+        val colors = Ui.palette(context)
         canvas.drawColor(colors[Ui.C_BG])
 
         head.color = colors[Ui.C_ON_SURFACE]
         val title = "归入合集"
         canvas.drawText(title, (width - head.measureText(title)) / 2, 24 * d, head)
 
-        subtitle.textSize = Ui.sp(act, 11f)
+        subtitle.textSize = Ui.sp(context, 11f)
         subtitle.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val bookTitle = SeriesTitle.baseTitle(name)
         val shown = Ui.ellipsis(subtitle, bookTitle, width - 2 * rowPad)
@@ -118,7 +118,7 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
         val left = rowPad
         val right = width - rowPad
         val height = 52 * d
-        val radius = Ui.cardRadius(act)
+        val radius = Ui.cardRadius(context)
         val selected = when (entry) {
             Item.Detach -> current == null
             is Item.Group -> current.equals(entry.name, ignoreCase = true)
@@ -145,8 +145,8 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
             rightEdge -= 18 * d
         }
         item.typeface = Ui.LABEL_FACE
-        item.textSize = Ui.sp(act, 14f)
-        value.textSize = Ui.sp(act, 10.5f)
+        item.textSize = Ui.sp(context, 14f)
+        value.textSize = Ui.sp(context, 10.5f)
         item.color = foreground
         if (entry is Item.Create) {
             canvas.drawText("＋ 新建合集", textLeft, top + 31 * d, item)
@@ -200,7 +200,7 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
                 val dy = event.y - downY
                 if (!dragged && abs(dy) > 6 * d) dragged = true
                 if (dragged) {
-                    scroll = (scroll - (dy * act.settings.current.touchGain).toInt()).coerceIn(0, maxScroll())
+                    scroll = (scroll - (dy * host.settings.current.touchGain).toInt()).coerceIn(0, maxScroll())
                     downY = event.y
                     invalidate()
                 }
@@ -221,29 +221,29 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
             Item.Detach -> apply(null)
             is Item.Group -> apply(entry.name)
             Item.Create -> {
-                Haptics.tick(act)
+                Haptics.tick(context)
                 val initial = model.state.value.suggestion.ifBlank { SeriesTitle.baseTitle(name) }
-                CollectionNameDialog(act, initial) { chosen ->
-                    if (model.assign(chosen)) finishAssign() else Toast.makeText(act, "合集名无效", Toast.LENGTH_SHORT).show()
+                CollectionNameDialog(host, initial) { chosen ->
+                    if (model.assign(chosen)) finishAssign() else Toast.makeText(context, "合集名无效", Toast.LENGTH_SHORT).show()
                 }.show()
             }
             Item.Auto -> {
-                Haptics.click(act)
+                Haptics.click(context)
                 model.setAutoIgnored(!model.state.value.autoIgnored)
             }
         }
     }
 
     private fun apply(collection: String?) {
-        Haptics.tick(act)
+        Haptics.tick(context)
         if (model.assign(collection)) finishAssign()
-        else Toast.makeText(act, "保存失败", Toast.LENGTH_SHORT).show()
+        else Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show()
     }
 
     private fun finishAssign() {
-        Haptics.success(act)
-        Toast.makeText(act, "已更新合集", Toast.LENGTH_SHORT).show()
-        act.setScreen(BookMenuView(act, name))
+        Haptics.success(context)
+        Toast.makeText(context, "已更新合集", Toast.LENGTH_SHORT).show()
+        host.setScreen(BookMenuView(host, name))
     }
 
     override fun handleRotary(event: MotionEvent): Boolean {
@@ -251,13 +251,13 @@ open class CollectionPickerView(a: MainActivity, internal val name: String) : Sc
         var delta = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        scroll = (scroll - Ui.dp(act, act.settings.current.crownScrollDp(delta))).toInt().coerceIn(0, maxScroll())
+        scroll = (scroll - Ui.dp(context, host.settings.current.crownScrollDp(delta))).toInt().coerceIn(0, maxScroll())
         invalidate()
         return true
     }
 
     override fun onBack(): Boolean {
-        act.setScreen(BookMenuView(act, name))
+        host.setScreen(BookMenuView(host, name))
         return true
     }
 }

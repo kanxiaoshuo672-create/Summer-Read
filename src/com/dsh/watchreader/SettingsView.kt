@@ -22,8 +22,8 @@ import com.dsh.watchreader.viewmodel.SettingsViewModel.Toggle
 import github.summer_moon.dsh.R
 
 /** 设置页：ViewModel 绑定、Material 控件创建和设置写回；几何/绘制/触摸已分离。 */
-class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
-    private val model = screenModel { SettingsViewModel(a.settings) }
+internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Screen(host) {
+    private val model = screenModel { host.settingsModel() }
     private val current get() = model.current
     private var page = SettingsCardPage(emptyList(), 0f, 0f, 0f, 0f, 0f)
     private var previewLayout: StaticLayout? = null
@@ -33,16 +33,16 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
     private var controlsStale = true
 
     private val appVersion: String = try {
-        a.packageManager.getPackageInfo(a.packageName, 0).versionName ?: "未知"
+        host.appVersion()
     } catch (_: PackageManager.NameNotFoundException) {
         "未知"
     }
-    private val material = SettingsMaterialControls(this, a)
-    private val renderer = SettingsCardRenderer(a)
+    private val material = SettingsMaterialControls(this, host)
+    private val renderer = SettingsCardRenderer(host.appContext)
     private val preview = TextPaint()
-    private val touchSlop = ViewConfiguration.get(a).scaledTouchSlop.toFloat()
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
 
-    internal constructor(a: MainActivity, done: Runnable, ratio: Float) : this(a, done) {
+    internal constructor(host: ScreenHost, done: Runnable, ratio: Float) : this(host, done) {
         pendingScrollRatio = ratio
     }
 
@@ -67,7 +67,7 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
     }
 
     private fun recreate() {
-        act.setScreen(SettingsView(act, onDone, scrollRatio()))
+        host.setScreen(SettingsView(host, onDone, scrollRatio()))
     }
 
     private fun isStep(type: Int): Boolean = SettingsCardSpec.isStep(type)
@@ -83,9 +83,9 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
     }
 
     private fun preparePreview(width: Int): StaticLayout {
-        preview.textSize = Ui.sp(act, current.fontSize.toFloat())
-        preview.typeface = Ui.readingFace(act)
-        preview.color = Ui.palette(act)[Ui.C_ON_SURFACE]
+        preview.textSize = Ui.sp(context, current.fontSize.toFloat())
+        preview.typeface = Ui.readingFace(context)
+        preview.color = Ui.palette(context)[Ui.C_ON_SURFACE]
         return StaticLayout.Builder.obtain(PREVIEW_TEXT, 0, PREVIEW_TEXT.length, preview, width)
             .setLineSpacing(0f, maxOf(1.1f, current.lineSpacing / 100f))
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
@@ -97,11 +97,11 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
     private fun buildCards() {
         val w = width
         if (w <= 0) return
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         val cardW = SettingsCardBuilder.cardWidth(w, d)
         val layout = preparePreview(maxOf(1, (cardW - 28 * d).toInt()))
         previewLayout = layout
-        page = SettingsCardBuilder.build(w, height, d, Ui.switchWidth(act), layout.height.toFloat())
+        page = SettingsCardBuilder.build(w, height, d, Ui.switchWidth(context), layout.height.toFloat())
         if (pendingScrollRatio >= 0f) {
             scroll = (pendingScrollRatio.coerceIn(0f, 1f) * maxScroll()).toInt()
             pendingScrollRatio = -1f
@@ -125,7 +125,7 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
 
     private fun rebuildControls() {
         controlsStale = false
-        buildMaterialControls(Ui.unit(act))
+        buildMaterialControls(Ui.unit(context))
         invalidate()
     }
 
@@ -141,8 +141,8 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
                     controls.button(type, 1, checkNotNull(spec.plus).toRectF(), "+", "增加", false, 18f) { step(type, 1) }
                     spec.test?.let { bounds ->
                         controls.button(type, 2, bounds.toRectF(), "测试震动", "测试震动", false, 11f) {
-                            if (Haptics.available(act)) Haptics.test(act)
-                            else Toast.makeText(act, "此设备不支持震动", Toast.LENGTH_SHORT).show()
+                            if (Haptics.available(context)) Haptics.test(context)
+                            else Toast.makeText(context, "此设备不支持震动", Toast.LENGTH_SHORT).show()
                         }
                     }
                 }
@@ -152,8 +152,8 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
                         val label = MODE_LABELS[index]
                         controls.button(type, index, bounds.toRectF(), label, label, brightness == MODES[index], Ui.T_LABEL) {
                             model.setBrightness(MODES[index])
-                            act.applyBrightness()
-                            Haptics.tick(act)
+                            host.applyBrightness()
+                            Haptics.tick(context)
                             controls.setSelected(T_MODES, index)
                             invalidate()
                         }
@@ -163,12 +163,12 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
                     val label = when (type) {
                         T_TAP -> "点按翻页"
                         T_CLEAN -> "排版净化"
-                        T_HAPTIC -> act.getString(R.string.haptic_feedback)
+                        T_HAPTIC -> context.getString(R.string.haptic_feedback)
                         else -> "反转表冠方向"
                     }
                     val y = if (spec.stackedSwitch) spec.bounds.top + 82 * d else spec.bounds.centerY
                     // 与阅读菜单共用同一套开关几何（52×44，右侧 14 留白）。
-                    val bounds = M3eControls.switchBounds(act, spec.bounds.right, y, d)
+                    val bounds = M3eControls.switchBounds(host, spec.bounds.right, y, d)
                     controls.toggle(type, bounds, label, isChecked(type)) { handle(type) }
                 }
             }
@@ -218,9 +218,9 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
     private fun handle(type: Int) {
         when (type) {
             T_THEME -> {
-                Haptics.click(act)
+                Haptics.click(context)
                 model.cycleTheme()
-                act.applyThemeBackground()
+                host.applyThemeBackground()
                 recreate()
             }
             T_TAP, T_CLEAN, T_HAPTIC, T_CROWN_REVERSE -> {
@@ -231,21 +231,21 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
                     else -> Toggle.REVERSE_CROWN
                 }
                 val enabled = model.toggle(toggle)
-                if (type != T_HAPTIC) Haptics.tick(act)
-                else if (enabled) Haptics.click(act)
+                if (type != T_HAPTIC) Haptics.tick(context)
+                else if (enabled) Haptics.click(context)
                 // 只同步开关状态并重绘文案，避免每次点按都重建整页 Material 控件。
                 material.setToggleChecked(type, enabled)
                 invalidate()
             }
             T_FONT -> {
                 model.cycleFont()
-                Haptics.tick(act)
+                Haptics.tick(context)
                 buildCards()
                 rebuildControls()
             }
             T_BACK -> onDone.run()
-            T_BACKUP -> act.setScreen(BackupView(act, Runnable { recreate() }))
-            T_GUIDE -> act.setScreen(OnboardingView(act, Runnable { recreate() }))
+            T_BACKUP -> host.setScreen(BackupView(host, Runnable { recreate() }))
+            T_GUIDE -> host.setScreen(OnboardingView(host, Runnable { recreate() }))
             T_ABOUT -> openRepository()
         }
     }
@@ -255,11 +255,11 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
      * 手表没有浏览器时退回 Toast 显示地址，至少能手动抄走。
      */
     private fun openRepository() {
-        Haptics.click(act)
+        Haptics.click(context)
         try {
-            act.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Links.REPOSITORY_URL)))
+            host.openUrl(Links.REPOSITORY_URL)
         } catch (_: Exception) {
-            Toast.makeText(act, Links.REPOSITORY_URL, Toast.LENGTH_LONG).show()
+            Toast.makeText(context, Links.REPOSITORY_URL, Toast.LENGTH_LONG).show()
         }
     }
 
@@ -279,8 +279,8 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
             recreate()
             return
         }
-        if (setting == Step.BRIGHTNESS) act.applyBrightness()
-        Haptics.tick(act)
+        if (setting == Step.BRIGHTNESS) host.applyBrightness()
+        Haptics.tick(context)
         when (setting) {
             Step.FONT_SIZE, Step.LINE_SPACING -> {
                 buildCards()
@@ -297,7 +297,7 @@ class SettingsView(a: MainActivity, private val onDone: Runnable) : Screen(a) {
         var value = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (value == 0f) value = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (value == 0f || !value.isFinite()) return false
-        val step = Ui.dp(act, current.crownScrollDp(value))
+        val step = Ui.dp(context, current.crownScrollDp(value))
         scroll = (scroll - step).coerceIn(0f, maxScroll().toFloat()).toInt()
         material.scrollTo(scroll)
         invalidate()

@@ -21,28 +21,28 @@ import kotlin.math.roundToInt
 
 /** 合集命名：预填系列名，允许改名；空名/超长直接提示，不写入。 */
 internal class CollectionNameDialog(
-    private val act: MainActivity,
+    private val host: ScreenHost,
     initial: String,
     private val onConfirm: (String) -> Unit,
 ) {
-    private val colors = Ui.palette(act)
-    private val controlsContext = M3eControls.context(act)
-    private val d = Ui.unit(act)
-    private val dialog = Dialog(act, android.R.style.Theme_DeviceDefault_NoActionBar)
+    private val colors = Ui.palette(host.appContext)
+    private val controlsContext = M3eControls.context(host)
+    private val d = Ui.unit(host.appContext)
+    private val dialog = Dialog(host.appContext, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val input: TextInputEditText
     private val error: TextView
 
     init {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val metrics = act.resources.displayMetrics
+        val metrics = host.appContext.resources.displayMetrics
         val inset = maxOf(
             24 * d,
             Ui.roundScreenInset(metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat(), 40 * d, 4 * d),
         ).roundToInt()
-        val root = LinearLayout(act).apply {
+        val root = LinearLayout(host.appContext).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(inset, (18 * d).roundToInt(), inset, (20 * d).roundToInt())
-            addView(TextView(act).apply {
+            addView(TextView(host.appContext).apply {
                 text = "新建合集"
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, 18 * d)
                 setTextColor(colors[Ui.C_ON_SURFACE])
@@ -72,7 +72,7 @@ internal class CollectionNameDialog(
             topMargin = (12 * d).roundToInt()
         })
 
-        error = TextView(act).apply {
+        error = TextView(host.appContext).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, 10 * d)
             setTextColor(colors[Ui.C_ERROR])
             visibility = TextView.GONE
@@ -81,7 +81,7 @@ internal class CollectionNameDialog(
             topMargin = (4 * d).roundToInt()
         })
 
-        val buttons = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+        val buttons = LinearLayout(host.appContext).apply { orientation = LinearLayout.HORIZONTAL }
         val buttonHeight = (36 * d).roundToInt()
         val cancel = searchButton(
             controlsContext, "取消", 12.5f * d, buttonHeight / 2f,
@@ -89,7 +89,7 @@ internal class CollectionNameDialog(
         ).apply {
             typeface = Ui.LABEL_FACE
             setOnClickListener {
-                Haptics.tick(act)
+                Haptics.tick(host.appContext)
                 dialog.dismiss()
             }
         }
@@ -119,7 +119,7 @@ internal class CollectionNameDialog(
             }
         }
 
-        dialog.setContentView(ScrollView(act).apply {
+        dialog.setContentView(ScrollView(host.appContext).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             setBackgroundColor(colors[Ui.C_BG])
@@ -137,7 +137,7 @@ internal class CollectionNameDialog(
             name.isEmpty() -> showError("合集名不能为空")
             name.length > Limits.MAX_COLLECTION_NAME -> showError("最多 ${Limits.MAX_COLLECTION_NAME} 个字")
             else -> {
-                Haptics.click(act)
+                Haptics.click(host.appContext)
                 dialog.dismiss()
                 onConfirm(name)
             }
@@ -147,7 +147,7 @@ internal class CollectionNameDialog(
     private fun showError(text: String) {
         error.text = text
         error.visibility = TextView.VISIBLE
-        Haptics.warning(act)
+        Haptics.warning(host.appContext)
     }
 
     fun show(): Dialog {

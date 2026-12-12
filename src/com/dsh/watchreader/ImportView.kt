@@ -11,8 +11,8 @@ import android.view.View.MeasureSpec
 import kotlin.math.roundToInt
 
 /** 从系统文件夹或文件选择器导入 TXT / EPUB。 */
-class ImportView(activity: MainActivity, private val back: Screen?) : Screen(activity) {
-    constructor(activity: MainActivity) : this(activity, null)
+internal class ImportView(host: ScreenHost, private val back: Screen?) : Screen(host) {
+    constructor(host: ScreenHost) : this(host, null)
 
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
@@ -25,7 +25,7 @@ class ImportView(activity: MainActivity, private val back: Screen?) : Screen(act
     private val barRect = RectF()
     private var unit = 0f
 
-    private val model = activity.importModel
+    private val model = host.importModel
     private val state get() = model.state.value
     private val busy get() = state.busy
     private val duplicateChoice get() = state.duplicateId
@@ -43,19 +43,19 @@ class ImportView(activity: MainActivity, private val back: Screen?) : Screen(act
         else -> "返回导入"
     }
 
-    private val folderButton = transferButton(act, folderLabel, Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
+    private val folderButton = transferButton(host, folderLabel, Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
         chooseFile(keep = false)
     }
-    private val fileButton = transferButton(act, fileLabel, Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+    private val fileButton = transferButton(host, fileLabel, Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
         chooseFile(keep = true)
     }
-    private val otherButton = transferButton(act, "其他文件管理器导入", Ui.C_TERTIARY_CONTAINER, Ui.C_ON_TERTIARY_CONTAINER) {
-        if (!busy) act.pickOtherFiles()
+    private val otherButton = transferButton(host, "其他文件管理器导入", Ui.C_TERTIARY_CONTAINER, Ui.C_ON_TERTIARY_CONTAINER) {
+        if (!busy) host.pickOtherFiles()
     }
-    private val backButton = transferButton(act, backLabel, Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+    private val backButton = transferButton(host, backLabel, Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
         if (busy) cancelImport() else goBack()
     }
-    private val progress = transferProgress(act)
+    private val progress = transferProgress(host)
 
     init {
         // A result can change the action while the user is holding a finger on it.
@@ -80,9 +80,9 @@ class ImportView(activity: MainActivity, private val back: Screen?) : Screen(act
         super.onAttachedToWindow()
         var previous = state
         renderState(model.state) { next ->
-            if (next.duplicateId != null && previous.duplicateId != next.duplicateId) Haptics.warning(act)
+            if (next.duplicateId != null && previous.duplicateId != next.duplicateId) Haptics.warning(context)
             if (next.result != null && next !== previous) {
-                if (next.result > 0) Haptics.success(act) else Haptics.warning(act)
+                if (next.result > 0) Haptics.success(context) else Haptics.warning(context)
             }
             previous = next
             updateControls()
@@ -121,7 +121,7 @@ class ImportView(activity: MainActivity, private val back: Screen?) : Screen(act
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
-        unit = minOf(Ui.unit(act), h / 256f)
+        unit = minOf(Ui.unit(context), h / 256f)
         val pad = 24 * unit
         folderRect.set(pad, 58 * unit, w - pad, 92 * unit)
         fileRect.set(pad, 98 * unit, w - pad, 132 * unit)
@@ -138,7 +138,7 @@ class ImportView(activity: MainActivity, private val back: Screen?) : Screen(act
     }
 
     override fun onDraw(canvas: Canvas) {
-        val palette = Ui.palette(act)
+        val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_HEADLINE * unit
         title.color = palette[Ui.C_ON_SURFACE]
@@ -150,8 +150,8 @@ class ImportView(activity: MainActivity, private val back: Screen?) : Screen(act
         canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 32 * unit, title)
         canvas.drawText(caption, (width - small.measureText(caption)) / 2f, 50 * unit, small)
 
-        card.color = Ui.cardHighColor(act, palette)
-        val radius = Ui.cardRadius(act)
+        card.color = Ui.cardHighColor(context, palette)
+        val radius = Ui.cardRadius(context)
         canvas.drawRoundRect(statusRect, radius, radius, card)
         val shown = when {
             !busy || total <= 0 -> status
@@ -167,12 +167,12 @@ class ImportView(activity: MainActivity, private val back: Screen?) : Screen(act
         if (choice != null) {
             model.choose(choice, keep)
         } else if (!busy) {
-            if (keep) act.pickFiles() else act.pickFolder()
+            if (keep) host.pickFiles() else host.pickFolder()
         }
     }
 
     private fun goBack() {
-        if (back != null) act.setScreen(back) else act.showLibrary()
+        if (back != null) host.setScreen(back) else host.showLibrary()
     }
 
     override fun onBack(): Boolean {

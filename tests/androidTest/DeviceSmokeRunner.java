@@ -20,6 +20,7 @@ import com.dsh.srbt.TaskState;
 import com.dsh.srbt.TaskStore;
 import com.dsh.srbt.TransferTask;
 import com.dsh.watchreader.bt.WatchPublish;
+import com.dsh.watchreader.data.BookFiles;
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -219,7 +220,7 @@ public final class DeviceSmokeRunner extends Instrumentation {
                 temp.length(), sha, BtConstants.CHUNK_SIZE, "text/plain", TaskState.TRANSFERRING,
                 0L, temp.getAbsolutePath(), null, null, null, 0L,
                 System.currentTimeMillis(), System.currentTimeMillis());
-        FileTransferManager.PublishResult first = WatchPublish.INSTANCE.publish(context, receive, temp);
+        FileTransferManager.PublishResult first = WatchPublish.INSTANCE.publish(new BookFiles(context), receive, temp);
         failures += check(first.getOk(), "publish verified receive", report);
         String firstSaved = first.getSavedName();
         failures += check(firstSaved != null, "publish returns saved name", report);
@@ -234,7 +235,7 @@ public final class DeviceSmokeRunner extends Instrumentation {
                 secondTemp.length(), secondSha, BtConstants.CHUNK_SIZE, "text/plain",
                 TaskState.TRANSFERRING, 0L, secondTemp.getAbsolutePath(), null, null, null, 0L,
                 System.currentTimeMillis(), System.currentTimeMillis());
-        FileTransferManager.PublishResult second = WatchPublish.INSTANCE.publish(context, receive2, secondTemp);
+        FileTransferManager.PublishResult second = WatchPublish.INSTANCE.publish(new BookFiles(context), receive2, secondTemp);
         failures += check(second.getOk(), "publish second same-name receive", report);
         failures += check(firstSaved == null || !firstSaved.equals(second.getSavedName()),
                 "same-name receive is not overwritten", report);

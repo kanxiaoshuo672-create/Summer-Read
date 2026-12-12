@@ -8,13 +8,13 @@ import android.view.MotionEvent
 import kotlin.math.abs
 
 /** 目录：滚动列表，点章节跳转。 */
-open class TocView(
-    a: MainActivity,
+internal open class TocView(
+    host: ScreenHost,
     private val book: Book?,
     private val current: Int,
     private val cb: Callback?,
     private val back: Screen
-) : Screen(a) {
+) : Screen(host) {
     fun interface Callback {
         fun onPick(chapter: Int)
     }
@@ -33,28 +33,28 @@ open class TocView(
     private var dragged = false
 
     init {
-        val d = Ui.unit(a)
+        val d = Ui.unit(context)
         rowH = 48 * d
         listTop = 74 * d
-        head.textSize = Ui.headlineSize(a)
+        head.textSize = Ui.headlineSize(context)
         head.typeface = Ui.TITLE_FACE
-        item.textSize = Ui.sp(a, Ui.T_BODY)
+        item.textSize = Ui.sp(context, Ui.T_BODY)
         item.typeface = Ui.LABEL_FACE
-        small.textSize = Ui.sp(a, 10.5f)
+        small.textSize = Ui.sp(context, 10.5f)
         small.typeface = Ui.BODY_FACE
         scroll = Math.max(0f, (current - 2) * rowH).toInt()
     }
 
     protected override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
-        listBottom = h - Ui.dp(act, 30f)
+        listBottom = h - Ui.dp(context, 30f)
     }
 
     protected override fun onDraw(c: Canvas) {
-        val t = Ui.palette(act)
+        val t = Ui.palette(context)
         c.drawColor(t[0])
         head.color = t[1]
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         val pad = 26 * d
         val heading = "目录"
         val titleX = (width - head.measureText(heading)) / 2f
@@ -62,12 +62,12 @@ open class TocView(
 
         val book = book!!
         val count = "${book.chapterCount()} 章"
-        small.textSize = Ui.sp(act, 10f)
+        small.textSize = Ui.sp(context, 10f)
         val cw = small.measureText(count) + 16 * d
         val ch = 16 * d
         val cx = (width - cw) / 2f
         chip.color = t[Ui.C_PRIMARY_CONTAINER]
-        c.drawRoundRect(cx, 50 * d, cx + cw, 50 * d + ch, Ui.buttonRadius(act, ch), Ui.buttonRadius(act, ch), chip)
+        c.drawRoundRect(cx, 50 * d, cx + cw, 50 * d + ch, Ui.buttonRadius(context, ch), Ui.buttonRadius(context, ch), chip)
         small.color = t[Ui.C_ON_PRIMARY_CONTAINER]
         c.drawText(count, cx + 8 * d, 50 * d + ch * 0.7f, small)
 
@@ -78,10 +78,10 @@ open class TocView(
         while (chapter < book.chapterCount()) {
             if (y + rowH >= listTop - rowH && y <= listBottom + rowH) {
                 val selected = chapter == current
-                card.color = if (selected) t[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(act, t)
+                card.color = if (selected) t[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, t)
                 c.drawRoundRect(
                     pad - 8 * d, y + 2 * d, width - pad + 8 * d,
-                    y + rowH - 6 * d, Ui.cardRadius(act), Ui.cardRadius(act), card
+                    y + rowH - 6 * d, Ui.cardRadius(context), Ui.cardRadius(context), card
                 )
                 c.save()
                 c.clipRect(pad - 8 * d, y + 2 * d, width - pad + 8 * d, y + rowH - 6 * d)
@@ -96,7 +96,7 @@ open class TocView(
         c.restore()
         Ui.drawScrollBlur(
             c, 0f, listTop, width.toFloat(), listBottom, t[0],
-            scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(act)
+            scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(context)
         )
     }
 
@@ -111,9 +111,9 @@ open class TocView(
             }
             MotionEvent.ACTION_MOVE -> {
                 val dy = e.y - downY
-                if (abs(dy) > Ui.dp(act, 8f)) dragged = true
+                if (abs(dy) > Ui.dp(context, 8f)) dragged = true
                 if (dragged) {
-                    scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - dy * act.settings.current.touchGain)).toInt()
+                    scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - dy * host.settings.current.touchGain)).toInt()
                     downY = e.y
                     invalidate()
                 }
@@ -131,7 +131,7 @@ open class TocView(
         var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        val step = Ui.dp(act, act.settings.current.crownScrollDp(delta))
+        val step = Ui.dp(context, host.settings.current.crownScrollDp(delta))
         scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - step)).toInt()
         invalidate()
         return true
@@ -148,7 +148,7 @@ open class TocView(
     }
 
     override fun onBack(): Boolean {
-        act.setScreen(back)
+        host.setScreen(back)
         return true
     }
 }

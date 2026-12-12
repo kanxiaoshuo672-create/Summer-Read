@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
  * 页面只读取 ViewModel 状态并转发点击；快照、ZIP、校验、事务和回滚都在
  * ReadingBackupManager / FullBackup* 模块里，Canvas 不接触存储。
  */
-class BackupView(activity: MainActivity, private val returnToSettings: Runnable) : Screen(activity) {
+internal class BackupView(host: ScreenHost, private val returnToSettings: Runnable) : Screen(host) {
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val label = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.LABEL_FACE }
@@ -38,17 +38,17 @@ class BackupView(activity: MainActivity, private val returnToSettings: Runnable)
     private var unit = 0f
     private var lastPhase: BackupViewModel.Phase? = null
 
-    private val model = activity.backupModel
+    private val model = host.backupModel
     private val state get() = model.state.value
     private val busy get() = state.busy
 
-    private val primary = transferButton(act, "下一步", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
+    private val primary = transferButton(host, "下一步", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
         primaryAction()
     }
-    private val secondary = transferButton(act, "全选", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+    private val secondary = transferButton(host, "全选", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
         secondaryAction()
     }
-    private val progress = transferProgress(act)
+    private val progress = transferProgress(host)
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
@@ -120,7 +120,7 @@ class BackupView(activity: MainActivity, private val returnToSettings: Runnable)
         if (busy) return
         when (state.phase) {
             BackupViewModel.Phase.SELECT -> model.reviewSelection()
-            BackupViewModel.Phase.REVIEW_BACKUP -> act.pickBackupDestination()
+            BackupViewModel.Phase.REVIEW_BACKUP -> host.pickBackupDestination()
             BackupViewModel.Phase.CONFIRM -> {
                 if (state.legacy) model.confirmRestore() else model.confirmFullRestore()
             }
@@ -146,7 +146,7 @@ class BackupView(activity: MainActivity, private val returnToSettings: Runnable)
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
-        unit = minOf(Ui.unit(act), h / 280f)
+        unit = minOf(Ui.unit(context), h / 280f)
         val pad = 40 * unit
         val bottom = h - 8 * unit
         val top = h - 42 * unit
@@ -165,7 +165,7 @@ class BackupView(activity: MainActivity, private val returnToSettings: Runnable)
     }
 
     override fun onDraw(canvas: Canvas) {
-        val colors = Ui.palette(act)
+        val colors = Ui.palette(context)
         canvas.drawColor(colors[Ui.C_BG])
         title.textSize = Ui.T_HEADLINE * unit
         title.color = colors[Ui.C_ON_SURFACE]
@@ -259,10 +259,10 @@ class BackupView(activity: MainActivity, private val returnToSettings: Runnable)
         val top = 56 * unit
         val height = 38 * unit
         val gap = 7 * unit
-        val radius = Ui.cardRadius(act)
+        val radius = Ui.cardRadius(context)
         for ((index, entry) in entries.withIndex()) {
             val y = top + index * (height + gap)
-            card.color = if (index == 0) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(act, colors)
+            card.color = if (index == 0) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, colors)
             canvas.drawRoundRect(left, y, right, y + height, radius, radius, card)
             label.color = if (index == 0) colors[Ui.C_ON_PRIMARY_CONTAINER] else colors[Ui.C_ON_SURFACE]
             label.textSize = 13.5f * unit
@@ -290,11 +290,11 @@ class BackupView(activity: MainActivity, private val returnToSettings: Runnable)
         val top = 52 * unit
         val height = 28 * unit
         val gap = 3 * unit
-        val radius = Ui.cardRadius(act)
+        val radius = Ui.cardRadius(context)
         for ((index, category) in ordered.withIndex()) {
             val y = top + index * (height + gap)
             val selected = category in state.selection
-            card.color = if (selected) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(act, colors)
+            card.color = if (selected) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, colors)
             canvas.drawRoundRect(left, y, right, y + height, radius, radius, card)
             val fg = if (selected) colors[Ui.C_ON_PRIMARY_CONTAINER] else colors[Ui.C_ON_SURFACE]
             val box = 13 * unit
@@ -363,8 +363,8 @@ class BackupView(activity: MainActivity, private val returnToSettings: Runnable)
     }
 
     private fun drawStatus(canvas: Canvas, colors: IntArray) {
-        card.color = Ui.cardHighColor(act, colors)
-        val radius = Ui.cardRadius(act)
+        card.color = Ui.cardHighColor(context, colors)
+        val radius = Ui.cardRadius(context)
         canvas.drawRoundRect(statusRect, radius, radius, card)
         canvas.save()
         canvas.clipRect(statusRect)
@@ -443,7 +443,7 @@ class BackupView(activity: MainActivity, private val returnToSettings: Runnable)
                 when (index) {
                     0 -> model.openFullBackup()
                     1 -> model.openSelection()
-                    2 -> act.pickBackupFile()
+                    2 -> host.pickBackupFile()
                     3 -> model.previewAll()
                 }
             }

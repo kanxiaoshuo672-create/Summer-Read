@@ -26,24 +26,24 @@ import kotlin.math.roundToInt
  * 开关不再直接暴露 MaterialSwitch：设置页和阅读菜单都通过 [toggle] 创建同一个
  * 自绘 M3E 指示开关，尺寸、右侧留白、状态图标和切换动画只有这一份实现。
  */
-object M3eControls {
+internal object M3eControls {
     /** 开关轨道距离宿主行右边缘的统一留白（设计单位）。 */
     const val SWITCH_END_INSET = 14f
 
     @JvmStatic
-    fun context(act: MainActivity): Context {
-        val style = if (Ui.isDark(act.settings.current.theme)) {
+    fun context(host: ScreenHost): Context {
+        val style = if (Ui.isDark(host.settings.current.theme)) {
             MaterialR.style.Theme_Material3Expressive_Dark_NoActionBar
         } else {
             MaterialR.style.Theme_Material3Expressive_Light_NoActionBar
         }
-        return ContextThemeWrapper(act, style)
+        return ContextThemeWrapper(host.appContext, style)
     }
 
     @JvmStatic
-    fun button(act: MainActivity, title: CharSequence, onClick: View.OnClickListener): MaterialButton {
-        val colors = Ui.palette(act)
-        return MaterialButton(context(act)).apply {
+    fun button(host: ScreenHost, title: CharSequence, onClick: View.OnClickListener): MaterialButton {
+        val colors = Ui.palette(host.appContext)
+        return MaterialButton(context(host)).apply {
             text = title
             setAllCaps(false)
             backgroundTintList = ColorStateList.valueOf(colors[Ui.C_PRIMARY])
@@ -58,20 +58,20 @@ object M3eControls {
      */
     @JvmStatic
     fun toggle(
-        act: MainActivity,
+        host: ScreenHost,
         label: CharSequence,
         checked: Boolean,
         onClick: View.OnClickListener,
-    ): M3eSwitchView = M3eSwitchView(act, label, checked, onClick)
+    ): M3eSwitchView = M3eSwitchView(host.appContext, label, checked, onClick)
 
     /**
      * 开关的测量矩形：宽度固定 52，高度至少 44（Material 触摸目标），
      * 右边缘距离 [right] 统一为 [SWITCH_END_INSET]。
      */
     @JvmStatic
-    fun switchBounds(act: MainActivity, right: Float, centerY: Float, d: Float): RectF {
-        val width = Ui.switchWidth(act)
-        val height = maxOf(Ui.switchHeight(act), 44 * d)
+    fun switchBounds(host: ScreenHost, right: Float, centerY: Float, d: Float): RectF {
+        val width = Ui.switchWidth(host.appContext)
+        val height = maxOf(Ui.switchHeight(host.appContext), 44 * d)
         val end = right - SWITCH_END_INSET * d
         return RectF(end - width, centerY - height / 2, end, centerY + height / 2)
     }
@@ -98,12 +98,12 @@ object M3eControls {
  * 之前阅读菜单把 MaterialSwitch 整体缩到 0.8 再贴到行尾，轨道端点和行卡/圆屏
  * 边缘挤在一起，左侧看起来像被遮住；这里按设计尺寸自绘，左右端点始终完整。
  */
-class M3eSwitchView(
-    private val act: MainActivity,
+internal class M3eSwitchView(
+    context: Context,
     label: CharSequence,
     checked: Boolean,
     private val onClick: View.OnClickListener,
-) : View(act) {
+) : View(context) {
     var isChecked: Boolean = checked
         set(value) {
             if (field == value) return
@@ -140,7 +140,7 @@ class M3eSwitchView(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         setMeasuredDimension(
             resolveSize((52 * d).roundToInt(), widthMeasureSpec),
             resolveSize((44 * d).roundToInt(), heightMeasureSpec),
@@ -167,10 +167,10 @@ class M3eSwitchView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        val colors = Ui.palette(act)
-        val d = Ui.unit(act)
-        val trackWidth = min(width.toFloat(), Ui.switchWidth(act))
-        val trackHeight = min(height.toFloat(), Ui.switchHeight(act))
+        val colors = Ui.palette(context)
+        val d = Ui.unit(context)
+        val trackWidth = min(width.toFloat(), Ui.switchWidth(context))
+        val trackHeight = min(height.toFloat(), Ui.switchHeight(context))
         if (trackWidth <= 0f || trackHeight <= 0f) return
         val left = (width - trackWidth) / 2f
         val top = (height - trackHeight) / 2f

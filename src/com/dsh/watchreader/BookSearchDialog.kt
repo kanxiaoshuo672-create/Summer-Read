@@ -31,17 +31,17 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 /** Full-screen book search uses the library search palette and round-screen insets. */
-class BookSearchDialog private constructor(
-    private val act: MainActivity,
+internal class BookSearchDialog private constructor(
+    private val host: ScreenHost,
     private val reader: ReaderView,
     private val source: Book,
 ) {
-    private val colors = Ui.palette(act)
-    private val d = Ui.unit(act)
-    private val controlsContext = M3eControls.context(act)
-    private val dialog = Dialog(act, android.R.style.Theme_DeviceDefault_NoActionBar)
+    private val colors = Ui.palette(host.appContext)
+    private val d = Ui.unit(host.appContext)
+    private val controlsContext = M3eControls.context(host)
+    private val dialog = Dialog(host.appContext, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val owner = ReaderModelStore()
-    private val model = owner.model { BookSearchViewModel(act.repository.catalog, source.file().name) }
+    private val model = owner.model { BookSearchViewModel(host.search, source.file().name) }
     private val render = LifecycleScope("book-search")
     private val closed = AtomicBoolean(false)
     private val input: TextInputEditText
@@ -50,9 +50,9 @@ class BookSearchDialog private constructor(
 
     init {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        val metrics = act.resources.displayMetrics
+        val metrics = host.appContext.resources.displayMetrics
         val pad = maxOf(24 * d, Ui.roundScreenInset(metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat(), 44 * d, 4 * d)).roundToInt()
-        val root = LinearLayout(act).apply {
+        val root = LinearLayout(host.appContext).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(colors[Ui.C_BG])
             setPadding(pad, (20 * d).roundToInt(), pad, (26 * d).roundToInt())
@@ -81,7 +81,7 @@ class BookSearchDialog private constructor(
         val back = button("返回", primary = false)
         val clear = button("清空", primary = false)
         val go = button("搜索", primary = true)
-        val actions = LinearLayout(act)
+        val actions = LinearLayout(host.appContext)
         val buttonMargin = (2 * d).roundToInt()
         for (action in listOf(back, clear, go)) {
             actions.addView(action, LinearLayout.LayoutParams(0, (34 * d).roundToInt(), 1f).apply {
@@ -91,17 +91,17 @@ class BookSearchDialog private constructor(
         root.addView(actions)
         status.setPadding(0, (8 * d).roundToInt(), 0, (6 * d).roundToInt())
         root.addView(status)
-        val list = ListView(act).apply {
+        val list = ListView(host.appContext).apply {
             isVerticalScrollBarEnabled = false
             divider = null
             cacheColorHint = Color.TRANSPARENT
             adapter = results
             setOnItemClickListener { _, _, position, _ ->
                 val hit = results.getItem(position)
-                Haptics.click(act)
+                Haptics.click(host.appContext)
                 dialog.dismiss()
                 reader.openSearchResult(hit.chapter, hit.offset, hit.length)
-                act.setScreen(reader)
+                host.setScreen(reader)
             }
         }
         root.addView(list, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -146,7 +146,7 @@ class BookSearchDialog private constructor(
 
     private fun submitSearch() {
         if (closed.get()) return
-        val manager = act.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        val manager = host.appContext.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
         manager?.hideSoftInputFromWindow(input.windowToken, 0)
         model.search(input.text.toString(), debounce = false)
     }
@@ -163,7 +163,7 @@ class BookSearchDialog private constructor(
             }
         }
         owner.clear()
-        act.onBookSearchDismissed(dialog)
+        host.onBookSearchDismissed(dialog)
     }
 
     private inner class ResultAdapter : BaseAdapter() {
@@ -187,17 +187,17 @@ class BookSearchDialog private constructor(
         }
     }
 
-    private inner class ResultRow : LinearLayout(act) {
+    private inner class ResultRow : LinearLayout(host.appContext) {
         val heading = label("", 12.5f, colors[Ui.C_PRIMARY]).apply { maxLines = 2 }
         val snippet = label("", 11f, colors[Ui.C_ON_SURFACE]).apply { maxLines = 3 }
 
         init {
             setPadding(0, 0, 0, (6 * d).roundToInt())
-            val card = LinearLayout(act).apply {
+            val card = LinearLayout(host.appContext).apply {
                 orientation = VERTICAL
                 val pad = (10 * d).roundToInt()
                 setPadding(pad, pad, pad, pad)
-                background = searchBackground(colors[Ui.C_SURFACE_LOW], Ui.cardRadius(act))
+                background = searchBackground(colors[Ui.C_SURFACE_LOW], Ui.cardRadius(host.appContext))
                 addView(heading)
                 addView(snippet)
             }
@@ -205,7 +205,7 @@ class BookSearchDialog private constructor(
         }
     }
 
-    private fun label(text: String, size: Float, color: Int) = TextView(act).apply {
+    private fun label(text: String, size: Float, color: Int) = TextView(host.appContext).apply {
         this.text = text
         setTextColor(color)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, size * d)
@@ -220,10 +220,10 @@ class BookSearchDialog private constructor(
 
     companion object {
         @JvmStatic
-        fun show(act: MainActivity, reader: ReaderView, book: Book) {
-            val search = BookSearchDialog(act, reader, book)
+        internal fun show(host: ScreenHost, reader: ReaderView, book: Book) {
+            val search = BookSearchDialog(host, reader, book)
             try {
-                act.showBookSearch(search.dialog)
+                host.showBookSearch(search.dialog)
                 search.dialog.window?.setLayout(MATCH_PARENT, MATCH_PARENT)
             } catch (error: Throwable) {
                 AppLog.w("BookSearch", "show failed ${AppLog.errorClass(error)}")

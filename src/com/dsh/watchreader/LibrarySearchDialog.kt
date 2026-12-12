@@ -36,7 +36,7 @@ import kotlin.math.roundToInt
 
 /** 圆屏书架搜索，支持实时匹配计数、关键词筛选和匹配书籍直达。 */
 internal class LibrarySearchDialog private constructor(
-    private val act: MainActivity,
+    private val host: ScreenHost,
     allBooks: List<ShelfBook>,
     initialQuery: String?,
     private val callback: Callback,
@@ -48,23 +48,23 @@ internal class LibrarySearchDialog private constructor(
 
     private val owner = ReaderModelStore()
     private val model = owner.model { ShelfSearchViewModel(allBooks, initialQuery.orEmpty()) }
-    private val colors = Ui.palette(act)
-    private val controlsContext = M3eControls.context(act)
-    private val d = Ui.unit(act)
-    private val dialog = Dialog(act, android.R.style.Theme_DeviceDefault_NoActionBar)
+    private val colors = Ui.palette(host.appContext)
+    private val controlsContext = M3eControls.context(host)
+    private val d = Ui.unit(host.appContext)
+    private val dialog = Dialog(host.appContext, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val input: TextInputEditText
     private val summary: TextView
     private val filterButton: TextView
     private val rows: List<PreviewRow>
 
     init {
-        val metrics = act.resources.displayMetrics
+        val metrics = host.appContext.resources.displayMetrics
         val screenWidth = metrics.widthPixels.takeIf { it > 0 } ?: Ui.FALLBACK_DIAMETER_PX
         val screenHeight = metrics.heightPixels.takeIf { it > 0 } ?: Ui.FALLBACK_DIAMETER_PX
         val inset = maxOf(22 * d, Ui.roundScreenInset(screenWidth.toFloat(), screenHeight.toFloat(), 44 * d, 4 * d)).roundToInt()
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
 
-        val root = LinearLayout(act).apply {
+        val root = LinearLayout(host.appContext).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(inset, (16 * d).roundToInt(), inset, (24 * d).roundToInt())
             addView(label(20f, Ui.C_ON_SURFACE).apply {
@@ -110,10 +110,10 @@ internal class LibrarySearchDialog private constructor(
         })
 
         val buttonHeight = (36 * d).roundToInt()
-        val actions = LinearLayout(act)
+        val actions = LinearLayout(host.appContext)
         val back = button("返回", buttonHeight, Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER).apply {
             setOnClickListener {
-                Haptics.tick(act)
+                Haptics.tick(host.appContext)
                 dialog.dismiss()
             }
         }
@@ -131,7 +131,7 @@ internal class LibrarySearchDialog private constructor(
         })
 
         // Reuse six rows while the query changes.
-        val previewList = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        val previewList = LinearLayout(host.appContext).apply { orientation = LinearLayout.VERTICAL }
         rows = List(PREVIEW_LIMIT) { PreviewRow().also { previewList.addView(it.root) } }
         root.addView(previewList, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         input.addTextChangedListener(object : TextWatcher {
@@ -150,7 +150,7 @@ internal class LibrarySearchDialog private constructor(
         }
         refreshMatches()
 
-        dialog.setContentView(ScrollView(act).apply {
+        dialog.setContentView(ScrollView(host.appContext).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
             setBackgroundColor(colors[Ui.C_BG])
@@ -187,12 +187,12 @@ internal class LibrarySearchDialog private constructor(
     }
 
     private fun clearInput() {
-        Haptics.tick(act)
+        Haptics.tick(host.appContext)
         input.setText("")
     }
 
     private fun applyFilter() {
-        Haptics.click(act)
+        Haptics.click(host.appContext)
         callback.onApply(input.text.toString())
         dialog.dismiss()
     }
@@ -205,7 +205,7 @@ internal class LibrarySearchDialog private constructor(
             ellipsize = TextUtils.TruncateAt.END
         }
         private val progress = label(10f, Ui.C_ON_SURFACE_VARIANT)
-        val root = LinearLayout(act).apply {
+        val root = LinearLayout(host.appContext).apply {
             gravity = Gravity.CENTER_VERTICAL
             val horizontal = (10 * d).roundToInt()
             val vertical = (7 * d).roundToInt()
@@ -223,7 +223,7 @@ internal class LibrarySearchDialog private constructor(
             })
             setOnClickListener {
                 val selected = book ?: return@setOnClickListener
-                Haptics.click(act)
+                Haptics.click(host.appContext)
                 dialog.dismiss()
                 callback.onOpenBook(selected.name)
             }
@@ -265,7 +265,7 @@ internal class LibrarySearchDialog private constructor(
         override fun getOpacity() = PixelFormat.TRANSLUCENT
     }
 
-    private fun label(size: Float, color: Int) = TextView(act).apply {
+    private fun label(size: Float, color: Int) = TextView(host.appContext).apply {
         setTextSize(TypedValue.COMPLEX_UNIT_PX, size * d)
         setTextColor(colors[color])
         typeface = Ui.LABEL_FACE
@@ -280,8 +280,8 @@ internal class LibrarySearchDialog private constructor(
         private const val PREVIEW_LIMIT = 6
 
         @JvmStatic
-        fun show(act: MainActivity, allBooks: List<ShelfBook>, initialQuery: String?, callback: Callback): Dialog {
-            val search = LibrarySearchDialog(act, allBooks, initialQuery, callback)
+        internal fun show(host: ScreenHost, allBooks: List<ShelfBook>, initialQuery: String?, callback: Callback): Dialog {
+            val search = LibrarySearchDialog(host, allBooks, initialQuery, callback)
             search.dialog.setOnDismissListener { search.owner.clear() }
             search.dialog.show()
             search.dialog.window?.setLayout(MATCH_PARENT, MATCH_PARENT)

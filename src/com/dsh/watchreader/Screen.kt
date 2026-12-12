@@ -13,9 +13,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 
 /** 支持自绘与子控件的界面基类；M3E 入场使用轻微弹性缩放。 */
-abstract class Screen(a: MainActivity) : FrameLayout(a) {
+internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) {
     @JvmField
-    protected var act: MainActivity = a
+    internal val host: ScreenHost = host
 
     private val models = ReaderModelStore()
 
@@ -54,7 +54,7 @@ abstract class Screen(a: MainActivity) : FrameLayout(a) {
         isFocusable = true
         isFocusableInTouchMode = true
         isClickable = true
-        setBackgroundColor(Ui.palette(a)[0])
+        setBackgroundColor(Ui.palette(host.appContext)[0])
     }
 
     protected override fun onAttachedToWindow() {
@@ -124,7 +124,7 @@ abstract class Screen(a: MainActivity) : FrameLayout(a) {
             MotionEvent.ACTION_MOVE -> if (edge) {
                 val dx = e.x - swipeDownX
                 val dy = e.y - swipeDownY
-                if (!swiping && abs(dx) > Ui.dp(act, 30f) && abs(dx) > abs(dy) * 1.4f) {
+                if (!swiping && abs(dx) > Ui.dp(host.appContext, 30f) && abs(dx) > abs(dy) * 1.4f) {
                     swiping = true
                     val cancel = MotionEvent.obtain(e)
                     try {

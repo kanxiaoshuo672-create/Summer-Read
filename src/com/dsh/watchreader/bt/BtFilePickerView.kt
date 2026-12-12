@@ -10,8 +10,8 @@ import android.widget.Toast
 import com.dsh.srbt.BtEngine
 import com.dsh.srbt.BtUtil
 import com.dsh.srbt.TransferTask
-import com.dsh.watchreader.MainActivity
 import com.dsh.watchreader.Screen
+import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.placeTransferButton
 import com.dsh.watchreader.transferButton
@@ -19,8 +19,8 @@ import java.io.File
 import kotlin.math.abs
 
 /** Multi-select list of books on the watch for Bluetooth sending. */
-class BtFilePickerView(activity: MainActivity) : Screen(activity) {
-    private val engine = BtEngine.get(activity)
+internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
+    private val engine = BtEngine.get(context)
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
@@ -40,15 +40,15 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
     private var downY = 0f
     private var scrollStart = 0f
     private var dragging = false
-    private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-    private val sendButton = transferButton(act, "发送", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) { send() }
-    private val backButton = transferButton(act, "返回", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
-        act.setScreen(BtTransferView(act))
+    private val sendButton = transferButton(host, "发送", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) { send() }
+    private val backButton = transferButton(host, "返回", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+        host.setScreen(BtTransferView(host))
     }
 
     private val listener = object : BtEngine.Listener {
-        override fun onStateChanged(state: BtEngine.EngineState) = refresh()
+        override fun onStateChanged(state: BtEngine.EngineState) { refresh() }
         override fun onTasksChanged(tasks: List<TransferTask>) = Unit
     }
 
@@ -62,7 +62,7 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
-        unit = minOf(Ui.unit(act), h / 250f)
+        unit = minOf(Ui.unit(context), h / 250f)
         listTop = 70 * unit
         listBottom = h - 64 * unit
         rowHeight = 36 * unit
@@ -74,7 +74,7 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val palette = Ui.palette(act)
+        val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_TITLE * unit
         title.color = palette[Ui.C_ON_SURFACE]
@@ -127,7 +127,7 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onBack(): Boolean {
-        act.setScreen(BtTransferView(act))
+        host.setScreen(BtTransferView(host))
         return true
     }
 
@@ -178,14 +178,14 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
         var delta = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        scroll -= Ui.dp(act, act.settings.current.crownScrollDp(delta))
+        scroll -= Ui.dp(context, host.settings.current.crownScrollDp(delta))
         clampScroll()
         invalidate()
         return true
     }
 
     private fun loadBooks() {
-        val directory = act.repository.catalog.booksDirectory()
+        val directory = host.books.booksDirectory()
         rows = directory.listFiles()
             .orEmpty()
             .filter { it.isFile && BtUtil.supportedBook(it.name) }
@@ -203,18 +203,18 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
     private fun send() {
         val files = rows.filter { selected.contains(it.name) }
         if (files.isEmpty()) {
-            Toast.makeText(act, "先选择要发送的书籍", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "先选择要发送的书籍", Toast.LENGTH_SHORT).show()
             return
         }
         if (engine.snapshot().peer == null) {
-            Toast.makeText(act, "未连接手机，已加入队列", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "未连接手机，已加入队列", Toast.LENGTH_SHORT).show()
         }
-        BtService.start(act)
+        BtService.start(context)
         engine.enqueueFiles(files)
-        act.setScreen(BtTasksView(act))
+        host.setScreen(BtTasksView(host))
     }
 
-    private fun refresh() = act.runOnUiThread { if (act.screen === this) invalidate() }
+    private fun refresh() = post { if (host.currentScreen === this) invalidate() }
 
     private fun clampScroll() {
         val max = (rows.size * rowHeight - (listBottom - listTop)).coerceAtLeast(0f)

@@ -12,7 +12,7 @@ import com.dsh.watchreader.bt.BtTransferView
 import com.google.android.material.button.MaterialButton
 
 /** 统一导入入口，两个子页均返回本页。 */
-class TransferHubView(activity: MainActivity) : Screen(activity) {
+internal class TransferHubView(host: ScreenHost) : Screen(host) {
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val phoneRect = RectF()
@@ -22,20 +22,20 @@ class TransferHubView(activity: MainActivity) : Screen(activity) {
     private var unit = 0f
 
     private val phoneButton = routeButton("手机传书", "扫码上传 .txt / .epub", Ui.C_PRIMARY_CONTAINER, Ui.C_ON_PRIMARY_CONTAINER) {
-        act.setScreen(UploadView(act, this))
+        host.setScreen(UploadView(host, this))
     }
     private val folderButton = routeButton("文件夹导入", "从手表文件夹选择", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
-        act.setScreen(ImportView(act, this))
+        host.setScreen(ImportView(host, this))
     }
     private val btButton = routeButton("蓝牙传书", "手机直连，离线发送", Ui.C_TERTIARY_CONTAINER, Ui.C_ON_TERTIARY_CONTAINER) {
-        act.setScreen(BtTransferView(act))
+        host.setScreen(BtTransferView(host))
     }
-    private val backButton = transferButton(act, "返回书架", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
-        act.showLibrary()
+    private val backButton = transferButton(host, "返回书架", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+        host.showLibrary()
     }
 
     private fun routeButton(label: String, caption: String, background: Int, foreground: Int, click: () -> Unit): MaterialButton {
-        return transferButton(act, label, background, foreground, click).apply {
+        return transferButton(host, label, background, foreground, click).apply {
             setSingleLine(false)
             maxLines = 2
             text = SpannableString("$label\n$caption").apply {
@@ -47,7 +47,7 @@ class TransferHubView(activity: MainActivity) : Screen(activity) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
-        unit = minOf(Ui.unit(act), h / 250f)
+        unit = minOf(Ui.unit(context), h / 250f)
         val pad = 24 * unit
         phoneRect.set(pad, 58 * unit, w - pad, 96 * unit)
         folderRect.set(pad, 102 * unit, w - pad, 140 * unit)
@@ -61,7 +61,7 @@ class TransferHubView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val palette = Ui.palette(act)
+        val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_HEADLINE * unit
         title.color = palette[Ui.C_ON_SURFACE]
@@ -75,7 +75,7 @@ class TransferHubView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onBack(): Boolean {
-        act.showLibrary()
+        host.showLibrary()
         return true
     }
 }

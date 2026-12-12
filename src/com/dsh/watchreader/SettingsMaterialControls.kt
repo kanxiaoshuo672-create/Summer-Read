@@ -15,11 +15,11 @@ import kotlin.math.roundToInt
  * 二十来个 Material 控件：手表上要几百毫秒，既卡顿，也容易在重建中途出现一帧没有
  * 量好尺寸的子控件（可见文字、按钮却没了，下一次点按重建后才回来）。
  */
-class SettingsMaterialControls(private val page: FrameLayout, private val act: MainActivity) {
+internal class SettingsMaterialControls(private val page: FrameLayout, private val host: ScreenHost) {
     private data class Item(val view: View, val bounds: RectF, val type: Int, val slot: Int)
 
     private val items = mutableListOf<Item>()
-    private val colors get() = Ui.palette(act)
+    private val colors get() = Ui.palette(host.appContext)
 
     fun clear() {
         items.forEach { page.removeView(it.view) }
@@ -36,7 +36,7 @@ class SettingsMaterialControls(private val page: FrameLayout, private val act: M
         size: Float,
         action: Runnable,
     ) {
-        val button = M3eControls.button(act, title) { action.run() }.apply {
+        val button = M3eControls.button(host, title) { action.run() }.apply {
             contentDescription = label
             isSelected = selected
             insetTop = 0
@@ -47,14 +47,14 @@ class SettingsMaterialControls(private val page: FrameLayout, private val act: M
             minHeight = 0
             setPadding(0, 0, 0, 0)
             setSingleLine()
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(act, size))
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(host.appContext, size))
         }
         styleButton(button, selected)
         add(button, bounds, type, slot)
     }
 
     fun toggle(type: Int, bounds: RectF, label: String, checked: Boolean, action: Runnable) {
-        add(M3eControls.toggle(act, label, checked) { action.run() }, bounds, type, 0)
+        add(M3eControls.toggle(host, label, checked) { action.run() }, bounds, type, 0)
     }
 
     /** 开关写回后只改状态，不重建控件。 */

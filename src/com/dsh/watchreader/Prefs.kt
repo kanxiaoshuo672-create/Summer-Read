@@ -13,7 +13,7 @@ import com.dsh.watchreader.data.preferences.readingFontName
  */
 @Deprecated(
     message = "兼容旧调用；新代码请使用 ReaderRepository / ReaderStores / ReadingDuration",
-    replaceWith = ReplaceWith("ReaderRepository(context)"),
+    replaceWith = ReplaceWith("AppCompositionRoot(context).repository"),
 )
 object Prefs {
     const val DPI_MIN = com.dsh.watchreader.data.preferences.SettingsDataStore.DPI_MIN

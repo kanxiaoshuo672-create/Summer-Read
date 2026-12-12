@@ -12,37 +12,37 @@ import com.dsh.watchreader.viewmodel.BookBookmarkViewModel
 import kotlin.math.abs
 
 /** 书签列表：添加当前位置、跳转、长按两次删除。 */
-open class BookmarkView(
-    activity: MainActivity,
+internal open class BookmarkView(
+    host: ScreenHost,
     private val reader: ReaderView,
     private val book: Book,
     private val back: Runnable,
-) : Screen(activity) {
+) : Screen(host) {
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.headlineSize(activity)
+        textSize = Ui.headlineSize(context)
         typeface = Ui.TITLE_FACE
     }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.sp(activity, 10.5f)
+        textSize = Ui.sp(context, 10.5f)
         typeface = Ui.BODY_FACE
     }
     private val rowTitle = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.sp(activity, 13f)
+        textSize = Ui.sp(context, 13f)
         typeface = Ui.LABEL_FACE
     }
     private val rowSub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.sp(activity, 10f)
+        textSize = Ui.sp(context, 10f)
         typeface = Ui.BODY_FACE
     }
     private val button = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.sp(activity, 12f)
+        textSize = Ui.sp(context, 12f)
         typeface = Ui.LABEL_FACE
     }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
     private val handler = Handler(Looper.getMainLooper())
     private val addRect = RectF()
-    private val model = screenModel { BookBookmarkViewModel(activity.repository.bookmarks, book.file().name) }
+    private val model = screenModel { BookBookmarkViewModel(host.bookmarks, book.file().name) }
     private val items get() = model.state.value
 
     private var listTop = 0f
@@ -66,7 +66,7 @@ open class BookmarkView(
             delete(downIndex)
         } else {
             armedIndex = downIndex
-            Haptics.warning(act)
+            Haptics.warning(context)
             handler.removeCallbacks(clearArmed)
             handler.postDelayed(clearArmed, Ui.CONFIRM_TIMEOUT_MS)
             invalidate()
@@ -84,7 +84,7 @@ open class BookmarkView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         val pad = 24 * d
         addRect.set(pad, 54 * d, w - pad, 86 * d)
         listTop = 94 * d
@@ -97,9 +97,9 @@ open class BookmarkView(
     private fun maxScroll() = (items.size * (rowHeight + gap) - (listBottom - listTop)).toInt().coerceAtLeast(0)
 
     override fun onDraw(canvas: Canvas) {
-        val colors = Ui.palette(act)
+        val colors = Ui.palette(context)
         canvas.drawColor(colors[Ui.C_BG])
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         val w = width.toFloat()
         title.color = colors[Ui.C_ON_SURFACE]
         small.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -110,7 +110,7 @@ open class BookmarkView(
 
         val exists = reader.bookmarkExists()
         chip.color = colors[if (exists) Ui.C_SURFACE_HIGH else Ui.C_PRIMARY]
-        val radius = Ui.buttonRadius(act, addRect.height())
+        val radius = Ui.buttonRadius(context, addRect.height())
         canvas.drawRoundRect(addRect, radius, radius, chip)
         button.color = colors[if (exists) Ui.C_ON_SURFACE_VARIANT else Ui.C_ON_PRIMARY]
         val add = if (exists) "已在此处" else "＋ 添加当前位置"
@@ -122,9 +122,9 @@ open class BookmarkView(
             val empty = "还没有书签"
             val tip = "阅读菜单 → 书签 → 添加当前位置"
             canvas.drawText(empty, (w - small.measureText(empty)) / 2, listTop + 42 * d, small)
-            small.textSize = Ui.sp(act, 9.5f)
+            small.textSize = Ui.sp(context, 9.5f)
             canvas.drawText(tip, (w - small.measureText(tip)) / 2, listTop + 60 * d, small)
-            small.textSize = Ui.sp(act, 10.5f)
+            small.textSize = Ui.sp(context, 10.5f)
         } else {
             for ((index, bookmark) in items.withIndex()) {
                 val y = listTop - scroll + index * (rowHeight + gap)
@@ -133,13 +133,13 @@ open class BookmarkView(
             }
         }
         canvas.restore()
-        Ui.drawScrollBlur(canvas, 0f, listTop, w, listBottom, colors[Ui.C_BG], scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(act))
+        Ui.drawScrollBlur(canvas, 0f, listTop, w, listBottom, colors[Ui.C_BG], scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(context))
     }
 
     private fun drawRow(canvas: Canvas, colors: IntArray, d: Float, bookmark: Bookmark, index: Int, y: Float) {
-        card.color = Ui.cardColor(act, colors)
+        card.color = Ui.cardColor(context, colors)
         val inset = 24 * d
-        val radius = Ui.cardRadius(act)
+        val radius = Ui.cardRadius(context)
         canvas.drawRoundRect(inset, y, width - inset, y + rowHeight, radius, radius, card)
         canvas.save()
         canvas.clipRect(inset, y, width - inset, y + rowHeight)
@@ -150,7 +150,7 @@ open class BookmarkView(
         rowSub.color = colors[Ui.C_ON_SURFACE_VARIANT]
 
         val armed = index == armedIndex
-        small.textSize = Ui.sp(act, 10f)
+        small.textSize = Ui.sp(context, 10f)
         small.typeface = Ui.LABEL_FACE
         val right = if (armed) "再长按删除" else "${bookmark.percent}%"
         small.color = colors[if (armed) Ui.C_ERROR else Ui.C_PRIMARY]
@@ -161,7 +161,7 @@ open class BookmarkView(
         canvas.drawText(ellipsis(chapter, rightX - textLeft - 8 * d, rowTitle), textLeft, y + 23 * d, rowTitle)
         canvas.drawText(ellipsis(bookmark.snippet, width - 2 * textLeft, rowSub), textLeft, y + 43 * d, rowSub)
         small.typeface = Ui.BODY_FACE
-        small.textSize = Ui.sp(act, 10.5f)
+        small.textSize = Ui.sp(context, 10.5f)
         canvas.restore()
     }
 
@@ -174,7 +174,7 @@ open class BookmarkView(
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 handler.removeCallbacks(longPress)
@@ -191,7 +191,7 @@ open class BookmarkView(
                     handler.removeCallbacks(longPress)
                 }
                 if (dragged) {
-                    scrollByAmount(dy * act.settings.current.touchGain)
+                    scrollByAmount(dy * host.settings.current.touchGain)
                     downY = event.y
                 }
             }
@@ -215,25 +215,25 @@ open class BookmarkView(
 
     private fun add() {
         if (reader.bookmarkExists()) {
-            Toast.makeText(act, "这里已经有书签了", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "这里已经有书签了", Toast.LENGTH_SHORT).show()
             return
         }
         val added = reader.addBookmarkHere()
-        if (added) Haptics.tick(act)
+        if (added) Haptics.tick(context)
         model.refresh()
         invalidate()
         val message = if (added) "已添加书签" else "书签已满（最多 ${Limits.MAX_BOOKMARKS} 个）"
-        Toast.makeText(act, message, Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
     }
 
     private fun delete(index: Int) {
         val bookmark = items.getOrNull(index) ?: return
         model.remove(bookmark)
-        Haptics.warning(act)
+        Haptics.warning(context)
         armedIndex = -1
         handler.removeCallbacks(clearArmed)
         invalidate()
-        Toast.makeText(act, "已删除书签", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "已删除书签", Toast.LENGTH_SHORT).show()
     }
 
     private fun ellipsis(value: String?, width: Float, paint: TextPaint): String {
@@ -253,7 +253,7 @@ open class BookmarkView(
         var value = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (value == 0f) value = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (value == 0f || !value.isFinite()) return false
-        scrollByAmount(Ui.dp(act, act.settings.current.crownScrollDp(value)))
+        scrollByAmount(Ui.dp(context, host.settings.current.crownScrollDp(value)))
         return true
     }
 

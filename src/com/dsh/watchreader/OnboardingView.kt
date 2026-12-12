@@ -20,7 +20,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Two-page guide. The content scrolls independently of the page actions. */
-open class OnboardingView(a: MainActivity, private val done: Runnable?) : Screen(a) {
+internal open class OnboardingView(host: ScreenHost, private val done: Runnable?) : Screen(host) {
     private val shape = Paint(Paint.ANTI_ALIAS_FLAG)
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val actionLabel = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -30,8 +30,8 @@ open class OnboardingView(a: MainActivity, private val done: Runnable?) : Screen
     private val next = RectF()
     private val skip = RectF()
     private val choices = arrayOf(RectF(), RectF())
-    private val slop = ViewConfiguration.get(a).scaledTouchSlop
-    private val d = Ui.unit(a)
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val d = Ui.unit(context)
     private var page = 0
     private var active = false
     private var dragged = false
@@ -50,7 +50,7 @@ open class OnboardingView(a: MainActivity, private val done: Runnable?) : Screen
     private var introY = 0f
     private var noteY = 0f
     private val nextButton = createAction(nextText(), ::advance)
-    private val skipButton = createAction(act.getString(R.string.skip), ::finish)
+    private val skipButton = createAction(context.getString(R.string.skip), ::finish)
 
     init {
         title.typeface = Ui.TITLE_FACE
@@ -62,7 +62,7 @@ open class OnboardingView(a: MainActivity, private val done: Runnable?) : Screen
         body.textSize = 11 * d
     }
 
-    private fun nextText(): String = act.getString(if (page == HEADINGS.lastIndex) R.string.start_reading else R.string.next_page)
+    private fun nextText(): String = context.getString(if (page == HEADINGS.lastIndex) R.string.start_reading else R.string.next_page)
 
     private fun fitLabel(paint: TextPaint, text: String, preferred: Float, maxWidth: Float, maxHeight: Float) {
         paint.textSize = preferred
@@ -94,11 +94,11 @@ open class OnboardingView(a: MainActivity, private val done: Runnable?) : Screen
         skip.set(cx - outer, top, cx - outer * .26f, bottom)
         next.set(skip.right + .04f * radius, top, cx + outer, bottom)
         // The title band ends at ±.80 radii vertically, leaving a 1.20-radius chord.
-        fitLabel(title, act.getString(HEADINGS[page]), 20 * d, 1.16f * radius, .28f * radius)
+        fitLabel(title, context.getString(HEADINGS[page]), 20 * d, 1.16f * radius, .28f * radius)
         val inset = 6 * d
         val left = panel.left + inset
         val width = panel.right - inset - left
-        val introduction = wrap(act.getString(INTRO[page]), label, width)
+        val introduction = wrap(context.getString(INTRO[page]), label, width)
         intro = introduction
         introY = panel.top + inset
         var y = introY + introduction.height + 3 * d
@@ -129,7 +129,7 @@ open class OnboardingView(a: MainActivity, private val done: Runnable?) : Screen
     }
 
     private fun createAction(text: String, action: () -> Unit): MaterialButton =
-        M3eControls.button(act, text, View.OnClickListener { action() }).apply {
+        M3eControls.button(host, text, View.OnClickListener { action() }).apply {
             insetTop = 0
             insetBottom = 0
             includeFontPadding = false
@@ -139,9 +139,9 @@ open class OnboardingView(a: MainActivity, private val done: Runnable?) : Screen
         }
 
     private fun updateActions() {
-        val palette = Ui.palette(act)
+        val palette = Ui.palette(context)
         styleAction(nextButton, nextText(), next, palette[Ui.C_PRIMARY], palette[Ui.C_ON_PRIMARY])
-        styleAction(skipButton, act.getString(R.string.skip), skip, Color.TRANSPARENT, palette[Ui.C_ON_SURFACE_VARIANT])
+        styleAction(skipButton, context.getString(R.string.skip), skip, Color.TRANSPARENT, palette[Ui.C_ON_SURFACE_VARIANT])
     }
 
     private fun styleAction(button: MaterialButton, text: String, bounds: RectF, background: Int, foreground: Int) {
@@ -183,13 +183,13 @@ open class OnboardingView(a: MainActivity, private val done: Runnable?) : Screen
     }
 
     protected override fun onDraw(c: Canvas) {
-        val t = Ui.palette(act)
+        val t = Ui.palette(context)
         c.drawColor(t[Ui.C_BG])
         val introduction = intro ?: return
         val cx = width / 2f
         val cy = height / 2f
         title.color = t[Ui.C_ON_SURFACE]
-        centered(c, act.getString(HEADINGS[page]), title, cx, cy - .66f * radius)
+        centered(c, context.getString(HEADINGS[page]), title, cx, cy - .66f * radius)
         shape.color = t[Ui.C_SURFACE]
         c.drawRoundRect(panel, 12 * d, 12 * d, shape)
         c.save()
@@ -303,7 +303,7 @@ open class OnboardingView(a: MainActivity, private val done: Runnable?) : Screen
         var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        val step = Ui.dp(act, act.settings.current.crownScrollDp(delta))
+        val step = Ui.dp(context, host.settings.current.crownScrollDp(delta))
         setScroll(scroll - step)
         return true
     }

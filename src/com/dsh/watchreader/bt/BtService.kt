@@ -12,6 +12,7 @@ import com.dsh.srbt.ConnectionPhase
 import com.dsh.srbt.TextMessage
 import com.dsh.srbt.TransferTask
 import com.dsh.srbt.BtPeer
+import com.dsh.watchreader.app.SummerReadApp
 import com.dsh.watchreader.diagnostics.AppLog
 
 /**
@@ -56,8 +57,8 @@ class BtService : Service() {
         BtNotifications.ensureChannels(this)
         engine = BtEngine.get(this)
         engine.setReceiveSizeLimit(WatchPublish::receiveLimit)
-        val app = applicationContext
-        engine.publishCallback = { task, temp -> WatchPublish.publish(app, task, temp) }
+        val graph = (application as SummerReadApp).graph
+        engine.publishCallback = { task, temp -> WatchPublish.publish(graph.bookFiles, task, temp) }
         engine.addListener(listener)
         if (engine.wantsListening() && !engine.snapshot().listening) {
             engine.startListening()

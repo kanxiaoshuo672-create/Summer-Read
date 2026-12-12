@@ -1,6 +1,7 @@
 package com.dsh.watchreader;
 
 import android.animation.ValueAnimator;
+import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.os.Handler;
@@ -24,6 +25,7 @@ import java.util.List;
 /** 阅读页：Android View 生命周期、事件入口与子系统协调。 */
 public class ReaderView extends Screen {
 
+    private final ScreenHost host;
     private final Book book;
     private final ReadingViewModel model;
     private final TextPaint tp = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -71,27 +73,28 @@ public class ReaderView extends Screen {
     /** 表冠滚动时进度的最短落盘间隔；离开页面/切章仍会同步 commit。 */
     private static final long ROTARY_SAVE_MS = 300L;
 
-    public ReaderView(MainActivity a, Book b, ReadingViewModel model) {
-        this(a, b, model, null, null, false);
+    public ReaderView(ScreenHost host, Book b, ReadingViewModel model) {
+        this(host, b, model, null, null, false);
     }
 
-    public ReaderView(MainActivity a, Book b, ReadingViewModel model, String nextBook, String nextTitle,
+    public ReaderView(ScreenHost host, Book b, ReadingViewModel model, String nextBook, String nextTitle,
                       boolean autoStart) {
-        super(a);
+        super(host);
+        this.host = host;
         book = b;
         this.model = model;
         this.nextBook = nextBook;
         this.nextTitle = nextTitle;
-        chrome = new ReaderChromeRenderer(a);
-        scroller = new OverScroller(a);
+        chrome = new ReaderChromeRenderer(getContext());
+        scroller = new OverScroller(getContext());
         inputController = new ReaderInputController(this, scroller);
         autoScroll = new ReaderAutoScroll(handler, autoScrollHost);
         small.setTypeface(Ui.LABEL_FACE);
         for (int i = 0; i < heads.length; i++) heads[i] = new TextPaint(Paint.ANTI_ALIAS_FLAG);
         // 合集自动续读：先把自动滚动状态置上，applyLayout 会接着 scheduleAuto。
         if (autoStart) model.setAuto(true);
-        nextButton = M3eControls.button(a, "下一本", view -> openNext(false));
-        nextButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(a, 12f));
+        nextButton = M3eControls.button(host, "下一本", view -> openNext(false));
+        nextButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(getContext(), 12f));
         nextButton.setAllCaps(false);
         nextButton.setSingleLine(true);
         nextButton.setEllipsize(TextUtils.TruncateAt.END);
@@ -114,7 +117,7 @@ public class ReaderView extends Screen {
         uiDpi = model.getPreferences().getDpi();
         fontFace = model.getPreferences().getFontFace();
         cleanText = model.getPreferences().getCleanText();
-        unit = Ui.unit(act);
+        unit = Ui.unit(getContext());
     }
 
     private void metrics(int w, int h) {
@@ -153,7 +156,7 @@ public class ReaderView extends Screen {
                 chrome.buildArc(getWidth(), getHeight(), unit);
             }
         }
-        act.applyBrightness();
+        host.applyBrightness();
         if (autoOnReturn) {
             autoOnReturn = false;
             startAuto();
@@ -260,39 +263,39 @@ public class ReaderView extends Screen {
     }
 
     private void paints() {
-        int[] c = Ui.palette(act);
+        int[] c = Ui.palette(getContext());
         tp.setColor(c[1]);
-        tp.setTextSize(Ui.sp(act, fontSize));
-        android.graphics.Typeface tf = Ui.readingFace(act);
+        tp.setTextSize(Ui.sp(getContext(), fontSize));
+        android.graphics.Typeface tf = Ui.readingFace(getContext());
         tp.setTypeface(tf);
         tp.setSubpixelText(true);
         small.setColor(c[2]);
-        small.setTextSize(Ui.sp(act, 10.5f));
+        small.setTextSize(Ui.sp(getContext(), 10.5f));
         label.setColor(c[1]);
-        label.setTextSize(Ui.sp(act, 12.5f));
+        label.setTextSize(Ui.sp(getContext(), 12.5f));
         for (int i = 1; i < heads.length; i++) {
             TextPaint p = heads[i];
             p.setColor(c[1]);
-            p.setTextSize(Ui.sp(act, fontSize * (i <= 2 ? 1.35f : i <= 4 ? 1.18f : 1.08f)));
+            p.setTextSize(Ui.sp(getContext(), fontSize * (i <= 2 ? 1.35f : i <= 4 ? 1.18f : 1.08f)));
             p.setTypeface(android.graphics.Typeface.create(tf, android.graphics.Typeface.BOLD));
             p.setSubpixelText(true);
         }
     }
 
     private void requestChapter() {
-        if (!isAttachedToWindow() || act.screen != this || contentW <= 0) return;
+        if (!isAttachedToWindow() || host.getCurrentScreen() != this || contentW <= 0) return;
         state.beginLayoutRequest();
         chapterLayout = null;
         scroller.forceFinished(true);
         autoScroll.cancel();
         paints();
-        model.requestLayout(contentW, contentH, unit, Ui.palette(act)[Ui.C_PRIMARY_CONTAINER],
+        model.requestLayout(contentW, contentH, unit, Ui.palette(getContext())[Ui.C_PRIMARY_CONTAINER],
                 tp, heads, linePct, cleanText, this::applyLayout);
         invalidate();
     }
 
     private void applyLayout(ReaderChapterLayout layout) {
-        if (!isAttachedToWindow() || act.screen != this) return;
+        if (!isAttachedToWindow() || host.getCurrentScreen() != this) return;
         if (layout == null) {
             state.failLayout();
             stopAuto();
@@ -382,7 +385,7 @@ public class ReaderView extends Screen {
         @Override public void onAutoStarted() { crownRemainder = 0; crownBoundaryRemainder = 0; }
         @Override public void onReachedEnd() {
             if (nextBook != null) promptNext(true);
-            else Toast.makeText(act, "已经是合集最后一本了", Toast.LENGTH_SHORT).show();
+            else Toast.makeText(getContext(), "已经是合集最后一本了", Toast.LENGTH_SHORT).show();
         }
     };
 
@@ -401,7 +404,7 @@ public class ReaderView extends Screen {
         } else if (nextBook != null) {
             promptNext(false);
         } else {
-            Toast.makeText(act, "已经到最后一章了", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getContext(), "已经到最后一章了", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -409,7 +412,7 @@ public class ReaderView extends Screen {
     private void promptNext(boolean autoAdvance) {
         if (nextBook == null) return;
         cancelNextCountdown();
-        Haptics.tick(act);
+        Haptics.tick(getContext());
         if (autoAdvance) {
             nextCountdown = 3;
             handler.postDelayed(nextCountdownTick, 1000);
@@ -427,8 +430,8 @@ public class ReaderView extends Screen {
         if (target == null) return;
         cancelNextCountdown();
         stopAuto();
-        Haptics.tick(act);
-        act.openBookAt(target, -1, 0, auto);
+        Haptics.tick(getContext());
+        host.openBookAt(target, -1, 0, auto);
     }
 
     private final Runnable nextCountdownTick = new Runnable() {
@@ -494,12 +497,12 @@ public class ReaderView extends Screen {
 
     private void prevChapter() {
         if (chapterIndex() > 0) goToChapter(chapterIndex() - 1, Integer.MAX_VALUE);
-        else Toast.makeText(act, "已经是第一章了", Toast.LENGTH_SHORT).show();
+        else Toast.makeText(getContext(), "已经是第一章了", Toast.LENGTH_SHORT).show();
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        int[] colors = Ui.palette(act);
+        int[] colors = Ui.palette(getContext());
         canvas.drawColor(colors[0]);
         float d = unit;
 
@@ -526,14 +529,14 @@ public class ReaderView extends Screen {
     @Override
     public boolean onTouchEvent(MotionEvent e) { return inputController.dispatch(e); }
 
-    MainActivity readerActivity() { return act; }
+    Context readerContext() { return getContext(); }
 
-    float dragSlop() { return Ui.dp(act, ReaderGeometry.dragSlopDp(pillDown)); }
+    float dragSlop() { return Ui.dp(getContext(), ReaderGeometry.dragSlopDp(pillDown)); }
     boolean inputReady() { return chapterLayout != null; }
     float inputScroll() { return state.scrollY(); }
     int inputMaxScroll() { return state.maxScroll(); }
     float inputTouchGain() { return model.getPreferences().getTouchGain(); }
-    float inputChapterSlop() { return Ui.dp(act, 36); }
+    float inputChapterSlop() { return Ui.dp(getContext(), 36); }
     void inputSetScroll(float value) {
         state.scrollTo(value);
         invalidate();
@@ -550,8 +553,8 @@ public class ReaderView extends Screen {
         longPress = () -> {
             boolean was = model.getCurrent().getAuto();
             stopAuto();
-            Haptics.tick(act);
-            act.setScreen(new ReaderMenuView(act, ReaderView.this, book, was));
+            Haptics.tick(getContext());
+            host.setScreen(new ReaderMenuView(host, ReaderView.this, book, was));
         };
         handler.postDelayed(longPress, Ui.READER_LONG_PRESS_MS);
     }
@@ -566,7 +569,7 @@ public class ReaderView extends Screen {
         if (pill != ReaderGestureHandler.PillAction.NONE) {
             if (pill == ReaderGestureHandler.PillAction.START_AUTO) startAuto();
             else stopAuto();
-            Haptics.click(act);
+            Haptics.click(getContext());
         } else if (wasAuto) {
             if (model.getCurrent().getAuto()) stopAuto();
         } else {
@@ -594,7 +597,7 @@ public class ReaderView extends Screen {
 
     /** 自动滚屏胶囊的点击判定，额外留 8dp 容差。 */
     private boolean inPill(float x, float y) {
-        return chrome.inPill(x, y, Ui.dp(act, 8));
+        return chrome.inPill(x, y, Ui.dp(getContext(), 8));
     }
 
     private ReaderGestureHandler.NavTarget navTargetAt(float x, float y) {
@@ -633,12 +636,12 @@ public class ReaderView extends Screen {
                 return;
             case PREV_CHAPTER:
                 stopAuto();
-                Haptics.click(act);
+                Haptics.click(getContext());
                 prevChapter();
                 return;
             case NEXT_CHAPTER:
                 stopAuto();
-                Haptics.click(act);
+                Haptics.click(getContext());
                 nextChapter();
                 return;
             case PAGE_FORWARD:
@@ -675,7 +678,7 @@ public class ReaderView extends Screen {
                 invalidate();
             }
         }
-        Haptics.tick(act);
+        Haptics.tick(getContext());
         save();
     }
 
@@ -706,7 +709,7 @@ public class ReaderView extends Screen {
                 if (now - lastCrownSpeedAdjust >= 80L) {
                     lastCrownSpeedAdjust = now;
                     if (model.adjustRotarySpeed(Integer.signum(steps))) {
-                        Haptics.tick(act);
+                        Haptics.tick(getContext());
                         invalidate();
                     }
                 }
@@ -715,7 +718,7 @@ public class ReaderView extends Screen {
         }
         scroller.forceFinished(true);
         if (chapterLayout == null) return true;
-        float step = Ui.dp(act, model.getPreferences().crownScrollDp(rawDelta));
+        float step = Ui.dp(getContext(), model.getPreferences().crownScrollDp(rawDelta));
         boolean atEnd = v > 0 && state.scrollY() >= state.maxScroll();
         boolean atStart = v < 0 && state.scrollY() <= 0;
         if (atEnd || atStart) {
@@ -767,7 +770,7 @@ public class ReaderView extends Screen {
         saveNow();
         model.endSession();
         model.leaveReading();
-        act.showLibrary();
+        host.showLibrary();
     }
 
     @Override

@@ -7,6 +7,7 @@ import com.dsh.watchreader.backup.ReadingBackupRepository
 import com.dsh.watchreader.backup.ReadingBackupStore
 import com.dsh.watchreader.backup.RestoreRecoveryResult
 import com.dsh.watchreader.backup.SharedPreferencesReadingStore
+import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.data.BookFiles
 import com.dsh.watchreader.data.preferences.AuxiliaryStores
 import com.dsh.watchreader.data.preferences.ReaderStores
@@ -43,6 +44,7 @@ internal class AppCompositionRoot(context: Context) {
     private val recovery: PendingRestoreRecovery = backupManager
 
     val repository: ReaderRepository = ReaderRepository(app, files, stores, auxiliary)
+    val bookFiles: BookFileAccess get() = files
     val backup: ReadingBackupStore = backupManager
     val settings: SettingsRepository get() = SettingsRepository.get(app)
 

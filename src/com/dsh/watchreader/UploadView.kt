@@ -20,8 +20,8 @@ import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import java.util.EnumMap
 
 /** 无线传书、连接信息和接收进度。 */
-@Suppress("UNUSED_PARAMETER") // Callback signatures are shared with the Java activity.
-class UploadView(activity: MainActivity, private val back: Screen?) : Screen(activity) {
+@Suppress("UNUSED_PARAMETER") // Callback signatures are shared with the Java host.
+internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(host) {
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val big = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
@@ -43,7 +43,7 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
     private val barRect = RectF()
     private var unit = 0f
 
-    private var server: TransferServer? = act.ensureServer()
+    private var server: TransferServer? = host.ensureServer()
     private val model = screenModel { UploadViewModel() }
     private val state get() = model.state.value
     private var qr: BitMatrix? = null
@@ -57,9 +57,9 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
         is TransferHubView -> "返回导入"
         else -> "返回书架"
     }
-    private val retryButton = transferButton(act, "重启服务", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER, ::retry)
-    private val backButton = transferButton(act, backLabel, Ui.C_PRIMARY, Ui.C_ON_PRIMARY) { onBack() }
-    private val progressBar = transferProgress(act)
+    private val retryButton = transferButton(host, "重启服务", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER, ::retry)
+    private val backButton = transferButton(host, backLabel, Ui.C_PRIMARY, Ui.C_ON_PRIMARY) { onBack() }
+    private val progressBar = transferProgress(host)
 
     private val resetRunnable = Runnable { model.reset() }
     private val pendingRunnable = Runnable { model.pendingExit(false) }
@@ -96,30 +96,30 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
         }
     }
 
-    // MainActivity dispatches the transfer callbacks on the UI thread.
+    // ScreenHost dispatches the transfer callbacks on the UI thread.
     fun onTransferStarted(name: String?, total: Long) {
-        if (act.screen !== this) return
+        if (host.currentScreen !== this) return
         handler.removeCallbacks(resetRunnable)
         handler.removeCallbacks(pendingRunnable)
         model.started(name)
     }
 
     fun onTransferProgress(name: String?, p: Float, read: Long, total: Long) {
-        if (act.screen !== this) return
+        if (host.currentScreen !== this) return
         model.progress(name, p, SystemClock.uptimeMillis())
     }
 
     fun onTransferSaved(name: String?) {
-        if (act.screen !== this) return
+        if (host.currentScreen !== this) return
         model.saved(name, server?.uploadedCount())
-        Haptics.success(act)
+        Haptics.success(context)
         handler.removeCallbacks(pendingRunnable)
         handler.removeCallbacks(resetRunnable)
         handler.postDelayed(resetRunnable, 1200)
     }
 
     fun onTransferAborted() {
-        if (act.screen !== this) return
+        if (host.currentScreen !== this) return
         handler.removeCallbacks(pendingRunnable)
         handler.removeCallbacks(resetRunnable)
         model.reset()
@@ -136,7 +136,7 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
-        unit = minOf(Ui.unit(act), h / 248f)
+        unit = minOf(Ui.unit(context), h / 248f)
         val side = maxOf(70 * unit, minOf(w - 48 * unit, h - 150 * unit))
         val top = 42 * unit
         cardRect.set((w - side) / 2f, top, (w + side) / 2f, top + side)
@@ -151,7 +151,7 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
     }
 
     override fun onDraw(canvas: Canvas) {
-        val palette = Ui.palette(act)
+        val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_HEADLINE * unit
         title.color = palette[Ui.C_ON_SURFACE]
@@ -176,7 +176,7 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
 
     private fun drawReady(canvas: Canvas, palette: IntArray, address: String) {
         card.color = Ui.QR_BACKGROUND
-        val radius = Ui.cardRadius(act)
+        val radius = Ui.cardRadius(context)
         canvas.drawRoundRect(cardRect, radius, radius, card)
         qr?.let { matrix ->
             val cell = cardRect.width() / matrix.width
@@ -195,8 +195,8 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
         val infoLeft = cardRect.left + 10 * unit
         val infoRight = cardRect.right - 10 * unit
         val infoWidth = infoRight - infoLeft - 12 * unit
-        val infoRadius = Ui.buttonRadius(act, infoBottom - infoTop)
-        card.color = Ui.cardHighColor(act, palette)
+        val infoRadius = Ui.buttonRadius(context, infoBottom - infoTop)
+        card.color = Ui.cardHighColor(context, palette)
         canvas.drawRoundRect(infoLeft, infoTop, infoRight, infoBottom, infoRadius, infoRadius, card)
         canvas.save()
         canvas.clipRect(infoLeft, infoTop, infoRight, infoBottom)
@@ -266,9 +266,9 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
     }
 
     private fun retry() {
-        val current = act.ensureServer()
+        val current = host.ensureServer()
         if (current == null) {
-            Toast.makeText(act, "端口被占用，传书没开起来", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "端口被占用，传书没开起来", Toast.LENGTH_LONG).show()
             return
         }
         server = current
@@ -292,7 +292,7 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
     }
 
     private fun refreshAddress() {
-        val current = act.server
+        val current = host.currentServer()
         val changed = current !== server
         server = current
         syncServer(resetCount = changed)
@@ -307,8 +307,8 @@ class UploadView(activity: MainActivity, private val back: Screen?) : Screen(act
             return true
         }
         handler.removeCallbacksAndMessages(null)
-        act.stopServer()
-        if (back != null) act.setScreen(back) else act.showLibrary()
+        host.stopServer()
+        if (back != null) host.setScreen(back) else host.showLibrary()
         return true
     }
 

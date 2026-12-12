@@ -13,7 +13,7 @@ import com.dsh.srbt.BtUtil
 import com.dsh.srbt.ConnectionPhase
 import com.dsh.srbt.TransferTask
 import com.dsh.watchreader.Screen
-import com.dsh.watchreader.MainActivity
+import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.TransferHubView
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.placeTransferButton
@@ -23,8 +23,8 @@ import java.util.Date
 import java.util.Locale
 
 /** Bluetooth home: connection state, listen toggle, send, tasks and a text smoke test. */
-class BtTransferView(activity: MainActivity) : Screen(activity) {
-    private val engine = BtEngine.get(activity)
+internal class BtTransferView(host: ScreenHost) : Screen(host) {
+    private val engine = BtEngine.get(context)
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
@@ -40,33 +40,33 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     private var offerDialog: AlertDialog? = null
     private var autoListenAsked = false
     private val appVersion: String = try {
-        act.packageManager.getPackageInfo(act.packageName, 0).versionName ?: "?"
+        host.appVersion()
     } catch (_: Exception) {
         "?"
     }
 
-    private val connectButton = transferButton(act, "连接手机", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
-        act.setScreen(BtDevicesView(act))
+    private val connectButton = transferButton(host, "连接手机", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
+        host.setScreen(BtDevicesView(host))
     }
-    private val listenButton = transferButton(act, "允许连接", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+    private val listenButton = transferButton(host, "允许连接", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
         toggleListening()
     }
-    private val sendButton = transferButton(act, "选择书籍发送", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
-        act.setScreen(BtFilePickerView(act))
+    private val sendButton = transferButton(host, "选择书籍发送", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+        host.setScreen(BtFilePickerView(host))
     }
-    private val tasksButton = transferButton(act, "传输任务", Ui.C_TERTIARY_CONTAINER, Ui.C_ON_TERTIARY_CONTAINER) {
-        act.setScreen(BtTasksView(act))
+    private val tasksButton = transferButton(host, "传输任务", Ui.C_TERTIARY_CONTAINER, Ui.C_ON_TERTIARY_CONTAINER) {
+        host.setScreen(BtTasksView(host))
     }
-    private val textButton = transferButton(act, "发送测试消息", Ui.C_TERTIARY_CONTAINER, Ui.C_ON_TERTIARY_CONTAINER) {
+    private val textButton = transferButton(host, "发送测试消息", Ui.C_TERTIARY_CONTAINER, Ui.C_ON_TERTIARY_CONTAINER) {
         sendTestText()
     }
-    private val backButton = transferButton(act, "返回传书", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
-        act.setScreen(TransferHubView(act))
+    private val backButton = transferButton(host, "返回传书", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+        host.setScreen(TransferHubView(host))
     }
 
     private val listener = object : BtEngine.Listener {
         override fun onStateChanged(state: BtEngine.EngineState) {
-            if (state.phase == ConnectionPhase.CONNECTED) BtService.start(act)
+            if (state.phase == ConnectionPhase.CONNECTED) BtService.start(context)
             refresh()
         }
 
@@ -75,7 +75,7 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
         override fun onTextMessage(message: com.dsh.srbt.TextMessage, from: com.dsh.srbt.BtPeer?) = refresh()
 
         override fun onOffer(task: TransferTask) {
-            act.runOnUiThread { showOffer(task) }
+            post { showOffer(task) }
         }
     }
 
@@ -94,10 +94,10 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     private fun ensureAutoListen() {
         if (autoListenAsked) return
         val state = engine.snapshot()
-        if (!state.adapterEnabled || !BtPermissions.canConnect(act)) return
+        if (!state.adapterEnabled || !BtPermissions.canConnect(context)) return
         autoListenAsked = true
         if (!state.listening) {
-            BtService.start(act)
+            BtService.start(context)
             engine.startListening()
         }
     }
@@ -105,7 +105,7 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
-        unit = minOf(Ui.unit(act), h / 250f)
+        unit = minOf(Ui.unit(context), h / 250f)
         val pad = 24 * unit
         cardRect.set(pad, 30 * unit, w - pad, 66 * unit)
         connectRect.set(pad, 70 * unit, w / 2f - 3 * unit, 98 * unit)
@@ -124,7 +124,7 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val palette = Ui.palette(act)
+        val palette = Ui.palette(context)
         val state = engine.snapshot()
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_HEADLINE * unit
@@ -146,7 +146,7 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onBack(): Boolean {
-        act.setScreen(TransferHubView(act))
+        host.setScreen(TransferHubView(host))
         return true
     }
 
@@ -158,8 +158,8 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     }
 
     private fun refresh() {
-        act.runOnUiThread {
-            if (act.screen !== this) return@runOnUiThread
+        post {
+            if (host.currentScreen !== this) return@post
             val state = engine.snapshot()
             listenButton.isEnabled = state.adapterAvailable
             listenButton.text = when {
@@ -182,26 +182,26 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     private fun toggleListening() {
         val state = engine.snapshot()
         if (!state.adapterAvailable) {
-            Toast.makeText(act, "此设备没有蓝牙", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "此设备没有蓝牙", Toast.LENGTH_SHORT).show()
             return
         }
         if (!state.adapterEnabled) {
-            act.requestEnableBluetooth()
+            host.requestEnableBluetooth()
             return
         }
-        if (BtPermissions.missingForScan(act).isNotEmpty()) {
-            Toast.makeText(act, BtPermissions.humanMessage(BtPermissions.missingForScan(act)), Toast.LENGTH_LONG).show()
-            act.requestBtPermissions()
+        if (BtPermissions.missingForScan(context).isNotEmpty()) {
+            Toast.makeText(context, BtPermissions.humanMessage(BtPermissions.missingForScan(context)), Toast.LENGTH_LONG).show()
+            host.requestBtPermissions()
             return
         }
         if (engine.snapshot().listening) {
             engine.stopListening()
-            BtService.stop(act)
+            BtService.stop(context)
             refresh()
         } else {
-            BtService.start(act)
+            BtService.start(context)
             if (!engine.startListening()) {
-                BtService.stop(act)
+                BtService.stop(context)
             }
             refresh()
         }
@@ -210,13 +210,13 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     private fun sendTestText() {
         val time = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
         if (engine.sendText("来自 ${engine.identity.displayName} 的测试消息 · $time")) {
-            Toast.makeText(act, "已发送", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "已发送", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun showOffer(task: TransferTask) {
-        if (act.screen !== this || offerDialog?.isShowing == true) return
-        offerDialog = AlertDialog.Builder(act)
+        if (host.currentScreen !== this || offerDialog?.isShowing == true) return
+        offerDialog = AlertDialog.Builder(context)
             .setTitle("接收文件")
             .setMessage("${task.fileName}\n${BtUtil.formatBytes(task.size)} · 来自 ${task.peerName.ifBlank { "手机" }}")
             .setPositiveButton("接收") { _, _ -> engine.acceptOffer(task.id) }

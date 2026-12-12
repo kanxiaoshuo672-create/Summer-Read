@@ -19,13 +19,13 @@ import kotlin.math.max
  * 从统计页双击书籍进入。视觉沿用 M3E：primaryContainer 主卡、surfaceHigh 图表卡、
  * 20dp 圆角、primary/secondary 角色色，不做纯文字堆叠。
  */
-open class ReadingRecordView(
-    activity: MainActivity,
+internal open class ReadingRecordView(
+    host: ScreenHost,
     val recordTitle: String,
     val recordBooks: List<String>,
-) : Screen(activity) {
+) : Screen(host) {
     private val model = screenModel {
-        ReadingRecordViewModel(activity.repository.catalog, activity.repository.stats, recordTitle, recordBooks)
+        ReadingRecordViewModel(host.catalog, host.stats, recordTitle, recordBooks)
     }
 
     private val head = textPaint(Ui.T_TITLE, Ui.TITLE_FACE)
@@ -75,7 +75,7 @@ open class ReadingRecordView(
     private var dragged = false
 
     private fun textPaint(size: Float, face: Typeface) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.sp(act, size)
+        textSize = Ui.sp(context, size)
         typeface = face
     }
 
@@ -92,14 +92,14 @@ open class ReadingRecordView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        viewportTop = 30 * Ui.unit(act)
-        viewportBottom = h - 7 * Ui.unit(act)
+        viewportTop = 30 * Ui.unit(context)
+        viewportBottom = h - 7 * Ui.unit(context)
         rebuild()
     }
 
     private fun rebuild() {
         if (width <= 0) return
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         val state = model.state.value
         val left = 16 * d
         val right = width - left
@@ -149,9 +149,9 @@ open class ReadingRecordView(
     }
 
     override fun onDraw(canvas: Canvas) {
-        val colors = Ui.palette(act)
+        val colors = Ui.palette(context)
         val background = colors[Ui.C_BG]
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         val w = width.toFloat()
         canvas.drawColor(background)
 
@@ -182,7 +182,7 @@ open class ReadingRecordView(
 
         Ui.drawScrollBlur(
             canvas, 0f, viewportTop, w, viewportBottom, background,
-            scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(act),
+            scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(context),
         )
     }
 
@@ -192,7 +192,7 @@ open class ReadingRecordView(
         val state = model.state.value
         val r = offset(hero, base)
         card.color = colors[Ui.C_PRIMARY_CONTAINER]
-        canvas.drawRoundRect(r, Ui.xlRadius(act), Ui.xlRadius(act), card)
+        canvas.drawRoundRect(r, Ui.xlRadius(context), Ui.xlRadius(context), card)
 
         val ringRadius = 21 * d
         val cx = r.right - 31 * d
@@ -209,18 +209,18 @@ open class ReadingRecordView(
         canvas.drawText(Ui.ellipsis(heroMeta, meta, textRight - textLeft), textLeft, r.top + 17 * d, heroMeta)
 
         heroTitle.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
-        heroTitle.textSize = Ui.sp(act, 16.5f)
+        heroTitle.textSize = Ui.sp(context, 16.5f)
         canvas.drawText(
             Ui.ellipsis(heroTitle, state.title, textRight - textLeft),
             textLeft, r.top + 35 * d, heroTitle,
         )
 
         heroDuration.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
-        heroDuration.textSize = Ui.sp(act, 21f)
+        heroDuration.textSize = Ui.sp(context, 21f)
         val duration = ReadingDuration.short(state.totalSeconds)
         canvas.drawText(duration, textLeft, r.top + 60 * d, heroDuration)
 
-        heroMeta.textSize = Ui.sp(act, 9.5f)
+        heroMeta.textSize = Ui.sp(context, 9.5f)
         heroMeta.color = Ui.withAlpha(colors[Ui.C_ON_PRIMARY_CONTAINER], 210)
         val speed = state.speed
         val detail = buildString {
@@ -251,11 +251,11 @@ open class ReadingRecordView(
                 -90f, sweep, false, ring,
             )
         }
-        heroMeta.textSize = Ui.sp(act, 9.5f)
+        heroMeta.textSize = Ui.sp(context, 9.5f)
         heroMeta.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
         val pct = "${state.percent}%"
         canvas.drawText(pct, cx - heroMeta.measureText(pct) / 2f, cy + 3 * d, heroMeta)
-        heroMeta.textSize = Ui.sp(act, 7.5f)
+        heroMeta.textSize = Ui.sp(context, 7.5f)
         val read = if (state.group) "总进度" else "进度"
         canvas.drawText(read, cx - heroMeta.measureText(read) / 2f, cy + 15 * d, heroMeta)
     }
@@ -264,7 +264,7 @@ open class ReadingRecordView(
         val state = model.state.value
         val r = offset(metrics, base)
         card.color = colors[Ui.C_SURFACE_HIGH]
-        canvas.drawRoundRect(r, Ui.cardRadius(act), Ui.cardRadius(act), card)
+        canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
         val labels = arrayOf("今日", "本周", "速度")
         val values = arrayOf(
             ReadingDuration.short(state.todaySeconds),
@@ -276,14 +276,14 @@ open class ReadingRecordView(
         for (index in labels.indices) {
             val cx = r.left + inner + column * (index + 0.5f)
             metricLabel.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            metricLabel.textSize = Ui.sp(act, 9.5f)
+            metricLabel.textSize = Ui.sp(context, 9.5f)
             canvas.drawText(labels[index], cx - metricLabel.measureText(labels[index]) / 2f, r.top + 15 * d, metricLabel)
 
             var size = 15f
-            metricValue.textSize = Ui.sp(act, size)
+            metricValue.textSize = Ui.sp(context, size)
             while (size > 10f && metricValue.measureText(values[index]) > column - 6 * d) {
                 size -= 0.5f
-                metricValue.textSize = Ui.sp(act, size)
+                metricValue.textSize = Ui.sp(context, size)
             }
             metricValue.color = if (index == 0) colors[Ui.C_PRIMARY] else colors[Ui.C_ON_SURFACE]
             canvas.drawText(
@@ -292,7 +292,7 @@ open class ReadingRecordView(
             )
             if (index == 2) {
                 metricLabel.color = colors[Ui.C_ON_SURFACE_VARIANT]
-                metricLabel.textSize = Ui.sp(act, 7.5f)
+                metricLabel.textSize = Ui.sp(context, 7.5f)
                 val unit = "字/分"
                 canvas.drawText(unit, cx - metricLabel.measureText(unit) / 2f, r.top + 44 * d, metricLabel)
             }
@@ -306,21 +306,21 @@ open class ReadingRecordView(
     }
 
     private fun drawSectionHeader(canvas: Canvas, colors: IntArray, d: Float, baseline: Float, title: String, info: String) {
-        section.color = Ui.sectionColor(act, colors)
-        section.textSize = Ui.sp(act, 11.5f)
+        section.color = Ui.sectionColor(context, colors)
+        section.textSize = Ui.sp(context, 11.5f)
         canvas.drawText(title, 24 * d, baseline, section)
         hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        hint.textSize = Ui.sp(act, 9f)
+        hint.textSize = Ui.sp(context, 9f)
         canvas.drawText(info, width - 24 * d - hint.measureText(info), baseline, hint)
     }
 
     private fun drawBars(canvas: Canvas, colors: IntArray, d: Float, r: RectF) {
         val days = model.state.value.chart
         card.color = colors[Ui.C_SURFACE_HIGH]
-        canvas.drawRoundRect(r, Ui.cardRadius(act), Ui.cardRadius(act), card)
+        canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
         if (days.isEmpty() || days.all { it.seconds == 0 }) {
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            hint.textSize = Ui.sp(act, 9.5f)
+            hint.textSize = Ui.sp(context, 9.5f)
             val empty = "这 7 天还没有阅读"
             canvas.drawText(empty, r.centerX() - hint.measureText(empty) / 2f, r.centerY() + 3 * d, hint)
             return
@@ -343,12 +343,12 @@ open class ReadingRecordView(
                     barWidth / 2, barWidth / 2, bar,
                 )
                 tiny.color = if (today) colors[Ui.C_PRIMARY] else colors[Ui.C_ON_SURFACE_VARIANT]
-                tiny.textSize = Ui.sp(act, 8f)
+                tiny.textSize = Ui.sp(context, 8f)
                 val minutes = (day.seconds / 60).coerceAtLeast(1).toString()
                 canvas.drawText(minutes, cx - tiny.measureText(minutes) / 2f, baseY - height - 3 * d, tiny)
             }
             hint.color = if (today) colors[Ui.C_PRIMARY] else colors[Ui.C_ON_SURFACE_VARIANT]
-            hint.textSize = Ui.sp(act, 9f)
+            hint.textSize = Ui.sp(context, 9f)
             val label = day.weekday.takeLast(1)
             canvas.drawText(label, cx - hint.measureText(label) / 2f, r.bottom - 5 * d, hint)
         }
@@ -360,11 +360,11 @@ open class ReadingRecordView(
     private fun drawSpeed(canvas: Canvas, colors: IntArray, d: Float, r: RectF) {
         val days = model.state.value.chart
         card.color = colors[Ui.C_SURFACE_HIGH]
-        canvas.drawRoundRect(r, Ui.cardRadius(act), Ui.cardRadius(act), card)
+        canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
         val peak = days.maxOfOrNull { it.speed ?: 0 } ?: 0
         if (peak <= 0) {
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            hint.textSize = Ui.sp(act, 9.5f)
+            hint.textSize = Ui.sp(context, 9.5f)
             val empty = "读完并统计字数后显示速度"
             canvas.drawText(empty, r.centerX() - hint.measureText(empty) / 2f, r.centerY() + 3 * d, hint)
             return
@@ -434,12 +434,12 @@ open class ReadingRecordView(
                 dot.style = Paint.Style.FILL
             }
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            hint.textSize = Ui.sp(act, 9f)
+            hint.textSize = Ui.sp(context, 9f)
             val label = day.weekday.takeLast(1)
             canvas.drawText(label, x(index) - hint.measureText(label) / 2f, r.bottom - 5 * d, hint)
         }
         hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        hint.textSize = Ui.sp(act, 8.5f)
+        hint.textSize = Ui.sp(context, 8.5f)
         val peakLabel = "峰值 $peak"
         canvas.drawText(peakLabel, r.right - 12 * d - hint.measureText(peakLabel), r.top + 12 * d, hint)
     }
@@ -449,9 +449,9 @@ open class ReadingRecordView(
         if (rows.isEmpty()) {
             val r = offset(rowsCard, base)
             card.color = colors[Ui.C_SURFACE_HIGH]
-            canvas.drawRoundRect(r, Ui.cardRadius(act), Ui.cardRadius(act), card)
+            canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            hint.textSize = Ui.sp(act, 9.5f)
+            hint.textSize = Ui.sp(context, 9.5f)
             val empty = "还没有每日阅读记录"
             canvas.drawText(empty, r.centerX() - hint.measureText(empty) / 2f, r.centerY() + 3 * d, hint)
             return
@@ -461,23 +461,23 @@ open class ReadingRecordView(
             if (top + 36 * d < viewportTop || top > viewportBottom) continue
             val r = RectF(rowsCard.left, top, rowsCard.right, top + 36 * d)
             card.color = colors[Ui.C_SURFACE_HIGH]
-            Ui.drawSurface(act, canvas, r, card, index == 0, index == rows.lastIndex)
+            Ui.drawSurface(context, canvas, r, card, index == 0, index == rows.lastIndex)
 
             val left = r.left + 12 * d
             val right = r.right - 12 * d
             itemText.color = colors[Ui.C_ON_SURFACE]
-            itemText.textSize = Ui.sp(act, 10.5f)
+            itemText.textSize = Ui.sp(context, 10.5f)
             val date = "${day.shortDate} ${day.weekday}"
             canvas.drawText(Ui.ellipsis(itemText, date, right - left), left, r.top + 15 * d, itemText)
 
             itemSmall.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            itemSmall.textSize = Ui.sp(act, 9.5f)
+            itemSmall.textSize = Ui.sp(context, 9.5f)
             val minutes = ReadingDuration.short(day.seconds)
             val chars = if (day.chars > 0) " · ${Ui.wordCountLabel(day.chars)}" else ""
             canvas.drawText("$minutes$chars", left, r.top + 29 * d, itemSmall)
 
             val speed = day.speed
-            itemText.textSize = Ui.sp(act, 10f)
+            itemText.textSize = Ui.sp(context, 10f)
             itemText.color = if (speed != null) colors[Ui.C_PRIMARY] else colors[Ui.C_ON_SURFACE_VARIANT]
             val label = if (speed != null) "$speed 字/分" else "— 字/分"
             canvas.drawText(label, right - itemText.measureText(label), r.top + 15 * d, itemText)
@@ -495,14 +495,14 @@ open class ReadingRecordView(
         for ((index, volume) in volumes.withIndex()) {
             val r = offset(volumeHits[index].first, base)
             card.color = colors[Ui.C_SURFACE_HIGH]
-            Ui.drawSurface(act, canvas, r, card, index == 0, index == volumes.lastIndex)
+            Ui.drawSurface(context, canvas, r, card, index == 0, index == volumes.lastIndex)
             val left = r.left + 12 * d
             val right = r.right - 12 * d
             itemTitle.color = colors[Ui.C_ON_SURFACE]
-            itemTitle.textSize = Ui.sp(act, 12.5f)
+            itemTitle.textSize = Ui.sp(context, 12.5f)
             canvas.drawText(Ui.ellipsis(itemTitle, volume.title, right - left - 16 * d), left, r.top + 17 * d, itemTitle)
             itemSmall.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            itemSmall.textSize = Ui.sp(act, 9.5f)
+            itemSmall.textSize = Ui.sp(context, 9.5f)
             val speed = volume.speed?.toString() ?: "—"
             val meta = "${volume.percent}% · ${ReadingDuration.short(volume.seconds)} · $speed 字/分"
             canvas.drawText(Ui.ellipsis(itemSmall, meta, right - left - 16 * d), left, r.top + 31 * d, itemSmall)
@@ -546,9 +546,9 @@ open class ReadingRecordView(
             }
             MotionEvent.ACTION_MOVE -> {
                 val dy = event.y - downY
-                if (!dragged && abs(dy) > 6 * Ui.unit(act)) dragged = true
+                if (!dragged && abs(dy) > 6 * Ui.unit(context)) dragged = true
                 if (dragged) {
-                    scrollByAmount(dy * act.settings.current.touchGain)
+                    scrollByAmount(dy * host.settings.current.touchGain)
                     downY = event.y
                 }
             }
@@ -566,8 +566,8 @@ open class ReadingRecordView(
         val contentY = screenY - viewportTop + scroll
         val volume = volumeHits.firstOrNull { contentY >= it.first.top && contentY < it.first.bottom }?.second
         if (volume != null) {
-            Haptics.tick(act)
-            act.setScreen(ReadingRecordView(act, volume.title, listOf(volume.name)))
+            Haptics.tick(context)
+            host.setScreen(ReadingRecordView(host, volume.title, listOf(volume.name)))
         }
     }
 
@@ -581,12 +581,12 @@ open class ReadingRecordView(
         var value = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (value == 0f) value = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (value == 0f || !value.isFinite()) return false
-        scrollByAmount(Ui.dp(act, act.settings.current.crownScrollDp(value)))
+        scrollByAmount(Ui.dp(context, host.settings.current.crownScrollDp(value)))
         return true
     }
 
     override fun onBack(): Boolean {
-        act.setScreen(ReadingStatsView(act))
+        host.setScreen(ReadingStatsView(host))
         return true
     }
 }

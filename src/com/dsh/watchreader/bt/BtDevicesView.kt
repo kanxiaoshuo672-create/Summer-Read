@@ -12,17 +12,17 @@ import com.dsh.srbt.BtDeviceInfo
 import com.dsh.srbt.BtEngine
 import com.dsh.srbt.BtPermissions
 import com.dsh.srbt.ConnectionPhase
-import com.dsh.watchreader.MainActivity
 import com.dsh.srbt.TransferTask
 import com.dsh.watchreader.Screen
+import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.placeTransferButton
 import com.dsh.watchreader.transferButton
 import kotlin.math.abs
 
 /** Paired and discovered devices; tap a paired device to connect, an unpaired one to pair. */
-class BtDevicesView(activity: MainActivity) : Screen(activity) {
-    private val engine = BtEngine.get(activity)
+internal class BtDevicesView(host: ScreenHost) : Screen(host) {
+    private val engine = BtEngine.get(context)
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
@@ -39,17 +39,17 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
     private var downY = 0f
     private var scrollStart = 0f
     private var dragging = false
-    private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
-    private val scanButton = transferButton(act, "搜索附近设备", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
+    private val scanButton = transferButton(host, "搜索附近设备", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
         handleScanButton()
     }
-    private val backButton = transferButton(act, "返回", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
-        act.setScreen(BtTransferView(act))
+    private val backButton = transferButton(host, "返回", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+        host.setScreen(BtTransferView(host))
     }
 
     private val listener = object : BtEngine.Listener {
-        override fun onStateChanged(state: BtEngine.EngineState) = refresh()
+        override fun onStateChanged(state: BtEngine.EngineState) { refresh() }
 
         override fun onDevicesChanged(devices: List<BtDeviceInfo>) = refresh()
 
@@ -66,7 +66,7 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
-        unit = minOf(Ui.unit(act), h / 250f)
+        unit = minOf(Ui.unit(context), h / 250f)
         scanRect.set(40 * unit, 50 * unit, w - 40 * unit, 84 * unit)
         listTop = 90 * unit
         listBottom = h - 58 * unit
@@ -78,7 +78,7 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onDraw(canvas: Canvas) {
-        val palette = Ui.palette(act)
+        val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_TITLE * unit
         title.color = palette[Ui.C_ON_SURFACE]
@@ -141,7 +141,7 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onBack(): Boolean {
-        act.setScreen(BtTransferView(act))
+        host.setScreen(BtTransferView(host))
         return true
     }
 
@@ -188,7 +188,7 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
         var delta = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        scroll -= Ui.dp(act, act.settings.current.crownScrollDp(delta))
+        scroll -= Ui.dp(context, host.settings.current.crownScrollDp(delta))
         clampScroll()
         invalidate()
         return true
@@ -196,14 +196,14 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
 
     private fun connect(device: BtDeviceInfo) {
         if (!engine.isAdapterEnabled()) {
-            act.requestEnableBluetooth()
+            host.requestEnableBluetooth()
             return
         }
-        if (BtPermissions.missingForConnect(act).isNotEmpty()) {
-            act.requestBtPermissions()
+        if (BtPermissions.missingForConnect(context).isNotEmpty()) {
+            host.requestBtPermissions()
             return
         }
-        AlertDialog.Builder(act)
+        AlertDialog.Builder(context)
             .setTitle(if (device.bonded) "连接设备" else "配对设备")
             .setMessage("${device.displayName}\n${device.address}")
             .setPositiveButton(if (device.bonded) "连接" else "配对") { _, _ -> doConnect(device) }
@@ -214,25 +214,25 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
     private fun doConnect(device: BtDeviceInfo) {
         if (device.bonded) {
             engine.connect(device.address)
-            Toast.makeText(act, "正在连接 ${device.displayName}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "正在连接 ${device.displayName}", Toast.LENGTH_SHORT).show()
         } else if (engine.createBond(device.address)) {
-            Toast.makeText(act, "正在配对，完成后再次点按连接", Toast.LENGTH_LONG).show()
+            Toast.makeText(context, "正在配对，完成后再次点按连接", Toast.LENGTH_LONG).show()
         }
     }
 
     private fun handleScanButton() {
         val state = engine.snapshot()
         if (!state.adapterAvailable) {
-            Toast.makeText(act, "此设备没有蓝牙", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "此设备没有蓝牙", Toast.LENGTH_SHORT).show()
             return
         }
         if (!state.adapterEnabled) {
-            act.requestEnableBluetooth()
+            host.requestEnableBluetooth()
             return
         }
-        if (BtPermissions.missingForScan(act).isNotEmpty()) {
-            Toast.makeText(act, BtPermissions.humanMessage(BtPermissions.missingForScan(act)), Toast.LENGTH_LONG).show()
-            act.requestBtPermissions()
+        if (BtPermissions.missingForScan(context).isNotEmpty()) {
+            Toast.makeText(context, BtPermissions.humanMessage(BtPermissions.missingForScan(context)), Toast.LENGTH_LONG).show()
+            host.requestBtPermissions()
             return
         }
         if (state.scanning) engine.cancelScan() else engine.scan()
@@ -240,13 +240,13 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
     }
 
     private fun refresh() {
-        act.runOnUiThread {
-            if (act.screen !== this) return@runOnUiThread
+        post {
+            if (host.currentScreen !== this) return@post
             rows = engine.devices()
             val state = engine.snapshot()
             scanButton.text = when {
                 !state.adapterEnabled -> "开启蓝牙"
-                BtPermissions.missingForScan(act).isNotEmpty() -> "授权蓝牙"
+                BtPermissions.missingForScan(context).isNotEmpty() -> "授权蓝牙"
                 state.scanning -> "停止搜索"
                 else -> "搜索附近设备"
             }

@@ -13,15 +13,15 @@ import com.dsh.watchreader.viewmodel.BookmarksViewModel.BookGroup
 import kotlin.math.abs
 
 /** 全局书签按书籍分组；点击跳转，长按两次删除。 */
-open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
-    private val model = screenModel { BookmarksViewModel(activity.repository.catalog, activity.repository.bookmarks) }
+internal open class AllBookmarksView(host: ScreenHost) : Screen(host) {
+    private val model = screenModel { BookmarksViewModel(host.catalog, host.bookmarks) }
 
-    private val title = textPaint(Ui.headlineSize(act), Ui.TITLE_FACE)
-    private val small = textPaint(Ui.sp(act, 10.5f), Ui.BODY_FACE)
-    private val bookLabel = textPaint(Ui.sp(act, 9.5f), Ui.LABEL_FACE)
-    private val chapterTitle = textPaint(Ui.sp(act, 13f), Ui.LABEL_FACE)
-    private val snippet = textPaint(Ui.sp(act, 10f), Ui.BODY_FACE)
-    private val button = textPaint(Ui.sp(act, 10f), Ui.LABEL_FACE)
+    private val title = textPaint(Ui.headlineSize(context), Ui.TITLE_FACE)
+    private val small = textPaint(Ui.sp(context, 10.5f), Ui.BODY_FACE)
+    private val bookLabel = textPaint(Ui.sp(context, 9.5f), Ui.LABEL_FACE)
+    private val chapterTitle = textPaint(Ui.sp(context, 13f), Ui.LABEL_FACE)
+    private val snippet = textPaint(Ui.sp(context, 10f), Ui.BODY_FACE)
+    private val button = textPaint(Ui.sp(context, 10f), Ui.LABEL_FACE)
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val handler = Handler(Looper.getMainLooper())
 
@@ -52,7 +52,7 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
             delete(group.name, bookmark)
         } else {
             armedIndex = downIndex
-            Haptics.warning(act)
+            Haptics.warning(context)
             handler.removeCallbacks(clearArmed)
             handler.postDelayed(clearArmed, Ui.CONFIRM_TIMEOUT_MS)
             invalidate()
@@ -78,7 +78,7 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         listTop = 56 * d
         listBottom = h - 10 * d
         rowHeight = 66 * d
@@ -91,9 +91,9 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
     private fun maxScroll() = (listSize() * (rowHeight + gap) - (listBottom - listTop)).toInt().coerceAtLeast(0)
 
     override fun onDraw(canvas: Canvas) {
-        val colors = Ui.palette(act)
+        val colors = Ui.palette(context)
         canvas.drawColor(colors[Ui.C_BG])
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         val w = width.toFloat()
         val pad = 24 * d
         val group = selectedGroup
@@ -103,9 +103,9 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
         if (group != null) {
             button.color = colors[Ui.C_PRIMARY]
             canvas.drawText("‹ 返回", pad, 26 * d, button)
-            title.textSize = Ui.sp(act, 12f)
+            title.textSize = Ui.sp(context, 12f)
         } else {
-            title.textSize = Ui.headlineSize(act)
+            title.textSize = Ui.headlineSize(context)
         }
         val titleWidth = title.measureText(heading)
         val titleX = if (group != null) w - pad - titleWidth else (w - titleWidth) / 2
@@ -121,9 +121,9 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
             val empty = "还没有书签"
             val tip = "阅读菜单 → 书签 → 添加当前位置"
             canvas.drawText(empty, (w - small.measureText(empty)) / 2, listTop + 44 * d, small)
-            small.textSize = Ui.sp(act, 9.5f)
+            small.textSize = Ui.sp(context, 9.5f)
             canvas.drawText(tip, (w - small.measureText(tip)) / 2, listTop + 62 * d, small)
-            small.textSize = Ui.sp(act, 10.5f)
+            small.textSize = Ui.sp(context, 10.5f)
         } else {
             for (index in 0 until listSize()) {
                 val y = listTop - scroll + index * (rowHeight + gap)
@@ -133,12 +133,12 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
             }
         }
         canvas.restore()
-        Ui.drawScrollBlur(canvas, 0f, listTop, w, listBottom, colors[Ui.C_BG], scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(act))
+        Ui.drawScrollBlur(canvas, 0f, listTop, w, listBottom, colors[Ui.C_BG], scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(context))
     }
 
     private fun drawCard(canvas: Canvas, colors: IntArray, d: Float, y: Float) {
-        card.color = Ui.cardColor(act, colors)
-        val radius = Ui.cardRadius(act)
+        card.color = Ui.cardColor(context, colors)
+        val radius = Ui.cardRadius(context)
         canvas.drawRoundRect(24 * d, y, width - 24 * d, y + rowHeight, radius, radius, card)
     }
 
@@ -165,7 +165,7 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
         canvas.clipRect(24 * d, y, width - 24 * d, y + rowHeight)
 
         val armed = index == armedIndex
-        small.textSize = Ui.sp(act, 10f)
+        small.textSize = Ui.sp(context, 10f)
         small.typeface = Ui.LABEL_FACE
         val right = if (armed) "再长按删除" else "${bookmark.percent}%"
         small.color = colors[if (armed) Ui.C_ERROR else Ui.C_PRIMARY]
@@ -185,7 +185,7 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
         snippet.color = colors[Ui.C_ON_SURFACE_VARIANT]
         canvas.drawText(Ui.ellipsis(snippet, bookmark.snippet, textWidth), textLeft, y + 55 * d, snippet)
         small.typeface = Ui.BODY_FACE
-        small.textSize = Ui.sp(act, 10.5f)
+        small.textSize = Ui.sp(context, 10.5f)
         canvas.restore()
     }
 
@@ -198,7 +198,7 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        val d = Ui.unit(act)
+        val d = Ui.unit(context)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 handler.removeCallbacks(longPress)
@@ -216,7 +216,7 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
                     handler.removeCallbacks(longPress)
                 }
                 if (dragged) {
-                    scrollByAmount(dy * act.settings.current.touchGain)
+                    scrollByAmount(dy * host.settings.current.touchGain)
                     downY = event.y
                 }
             }
@@ -250,21 +250,21 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
 
     private fun open(name: String, bookmark: Bookmark) {
         if (!model.bookExists(name)) {
-            Toast.makeText(act, "书籍已不在书架", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "书籍已不在书架", Toast.LENGTH_SHORT).show()
             model.refresh()
             invalidate()
             return
         }
-        act.openBookAt(name, bookmark.chapter, bookmark.offset)
+        host.openBookAt(name, bookmark.chapter, bookmark.offset)
     }
 
     private fun delete(name: String, bookmark: Bookmark) {
         model.remove(name, bookmark)
-        Haptics.warning(act)
+        Haptics.warning(context)
         armedIndex = -1
         handler.removeCallbacks(clearArmed)
         invalidate()
-        Toast.makeText(act, "已删除书签", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, "已删除书签", Toast.LENGTH_SHORT).show()
     }
 
     private fun scrollByAmount(amount: Float) {
@@ -277,7 +277,7 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
         var value = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (value == 0f) value = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (value == 0f || !value.isFinite()) return false
-        scrollByAmount(Ui.dp(act, act.settings.current.crownScrollDp(value)))
+        scrollByAmount(Ui.dp(context, host.settings.current.crownScrollDp(value)))
         return true
     }
 
@@ -296,7 +296,7 @@ open class AllBookmarksView(activity: MainActivity) : Screen(activity) {
             scroll = groupScroll.coerceIn(0, maxScroll())
             invalidate()
         } else {
-            act.showLibrary()
+            host.showLibrary()
         }
         return true
     }
