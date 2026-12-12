@@ -82,6 +82,7 @@ class BtEngine private constructor(context: Context) {
 
         override fun onTaskChanged(task: TransferTask) {
             notifyTasks()
+            connections.setTransferActive(fileManager.hasActiveTransfer())
         }
 
         override fun onTransferCompleted(task: TransferTask) {
@@ -137,6 +138,7 @@ class BtEngine private constructor(context: Context) {
         override fun onConnected(connection: PeerConnection) {
             manualDisconnect = false
             reconnectAttempts = 0
+            connections.setReconnecting(false)
             reconnectFuture?.cancel(false)
             reconnectFuture = null
             lastPeerAddress = connection.peer.address
@@ -583,6 +585,7 @@ class BtEngine private constructor(context: Context) {
         reconnectAttempts++
         reconnectFuture?.cancel(false)
         val address = lastPeerAddress ?: return
+        connections.setReconnecting(true)
         reconnectFuture = scheduler.schedule({
             if (connections.current == null && state.adapterEnabled) {
                 connect(address)

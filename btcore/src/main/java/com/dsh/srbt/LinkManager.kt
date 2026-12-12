@@ -16,10 +16,12 @@ import android.os.ParcelUuid
 import android.util.Log
 import java.io.IOException
 import java.util.UUID
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * One connection layer for every supported transport.
@@ -55,9 +57,24 @@ class LinkManager(
 
     private val appContext = context.applicationContext
     private val tag = "SummerLink"
-    private val pool = Executors.newCachedThreadPool { runnable ->
-        Thread(runnable, "srbt-link").apply { isDaemon = true }
+
+    /** 每个监听 socket 一个常驻接受线程（最多 2 个 L2CAP + 2 个 RFCOMM）。 */
+    private val acceptPool = Executors.newFixedThreadPool(4) { runnable ->
+        Thread(runnable, "srbt-accept").apply { isDaemon = true }
     }
+
+    /**
+     * 拨号与握手的工作线程有界：旧实现用 CachedThreadPool，持续拒绝/重连时会无限
+     * 建线程。队列满时拒绝新任务并关闭 socket，而不是继续堆积。
+     */
+    private val workPool = ThreadPoolExecutor(
+        1,
+        6,
+        30L,
+        TimeUnit.SECONDS,
+        ArrayBlockingQueue(16),
+    ) { runnable -> Thread(runnable, "srbt-work").apply { isDaemon = true } }
+
     private val handshakeManager = HandshakeManager(
         identity = BtHandshakeIdentity(identity),
         peers = peers,
@@ -93,34 +110,38 @@ class LinkManager(
         ),
     ).associateBy { it.channel }
     private val lock = Any()
-    private val pending = mutableListOf<PeerConnection>()
     private val l2capServers = mutableListOf<Pair<BluetoothServerSocket, LinkChannel>>()
     private val rfcommServers = mutableListOf<Pair<BluetoothServerSocket, LinkChannel>>()
 
     /** BLE devices from the latest scan, including the [BluetoothDevice] with its address type. */
     private val scanDevices = ConcurrentHashMap<String, BluetoothDevice>()
     private val discovered = ConcurrentHashMap<String, BtDeviceInfo>()
-    private val connectGeneration = AtomicInteger(0)
+
+    private val connections = ConnectionCoordinator(
+        host = host,
+        listening = { listening },
+        accepting = { !stopping },
+        log = { Log.w(tag, it) },
+    )
 
     @Volatile private var gattServer: GattServerChannel? = null
     @Volatile private var securePsm = 0
     @Volatile private var insecurePsm = 0
     @Volatile private var caps = 0
     @Volatile private var listening = false
-    @Volatile private var connecting = false
     /** 最近一次主动拨号握手失败的原因；只用于把安全失败如实告诉用户。 */
     @Volatile private var lastHandshakeError: String? = null
     @Volatile private var scanning = false
-    @Volatile private var active: PeerConnection? = null
-    @Volatile private var phase = ConnectionPhase.IDLE
     @Volatile private var stopping = false
     @Volatile private var advertiseCallback: AdvertiseCallback? = null
     @Volatile private var scanCallback: ScanCallback? = null
 
     val isListening: Boolean get() = listening
     val isScanning: Boolean get() = scanning
-    val current: PeerConnection? get() = active
-    val currentPhase: ConnectionPhase get() = phase
+    val current: PeerConnection? get() = connections.active
+    val currentPhase: ConnectionPhase get() = connections.phase
+    /** 仅供同模块的诊断/测试读取的连接状态机快照。 */
+    internal val linkState: LinkState get() = connections.state
 
     private val adapter: BluetoothAdapter?
         get() = (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -218,15 +239,14 @@ class LinkManager(
             stopping = false
         }
         startAdvertising(securePsm, insecurePsm, caps)
-        l2capServers.toList().forEach { (server, channel) -> pool.execute { acceptLoop(server, channel) } }
-        rfcommServers.toList().forEach { (server, channel) -> pool.execute { acceptLoop(server, channel) } }
+        l2capServers.toList().forEach { (server, channel) -> acceptPool.execute { acceptLoop(server, channel) } }
+        rfcommServers.toList().forEach { (server, channel) -> acceptPool.execute { acceptLoop(server, channel) } }
         Log.i(tag, "listening channels=${describeChannels()} psm=$securePsm/$insecurePsm")
-        updatePhase(if (active != null) ConnectionPhase.CONNECTED else ConnectionPhase.LISTENING)
+        connections.refreshPhase()
         return true
     }
 
     fun stopListening() {
-        val waiting: List<PeerConnection>
         synchronized(lock) {
             listening = false
             stopAdvertising()
@@ -239,14 +259,9 @@ class LinkManager(
             securePsm = 0
             insecurePsm = 0
             caps = 0
-            waiting = pending.toList()
-            pending.clear()
         }
-        waiting.forEach {
-            it.sendBusy("已停止等待连接")
-            it.close()
-        }
-        if (active == null) updatePhase(ConnectionPhase.IDLE)
+        connections.closePending("已停止等待连接")
+        connections.refreshPhase()
     }
 
     /** Human-readable list of the channels this device currently accepts. */
@@ -293,6 +308,7 @@ class LinkManager(
 
             override fun onScanFailed(errorCode: Int) {
                 scanning = false
+                connections.markScanning(false)
                 Log.w(tag, "BLE scan failed: $errorCode")
                 host.onError("BLE 搜索失败（$errorCode）")
             }
@@ -304,6 +320,7 @@ class LinkManager(
             scanner.startScan(null, settings, callback)
             scanCallback = callback
             scanning = true
+            connections.markScanning(true)
             true
         } catch (error: SecurityException) {
             host.onError("缺少蓝牙搜索权限")
@@ -321,6 +338,7 @@ class LinkManager(
         val callback = scanCallback
         scanCallback = null
         runCatching { adapter?.bluetoothLeScanner?.stopScan(callback) }
+        connections.markScanning(false)
     }
 
     /**
@@ -386,18 +404,21 @@ class LinkManager(
             host.onError("蓝牙未开启")
             return
         }
-        val existing = active
+        val existing = current
         if (existing != null) {
             if (existing.peer.address.equals(request.address, ignoreCase = true)) return
             disconnect("切换到其他设备")
         }
-        connectGeneration.incrementAndGet()
-        val generation = connectGeneration.get()
+        val generation = connections.beginConnect()
         lastHandshakeError = null
-        connecting = true
-        updatePhase(ConnectionPhase.CONNECTING)
         host.onProgress("准备连接 ${request.displayName}…")
-        pool.execute { runLadder(request, generation) }
+        try {
+            workPool.execute { runLadder(request, generation) }
+        } catch (_: RejectedExecutionException) {
+            Log.w(tag, "connect rejected: worker pool saturated")
+            connections.finishConnect()
+            host.onError("连接任务繁忙，请稍后重试")
+        }
     }
 
     private fun runLadder(request: BtDeviceInfo, generation: Int) {
@@ -425,15 +446,14 @@ class LinkManager(
             }
         }
         if (queue.isEmpty()) {
-            connecting = false
+            connections.finishConnect()
             host.onError("没有可用通道：请先配对，或在手表打开「蓝牙传书」后搜索附近设备")
-            updatePhase(if (listening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE)
             return
         }
         val failures = mutableListOf<String>()
         var index = 0
         try {
-            while (queue.isNotEmpty() && generation == connectGeneration.get()) {
+            while (queue.isNotEmpty() && connections.isCurrent(generation)) {
                 val channel = queue.removeFirst()
                 val transport = transports[channel]
                 if (transport == null) {
@@ -449,14 +469,14 @@ class LinkManager(
                     null
                 }
                 if (connection != null) {
-                    val won = addCandidate(connection, generation)
+                    val won = connections.addCandidate(connection, generation)
                     if (won) {
                         lastHandshakeError = null
                         host.onProgress("已通过 ${connection.channel.label} 连接")
                     }
                     // Either this channel won, another candidate won, or the dial was cancelled:
                     // in every case the ladder must stop instead of opening more channels.
-                    if (won || active != null || generation != connectGeneration.get()) return
+                    if (won || current != null || !connections.isCurrent(generation)) return
                 }
                 failures += channel.short
                 if (queue.isEmpty() && !bleReady) {
@@ -469,14 +489,9 @@ class LinkManager(
                 }
             }
         } finally {
-            if (generation == connectGeneration.get()) {
-                connecting = false
-                if (active == null) {
-                    updatePhase(if (listening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE)
-                }
-            }
+            if (connections.isCurrent(generation)) connections.finishConnect()
         }
-        if (generation != connectGeneration.get()) return
+        if (!connections.isCurrent(generation)) return
         val securityDetail = lastHandshakeError
         val reason = if (failures.isEmpty()) "连接已取消" else buildString {
             append("连接失败（").append(failures.joinToString("、")).append("）")
@@ -516,18 +531,27 @@ class LinkManager(
             }
         }
 
+    /**
+     * 文件传输开始/结束：只更新连接状态机（CONNECTED ↔ TRANSFERRING），
+     * 对外的 [ConnectionPhase] 仍是 CONNECTED，不改变用户可见文案。
+     */
+    fun setTransferActive(active: Boolean) = connections.markTransferActive(active)
+
+    /** 自动重连排队/取消/成功：状态机记录 RECONNECTING，不改写对外 phase。 */
+    fun setReconnecting(reconnecting: Boolean) = connections.markReconnecting(reconnecting)
+
     /** 用户接受文件/显式确认后，把当前身份从“未确认”提升为可信。 */
     fun trustCurrentPeer(): Boolean {
-        val current = active ?: return false
-        if (current.security == PeerSecurity.LEGACY) return false
-        if (!peers.trust(current.peer.deviceId)) return false
-        current.markTrusted()
+        val connection = current ?: return false
+        if (connection.security == PeerSecurity.LEGACY) return false
+        if (!peers.trust(connection.peer.deviceId)) return false
+        connection.markTrusted()
         return true
     }
 
     fun revokePeer(deviceId: String): Boolean {
         val revoked = peers.revoke(deviceId)
-        if (revoked && active?.peer?.deviceId == deviceId) disconnect("已撤销该设备的信任")
+        if (revoked && current?.peer?.deviceId == deviceId) disconnect("已撤销该设备的信任")
         return revoked
     }
 
@@ -544,150 +568,33 @@ class LinkManager(
             } catch (_: SecurityException) {
                 break
             }
-            pool.execute {
-                val connection = openConnection(SocketLinkStream(socket), channel, dialer = false)
-                if (connection == null) runCatching { socket.close() }
-                else addCandidate(connection, null)
-            }
+            val stream = SocketLinkStream(socket)
+            if (!submitHandshake(stream, channel)) runCatching { socket.close() }
         }
     }
 
     private fun onGattStream(stream: GattStream) {
-        pool.execute {
-            val connection = openConnection(stream, LinkChannel.BLE_GATT, dialer = false)
-            if (connection != null) addCandidate(connection, null)
-        }
+        submitHandshake(stream, LinkChannel.BLE_GATT)
     }
 
-    private fun addCandidate(connection: PeerConnection, generation: Int?): Boolean {
-        synchronized(lock) {
-            if (stopping || (generation != null && generation != connectGeneration.get())) {
-                connection.close()
-                return false
-            }
-            pending.add(connection)
-            updatePhaseIfNeededLocked()
-        }
+    /**
+     * 被动接入的握手放到有界工作池；池满时直接关闭流，不无限等待也不建新线程。
+     */
+    private fun submitHandshake(stream: LinkStream, channel: LinkChannel): Boolean =
         try {
-            Thread.sleep(BtConstants.SETTLE_MS)
-        } catch (_: InterruptedException) {
-            // Fall through and let settle decide.
-        }
-        settlePending()
-        return synchronized(lock) { active === connection }
-    }
-
-    private fun settlePending() {
-        var winner: PeerConnection? = null
-        val losers = mutableListOf<PeerConnection>()
-        var empty = false
-        synchronized(lock) {
-            if (pending.isEmpty()) {
-                empty = true
-            } else {
-                val index = chooseBest(pending)
-                val pick = pending[index]
-                val rest = pending.filterIndexed { i, _ -> i != index }
-                pending.clear()
-                val current = active
-                if (current == null) {
-                    active = pick
-                    winner = pick
-                    losers += rest
-                } else if (current.isOpen && (!host.canReplaceActive() || !prefersNew(pick, current))) {
-                    losers += rest
-                    losers += pick
-                } else {
-                    active = null
-                    current.close()
-                    active = pick
-                    winner = pick
-                    losers += rest
-                }
+            workPool.execute {
+                val connection = openConnection(stream, channel, dialer = false)
+                if (connection == null) runCatching { stream.close() }
+                else connections.addCandidate(connection, null)
             }
+            true
+        } catch (_: RejectedExecutionException) {
+            Log.w(tag, "handshake rejected: worker pool saturated on $channel")
+            false
         }
-        if (empty) {
-            updatePhaseIfNeeded()
-            return
-        }
-        losers.forEach {
-            it.sendBusy("已有连接")
-            it.close()
-        }
-        val selected = winner ?: run {
-            updatePhaseIfNeeded()
-            return
-        }
-        if (!selected.isOpen) {
-            updatePhaseIfNeeded()
-            return
-        }
-        updatePhase(ConnectionPhase.CONNECTED)
-        host.onConnected(selected)
-        startReader(selected)
-    }
-
-    private fun chooseBest(list: List<PeerConnection>): Int {
-        var best = 0
-        for (index in 1 until list.size) {
-            val candidate = list[index]
-            val current = list[best]
-            val compare = candidate.key.compareTo(current.key)
-            if (compare < 0 || (compare == 0 && candidate.channel.rank < current.channel.rank)) best = index
-        }
-        return best
-    }
-
-    private fun prefersNew(candidate: PeerConnection, current: PeerConnection): Boolean {
-        val compare = candidate.key.compareTo(current.key)
-        return compare < 0 || (compare == 0 && candidate.channel.rank < current.channel.rank)
-    }
-
-    private fun startReader(connection: PeerConnection) {
-        connection.startReader(
-            { frame ->
-                when (frame.type) {
-                    MessageType.PING -> connection.send(MessageType.PONG, ByteArray(0))
-                    MessageType.PONG -> Unit
-                    else -> host.onFrame(connection, frame)
-                }
-            },
-            { _ ->
-                val wasActive = synchronized(lock) {
-                    if (active === connection) {
-                        active = null
-                        true
-                    } else {
-                        pending.remove(connection)
-                        false
-                    }
-                }
-                if (wasActive) {
-                    updatePhase(if (listening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE)
-                    host.onDisconnected("${connection.channel.label} 连接已断开")
-                }
-            },
-        )
-    }
 
     fun disconnect(reason: String = "已断开连接") {
-        connectGeneration.incrementAndGet()
-        val old: PeerConnection?
-        val oldPending: List<PeerConnection>
-        synchronized(lock) {
-            old = active
-            active = null
-            oldPending = pending.toList()
-            pending.clear()
-        }
-        old?.close()
-        oldPending.forEach {
-            it.sendBusy("连接已断开")
-            it.close()
-        }
-        connecting = false
-        updatePhase(if (listening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE)
-        if (old != null) host.onDisconnected(reason)
+        connections.disconnect(reason)
     }
 
     fun shutdown() {
@@ -695,7 +602,8 @@ class LinkManager(
         disconnect("应用已关闭")
         stopScan()
         stopListening()
-        pool.shutdownNow()
+        acceptPool.shutdownNow()
+        workPool.shutdownNow()
     }
 
     // ------------------------------------------------------------------ advertising
@@ -743,25 +651,4 @@ class LinkManager(
 
     // ------------------------------------------------------------------ state
 
-    private fun updatePhase(next: ConnectionPhase) {
-        phase = next
-        host.onPhase(next, active?.peer)
-    }
-
-    private fun updatePhaseIfNeeded() {
-        val next = when {
-            active != null -> ConnectionPhase.CONNECTED
-            pending.isNotEmpty() || connecting -> ConnectionPhase.HANDSHAKING
-            listening -> ConnectionPhase.LISTENING
-            else -> ConnectionPhase.IDLE
-        }
-        updatePhase(next)
-    }
-
-    private fun updatePhaseIfNeededLocked() {
-        if (active != null) phase = ConnectionPhase.CONNECTED
-        else if (pending.isNotEmpty() || connecting) phase = ConnectionPhase.HANDSHAKING
-        else if (listening) phase = ConnectionPhase.LISTENING
-        else phase = ConnectionPhase.IDLE
-    }
 }

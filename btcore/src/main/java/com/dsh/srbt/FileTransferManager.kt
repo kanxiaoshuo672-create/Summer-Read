@@ -264,26 +264,29 @@ class FileTransferManager(
         releaseWakeIfIdle()
     }
 
-    /** Re-queues a failed or paused send; resume is always re-negotiated with the receiver. */
+    /**
+     * Re-queues a failed or paused send; resume is always re-negotiated with the receiver.
+     * 具体“能不能重试、失败原因”由 [TransferRecoveryManager] 判断。
+     */
     fun retryTask(taskId: String) {
         val task = store.get(taskId) ?: return
-        when (task.direction) {
-            TaskDirection.SEND -> {
-                if (task.localPath == null || !File(task.localPath).isFile) {
-                    updateTask(taskId) { it.copy(state = TaskState.FAILED, error = "源文件已不可用") }
-                    return
-                }
-                if (task.sha256.length != 64 || task.size < 0) {
-                    updateTask(taskId) {
-                        it.copy(state = TaskState.FAILED, error = "上次准备未完成，请重新选择文件发送")
-                    }
-                    return
-                }
+        if (task.direction == TaskDirection.RECEIVE) {
+            updateTask(taskId) { it.copy(state = TaskState.INTERRUPTED, error = null) }
+            return
+        }
+        val sourceAvailable = task.localPath?.let { File(it).isFile } == true
+        when (TransferRecoveryManager.retryAction(task, sourceAvailable)) {
+            TransferRecoveryManager.RetryAction.REQUEUE -> {
                 updateTask(taskId) { it.copy(state = TaskState.QUEUED, error = null) }
                 enqueueSend(taskId)
             }
-            TaskDirection.RECEIVE ->
-                updateTask(taskId) { it.copy(state = TaskState.INTERRUPTED, error = null) }
+            TransferRecoveryManager.RetryAction.FAIL_SOURCE_MISSING ->
+                updateTask(taskId) { it.copy(state = TaskState.FAILED, error = "源文件已不可用") }
+            TransferRecoveryManager.RetryAction.FAIL_NOT_PREPARED ->
+                updateTask(taskId) {
+                    it.copy(state = TaskState.FAILED, error = "上次准备未完成，请重新选择文件发送")
+                }
+            TransferRecoveryManager.RetryAction.IGNORE -> Unit
         }
     }
 
@@ -291,19 +294,11 @@ class FileTransferManager(
     fun resumeQueuedSends(): Boolean {
         val current = connection ?: return false
         if (!TransferAcceptPolicy.canAutoResumeSend(current.encrypted)) return false
-        store.all()
-            .filter {
-                it.direction == TaskDirection.SEND &&
-                    (it.state == TaskState.QUEUED || it.state == TaskState.INTERRUPTED)
-            }
-            .forEach { enqueueSend(it.id) }
+        TransferRecoveryManager.resumableSends(store.all()).forEach { enqueueSend(it.id) }
         return true
     }
 
-    fun hasPendingSends(): Boolean = store.all().any {
-        it.direction == TaskDirection.SEND &&
-            (it.state == TaskState.QUEUED || it.state == TaskState.INTERRUPTED)
-    }
+    fun hasPendingSends(): Boolean = TransferRecoveryManager.resumableSends(store.all()).isNotEmpty()
 
     fun shutdown() {
         running = false
