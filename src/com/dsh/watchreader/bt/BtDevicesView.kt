@@ -1,0 +1,255 @@
+package com.dsh.watchreader.bt
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.text.TextPaint
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.widget.Toast
+import com.dsh.srbt.BtDeviceInfo
+import com.dsh.srbt.BtEngine
+import com.dsh.srbt.BtPermissions
+import com.dsh.srbt.ConnectionPhase
+import com.dsh.watchreader.MainActivity
+import com.dsh.srbt.TransferTask
+import com.dsh.watchreader.Screen
+import com.dsh.watchreader.Ui
+import com.dsh.watchreader.placeTransferButton
+import com.dsh.watchreader.transferButton
+import kotlin.math.abs
+
+/** Paired and discovered devices; tap a paired device to connect, an unpaired one to pair. */
+class BtDevicesView(activity: MainActivity) : Screen(activity) {
+    private val engine = BtEngine.get(activity)
+    private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
+    private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
+    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
+    private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val scanRect = RectF()
+    private val backRect = RectF()
+    private var unit = 0f
+    private var listTop = 0f
+    private var listBottom = 0f
+    private var rowHeight = 0f
+    private var scroll = 0f
+    private var rows: List<BtDeviceInfo> = emptyList()
+
+    private var downY = 0f
+    private var scrollStart = 0f
+    private var dragging = false
+    private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+
+    private val scanButton = transferButton(act, "搜索附近设备", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
+        handleScanButton()
+    }
+    private val backButton = transferButton(act, "返回", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+        act.setScreen(BtTransferView(act))
+    }
+
+    private val listener = object : BtEngine.Listener {
+        override fun onStateChanged(state: BtEngine.EngineState) = refresh()
+
+        override fun onDevicesChanged(devices: List<BtDeviceInfo>) = refresh()
+
+        override fun onTasksChanged(tasks: List<TransferTask>) = Unit
+    }
+
+    override fun onShown() {
+        engine.addListener(listener)
+        refresh()
+    }
+
+    override fun onResume() = refresh()
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
+        val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
+        unit = minOf(Ui.unit(act), h / 250f)
+        scanRect.set(40 * unit, 54 * unit, w - 40 * unit, 90 * unit)
+        listTop = 98 * unit
+        listBottom = h - 62 * unit
+        rowHeight = 58 * unit
+        backRect.set(w * .28f, h - 50 * unit, w * .72f, h - 12 * unit)
+        scanButton.placeTransferButton(scanRect, unit, 12f)
+        backButton.placeTransferButton(backRect, unit, 12f)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val palette = Ui.palette(act)
+        canvas.drawColor(palette[Ui.C_BG])
+        title.textSize = Ui.T_TITLE * unit
+        title.color = palette[Ui.C_ON_SURFACE]
+        canvas.drawText("选择设备", (width - title.measureText("选择设备")) / 2f, 30 * unit, title)
+        small.textSize = 9.5f * unit
+        small.color = palette[Ui.C_ON_SURFACE_VARIANT]
+        val subtitle = when {
+            !engine.snapshot().adapterEnabled -> "蓝牙未开启"
+            engine.snapshot().scanning -> "正在搜索附近设备…"
+            else -> "点已配对设备连接，未配对设备先配对"
+        }
+        canvas.drawText(Ui.ellipsis(small, subtitle, width - 40 * unit), 20 * unit, 47 * unit, small)
+
+        clampScroll()
+        canvas.save()
+        canvas.clipRect(0f, listTop, width.toFloat(), listBottom)
+        if (rows.isEmpty()) {
+            namePaint.textSize = 11 * unit
+            namePaint.color = palette[Ui.C_ON_SURFACE_VARIANT]
+            canvas.drawText("没有找到设备", (width - namePaint.measureText("没有找到设备")) / 2f, listTop + 42 * unit, namePaint)
+            canvas.drawText(
+                "请确认手机已打开蓝牙传书",
+                (width - namePaint.measureText("请确认手机已打开蓝牙传书")) / 2f,
+                listTop + 62 * unit,
+                namePaint,
+            )
+        } else {
+            rows.forEachIndexed { index, device ->
+                val top = listTop + index * rowHeight - scroll
+                if (top > listBottom || top + rowHeight < listTop) return@forEachIndexed
+                card.color = palette[Ui.C_SURFACE]
+                canvas.drawRoundRect(
+                    14 * unit, top + 2 * unit, width - 14 * unit, top + rowHeight - 4 * unit,
+                    16 * unit, 16 * unit, card,
+                )
+                namePaint.textSize = 12.5f * unit
+                namePaint.color = palette[Ui.C_ON_SURFACE]
+                canvas.drawText(
+                    Ui.ellipsis(namePaint, device.displayName, width - 100 * unit),
+                    26 * unit, top + 21 * unit, namePaint,
+                )
+                small.textSize = 9f * unit
+                small.color = palette[Ui.C_ON_SURFACE_VARIANT]
+                val state = if (device.bonded) "已配对" else "未配对 · 点按配对"
+                canvas.drawText(
+                    Ui.ellipsis(small, "${device.address} · $state", width - 100 * unit),
+                    26 * unit, top + 39 * unit, small,
+                )
+                val phase = engine.snapshot().phase
+                if (phase == ConnectionPhase.CONNECTING || phase == ConnectionPhase.HANDSHAKING) {
+                    small.color = palette[Ui.C_PRIMARY]
+                    canvas.drawText("连接中…", width - 72 * unit, top + 28 * unit, small)
+                }
+            }
+        }
+        canvas.restore()
+    }
+
+    override fun onBack(): Boolean {
+        act.setScreen(BtTransferView(act))
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        engine.removeListener(listener)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downY = event.y
+                scrollStart = scroll
+                dragging = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (abs(event.y - downY) > touchSlop) dragging = true
+                if (dragging) {
+                    scroll = scrollStart - (event.y - downY)
+                    clampScroll()
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!dragging && event.y in listTop..listBottom) {
+                    val index = ((event.y - listTop + scroll) / rowHeight).toInt()
+                    rows.getOrNull(index)?.let(::connect)
+                }
+                dragging = false
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun handleRotary(event: MotionEvent): Boolean {
+        if (event.action != MotionEvent.ACTION_SCROLL) return false
+        var delta = event.getAxisValue(MotionEvent.AXIS_SCROLL)
+        if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        if (delta == 0f || !delta.isFinite()) return false
+        scroll -= Ui.dp(act, act.settings.current.crownScrollDp(delta))
+        clampScroll()
+        invalidate()
+        return true
+    }
+
+    private fun connect(device: BtDeviceInfo) {
+        if (!engine.isAdapterEnabled()) {
+            act.requestEnableBluetooth()
+            return
+        }
+        if (BtPermissions.missingForConnect(act).isNotEmpty()) {
+            act.requestBtPermissions()
+            return
+        }
+        if (!device.bonded) {
+            if (engine.createBond(device.address)) {
+                Toast.makeText(act, "正在配对，完成后再次点按连接", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        engine.connect(device.address)
+        Toast.makeText(act, "正在连接 ${device.displayName}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun handleScanButton() {
+        val state = engine.snapshot()
+        if (!state.adapterAvailable) {
+            Toast.makeText(act, "此设备没有蓝牙", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!state.adapterEnabled) {
+            act.requestEnableBluetooth()
+            return
+        }
+        if (BtPermissions.missingForScan(act).isNotEmpty()) {
+            Toast.makeText(act, BtPermissions.humanMessage(BtPermissions.missingForScan(act)), Toast.LENGTH_LONG).show()
+            act.requestBtPermissions()
+            return
+        }
+        if (state.scanning) engine.cancelScan() else engine.scan()
+        refresh()
+    }
+
+    private fun refresh() {
+        act.runOnUiThread {
+            if (act.screen !== this) return@runOnUiThread
+            rows = engine.devices()
+            val state = engine.snapshot()
+            scanButton.text = when {
+                !state.adapterEnabled -> "开启蓝牙"
+                BtPermissions.missingForScan(act).isNotEmpty() -> "授权蓝牙"
+                state.scanning -> "停止搜索"
+                else -> "搜索附近设备"
+            }
+            clampScroll()
+            invalidate()
+        }
+    }
+
+    private fun clampScroll() {
+        val max = (rows.size * rowHeight - (listBottom - listTop)).coerceAtLeast(0f)
+        scroll = scroll.coerceIn(0f, max)
+    }
+
+    private object MeasureSpec {
+        fun getSize(spec: Int): Int = android.view.View.MeasureSpec.getSize(spec)
+    }
+}

@@ -188,6 +188,9 @@ open class LibraryView(a: MainActivity) : Screen(a) {
         return (offsets[index] + heights[index] * fraction).roundToInt()
     }
 
+    /** Called when a Bluetooth transfer finishes while the shelf is visible. */
+    internal fun refreshShelfNow() = model.refresh()
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         model.refresh()

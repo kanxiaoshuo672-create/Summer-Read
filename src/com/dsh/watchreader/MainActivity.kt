@@ -1,6 +1,7 @@
 package com.dsh.watchreader
 
 import android.app.Dialog
+import android.bluetooth.BluetoothAdapter
 import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -15,6 +16,10 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import com.dsh.srbt.BtEngine
+import com.dsh.srbt.BtPermissions
+import com.dsh.watchreader.bt.BtTransferView
+import com.dsh.watchreader.bt.WatchPublish
 import com.dsh.watchreader.imports.ImportIntentHandler
 import com.dsh.watchreader.navigation.AppNavigator
 import com.dsh.watchreader.navigation.LibraryViewport
@@ -122,6 +127,7 @@ open class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        setupBluetooth()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val container = FrameLayout(this)
         root = container
@@ -238,6 +244,29 @@ open class MainActivity : ComponentActivity() {
         if (data != null && importHandler.onActivityResult(requestCode, resultCode, data)) return
         if (resultCode != RESULT_OK || data == null) return
         if (requestCode == REQ_RESTORE_STATS) data.data?.let { restoreStats(it) }
+    }
+
+    fun requestBtPermissions() {
+        val permissions = (BtPermissions.requiredForScan(this) + BtPermissions.requiredForNotifications(this))
+            .distinct()
+        requestPermissions(permissions.toTypedArray(), REQ_BT_PERMISSION)
+    }
+
+    fun requestEnableBluetooth() {
+        try {
+            startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT_ENABLE)
+        } catch (error: Exception) {
+            Toast.makeText(this, "无法打开蓝牙开关", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun setupBluetooth() {
+        val app = applicationContext
+        val engine = BtEngine.get(this)
+        engine.setReceiveSizeLimit(WatchPublish::receiveLimit)
+        // Use the application context only: the engine can outlive this Activity via the
+        // foreground service, and a bound Activity reference here would leak it.
+        engine.publishCallback = { task, temp -> WatchPublish.publish(app, task, temp) }
     }
 
     open fun pickStatsFile() {
@@ -371,5 +400,7 @@ open class MainActivity : ComponentActivity() {
 
     companion object {
         private const val REQ_RESTORE_STATS = 1203
+        private const val REQ_BT_PERMISSION = 1204
+        private const val REQ_BT_ENABLE = 1205
     }
 }
