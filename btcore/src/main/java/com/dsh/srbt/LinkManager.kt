@@ -74,6 +74,8 @@ class LinkManager(
     @Volatile private var caps = 0
     @Volatile private var listening = false
     @Volatile private var connecting = false
+    /** 最近一次主动拨号握手失败的原因；只用于把安全失败如实告诉用户。 */
+    @Volatile private var lastHandshakeError: String? = null
     @Volatile private var scanning = false
     @Volatile private var active: PeerConnection? = null
     @Volatile private var phase = ConnectionPhase.IDLE
@@ -357,6 +359,7 @@ class LinkManager(
         }
         connectGeneration.incrementAndGet()
         val generation = connectGeneration.get()
+        lastHandshakeError = null
         connecting = true
         updatePhase(ConnectionPhase.CONNECTING)
         host.onProgress("准备连接 ${request.displayName}…")
@@ -411,6 +414,7 @@ class LinkManager(
                 if (connection != null) {
                     val won = addCandidate(connection, generation)
                     if (won) {
+                        lastHandshakeError = null
                         host.onProgress("已通过 ${connection.channel.label} 连接")
                     }
                     // Either this channel won, another candidate won, or the dial was cancelled:
@@ -436,8 +440,12 @@ class LinkManager(
             }
         }
         if (generation != connectGeneration.get()) return
-        val reason = if (failures.isEmpty()) "连接已取消" else
-            "连接失败（${failures.joinToString("、")}）。请确认手表已打开「蓝牙传书」并保持页面可见"
+        val securityDetail = lastHandshakeError
+        val reason = if (failures.isEmpty()) "连接已取消" else buildString {
+            append("连接失败（").append(failures.joinToString("、")).append("）")
+            if (securityDetail != null) append("：").append(securityDetail)
+            append("。请确认手表已打开「蓝牙传书」并保持页面可见")
+        }
         host.onError(reason)
     }
 
@@ -581,6 +589,8 @@ class LinkManager(
         val cancel = armClose(BtConstants.HANDSHAKE_TIMEOUT_MS, timedOut) { runCatching { stream.close() } }
         try {
             val dialerNonce = if (dialer) PeerAuth.newNonce() else null
+            var localAuthNonce: String? = dialerNonce
+            var remoteAuthNonce: String? = null
             val hello = Hello(
                 protocol = BtConstants.PROTOCOL_VERSION,
                 deviceId = identity.deviceId,
@@ -601,6 +611,7 @@ class LinkManager(
                 if (frame.type != MessageType.HELLO_ACK) throw BtProtocolException("expected hello ack")
                 remote = Messages.parseHello(frame.payload)
                 validateAuthShape(remote)
+                remoteAuthNonce = remote.authNonce
                 if (hasCompleteAuth(remote)) {
                     val data = PeerAuth.transcript(
                         BtConstants.ROLE_RESPONDER,
@@ -622,6 +633,7 @@ class LinkManager(
                 }
                 if (remote.deviceId == identity.deviceId) throw BtProtocolException("不能连接本机")
                 validateAuthShape(remote)
+                remoteAuthNonce = remote.authNonce
                 val ack = if (hasCompleteAuth(remote)) {
                     val data = PeerAuth.transcript(
                         BtConstants.ROLE_DIALER,
@@ -632,6 +644,7 @@ class LinkManager(
                         throw BtProtocolException("设备身份签名验证失败")
                     }
                     val serverNonce = PeerAuth.newNonce()
+                    localAuthNonce = serverNonce
                     hello.copy(
                         role = BtConstants.ROLE_RESPONDER,
                         authNonce = serverNonce,
@@ -672,10 +685,55 @@ class LinkManager(
             } else {
                 ConnectionKey(remote.deviceId, identity.deviceId)
             }
+            // 先按可信设备注册表判定等级：撤销信任、身份换钥在这里就拒绝，
+            // 不能先建立会话再拒绝，也不能把未知设备当成可信。
             val security = securityFor(remote)
-            return PeerConnection(stream, peer, key, dialer, channel, security)
+            val secure = if (security != PeerSecurity.LEGACY) {
+                val localNonce = localAuthNonce
+                val remoteNonce = remoteAuthNonce
+                if (localNonce == null || remoteNonce == null) {
+                    throw BtProtocolException("安全会话缺少握手 nonce")
+                }
+                SecureHandshake.establish(
+                    stream = stream,
+                    dialer = dialer,
+                    localDeviceId = identity.deviceId,
+                    localPublicKey = identity.publicKey,
+                    sign = { identity.signAuth(it) },
+                    remoteDeviceId = remote.deviceId,
+                    remotePublicKey = remote.identityKey!!,
+                    localAuthNonce = localNonce,
+                    remoteAuthNonce = remoteNonce,
+                )
+            } else {
+                null
+            }
+            if (security != PeerSecurity.LEGACY && secure == null) {
+                throw BtProtocolException("身份认证通过但安全会话未建立")
+            }
+            if (secure == null) {
+                // 旧版对端只能走 legacy 明文；它不会被登记为可信，也不能自动接收。
+                Log.w(tag, "legacy plaintext peer ${remote.deviceId} on ${channel.short}: manual accept only")
+            } else {
+                Log.i(
+                    tag,
+                    "secure session ${secure.sessionId} with ${remote.deviceId} on ${channel.short} " +
+                        "(app=encrypted, link=${channel.transportSecurity.label})",
+                )
+            }
+            return PeerConnection(
+                stream = stream,
+                peer = peer,
+                key = key,
+                dialer = dialer,
+                channel = channel,
+                security = security,
+                secureSession = secure,
+            )
         } catch (error: Exception) {
             Log.w(tag, "handshake failed on $channel: ${error.message}")
+            // 只有主动拨号才代表用户这次操作；被动接入的失败不能覆盖它。
+            if (dialer && error is BtProtocolException) lastHandshakeError = error.message
             runCatching { stream.close() }
             return null
         } finally {

@@ -1,6 +1,8 @@
-# Summer Link 蓝牙传书协议 v1.1
+# Summer Link 蓝牙传书协议 v1.2
 
 - 协议版本：`1`（帧与文件协议不变）
+- 安全扩展：9.3.0 起在握手后追加身份签名与 AES-256-GCM 加密帧（第 3.1、5.4 节）；
+  旧版对端仍按明文 v1 帧互通
 - 传输版本：`BLE L2CAP CoC`（2026-12-12 起）
 - 适用版本：Summer Read 9.1.0（手表端） / Summer Link 1.0（手机端）
 - 状态：源码与 JVM 单元测试完成；真机双向验证待两台设备执行，见 `test-report.md`
@@ -30,9 +32,10 @@
 | 服务 UUID | `8e6f2a4c-1b7d-4c9e-9a3f-5d2b8c7e1f60` |
 | 广播 | BLE legacy advertising，service data 携带版本与两个 PSM |
 | 字节流 | LE L2CAP CoC（`listenUsingL2capChannel` / `createL2capChannel`） |
-| 安全 | 优先 secure PSM；无 LE 绑定/加密时回退 insecure PSM |
+| 链路安全 | 优先 secure PSM；无 LE 绑定/加密时回退 insecure PSM |
+| 应用层安全 | 双方都支持身份认证时，握手后全部帧使用 AES-256-GCM |
 | 连接超时 | 10 s |
-| 握手超时 | 8 s |
+| 握手超时 | 8 s（含身份签名与安全会话建立） |
 | 并发收敛等待 | 700 ms |
 
 ### 2.1 广播格式
@@ -75,6 +78,25 @@ BLE 广播使用 service data，UUID 为上面的 128 位服务 UUID，数据 5 
 
 `MAX_FRAME_BYTES = 512 * 1024`。文件块默认 16 KiB，因此实际帧远小于上限。
 
+### 3.1 加密帧（9.3.0+，握手后）
+
+身份互验并完成密钥协商后，这条连接上的所有帧改为：
+
+| 偏移 | 长度 | 字段 | 说明 |
+| --- | --- | --- | --- |
+| 0 | 4 | magic | `0x53524254`（`SRBT`） |
+| 4 | 1 | version | `2`（与明文 v1 帧区分） |
+| 5 | 1 | type | 消息类型，与明文帧相同 |
+| 6 | 2 | flags | 0 |
+| 8 | 4 | length | 密文字节数 = 明文 + 16 字节 GCM tag |
+| 12 | 4 | crc32 | 密文的 CRC32，只用于传输错误检测 |
+| 16 | N | body | AES-256-GCM 密文 + tag |
+
+- nonce = 4 字节方向前缀（HKDF 派生）+ 8 字节单调序号；两个方向前缀不同；
+- 认证范围（AAD）是 header 的前 12 字节：改 type 或 length 都会认证失败；
+- tag 校验失败立即断开，不把明文交给上层；CRC 失败同样断开；
+- 明文上限仍是 512 KiB，接收端先校验长度再分配内存。
+
 ## 4. 消息类型
 
 | type | 名称 | 负载 |
@@ -95,6 +117,11 @@ BLE 广播使用 service data，UUID 为上面的 128 位服务 UUID，数据 5 
 | 23 | `VERIFIED` | JSON：taskId、ok、savedName/sha256/reason（可选） |
 | 24 | `CANCEL` | JSON：taskId、reason |
 | 25 | `PAUSE` | JSON：taskId、reason |
+| 30 | `SECURE_KEY` | JSON：临时公钥、random、身份签名（只在握手阶段，未加密） |
+| 31 | `SECURE_FINISH` | JSON：HMAC finish MAC（只在握手阶段，未加密） |
+
+> `HELLO` / `HELLO_ACK` 在 9.3.0 起还会带可选字段 `identityKey`、`authNonce`、
+> `authSig`。旧版解析器忽略未知字段；只带部分身份字段的包会被 9.3.0 直接拒绝。
 
 ### 4.1 文本消息
 
@@ -142,6 +169,34 @@ key = initiatorDeviceId + "|" + responderDeviceId
 
 如果收敛结束时已有活动连接且存在未完成传输，新候选一律拒绝；否则允许用更小的
 key 替换，替换发生在任何文件字节发送之前。
+
+### 5.4 身份验证与安全会话（9.3.0+）
+
+在 `HELLO` / `HELLO_ACK` 阶段追加可选身份字段：
+
+```text
+HELLO:      identityKey(长期公钥) authNonce(32B base64url) authSig
+HELLO_ACK:  同上，应答端另生成自己的 authNonce
+```
+
+签名内容是长度前缀编码的 `版本 | 角色 | deviceId | nonce | 对端 deviceId | 对端 nonce`，
+因此旧签名换 nonce、换角色、换对端都会失败。双方都用 `PeerRegistry` 检查
+deviceId ↔ 公钥绑定；撤销或换钥在建立会话之前就断开。
+
+身份验证通过后继续：
+
+1. 双方各自生成临时 EC P-256 密钥对；
+2. 拨号端发送 `SECURE_KEY{临时公钥, clientRandom, 签名}`，签名覆盖
+   `角色=RESPONDER、双方 deviceId、双方 authNonce、临时公钥、random`；
+3. 应答端验证签名，回自己的 `SECURE_KEY`，签名额外绑定拨号端临时公钥与 random；
+4. 双方 ECDH 后 HKDF-SHA256 派生双向 AES-256-GCM 密钥、方向 nonce 前缀和
+   finish key（salt = `SHA-256(clientRandom | serverRandom)`）；
+5. 双方交换 `SECURE_FINISH` = HMAC-SHA256(finishKey, 两个 random + 两个临时公钥 +
+   两个 deviceId)，MAC 不符立即断开；
+6. 之后所有帧改用第 3.1 节的加密帧。
+
+任何密钥、签名或 MAC 失败都关闭连接，**不回退明文**；旧版对端（完全没有身份字段）
+才进入 legacy 明文，且明文连接永远不能自动接收文件。
 
 ## 6. 文件传输时序
 
@@ -303,9 +358,15 @@ FileChannel.write → FileChannel.force(false) → 更新任务 JSON 的 confirm
 
 ## 9. 安全与隐私
 
-- 优先使用 L2CAP secure PSM，依赖系统 LE 绑定/加密；如果设备没有 LE 绑定，
-  回退 insecure PSM，此时协议本身不额外做应用层加密，应只在可信设备间使用。
-- 所有帧有 CRC32，文件有 SHA-256；CRC 只用于发现传输错误，不提供密码学完整性。
+- 链路层：优先 secure PSM / secure RFCOMM；没有绑定时回退 insecure 通道。
+  链路等级单独标注（链路加密 / 链路保护未知 / 链路明文），不等同于设备可信。
+- 身份：每个安装有 EC P-256 长期密钥，握手签名证明对端持有它声明的私钥；
+  首次连接只登记为“未确认”，用户接受过文件才记为可信。
+- 加密：双方都支持身份认证时，握手后所有帧使用 AES-256-GCM；密钥由临时 ECDH
+  经 HKDF-SHA256 派生，每条连接重新生成，不硬编码、不复用 nonce。
+- 防重放：nonce 绑定方向前缀和单调序号；重放旧帧会认证失败；新连接重新握手。
+- CRC32 只用于发现传输错误，SHA-256 只校验文件内容，两者都不作为身份凭证。
+- 降级：旧版明文连接不会被标记为安全，也不会自动接收；界面显示“旧版未加密”。
 - 文件名会被规范化：去掉目录、控制字符和 Windows 保留字符；只接受 `.txt` / `.epub`。
 - 接收端只写入自己的临时目录，发布时用原子改名；不会按对端给出的路径写文件。
 - 传输完全离线，不访问网络；手机端保存到公共下载目录由 MediaStore 管理。
@@ -316,6 +377,10 @@ FileChannel.write → FileChannel.force(false) → 更新任务 JSON 的 confirm
 - 依赖 BLE L2CAP CoC 与 BLE 广播/扫描；不支持 BLE 外设模式的手表无法被手机发现。
 - 经典 RFCOMM 在部分手表上不暴露 SPP，已不再作为默认通道。
 - 首次连接需要在系统蓝牙设置中完成配对；未配对设备点按会触发 `createBond()`。
-- 协议版本不一致时握手失败，不会降级传输。
+- 协议版本（v1）不一致时握手失败，不会降级传输；帧版本 `1` 为明文、`2` 为加密帧。
+- 新→旧：旧版 `HELLO_ACK` 没有身份字段，新端进入 legacy 明文，只能手动接收。
+- 旧→新：旧版 `HELLO` 没有身份字段，新端不签名、不发 `SECURE_*` 帧，双方 legacy。
+- 新→新：身份互验 + 加密会话；首次为“未确认”，手动接受后变可信。
+- 只带部分身份字段的包、安全握手失败的连接都直接断开，不会退回明文。
 - 分块大小当前固定 16 KiB；协议保留 `ACCEPT.chunkSize` 字段，后续可在兼容范围内调整。
 - 单文件上限 256 MiB；文本消息上限 8 KiB。

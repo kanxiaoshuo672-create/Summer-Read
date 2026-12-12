@@ -23,6 +23,12 @@ object MessageType {
     const val VERIFIED = 23
     const val CANCEL = 24
     const val PAUSE = 25
+
+    // Application-layer secure session handshake. Old peers reject these as unknown
+    // frame types only if they are sent before negotiation; this build sends them only
+    // after both sides prove identity support.
+    const val SECURE_KEY = 30
+    const val SECURE_FINISH = 31
 }
 
 data class Hello(
@@ -77,6 +83,14 @@ data class ChunkPayload(
     val offset: Long,
     val data: ByteArray,
 )
+
+data class SecureKeyMessage(
+    val publicKey: String,
+    val random: String,
+    val signature: String,
+)
+
+data class SecureFinishMessage(val mac: String)
 
 /** JSON and binary payload codecs. Every parser validates ranges before the caller acts. */
 object Messages {
@@ -268,6 +282,34 @@ object Messages {
             sha256 = nullableString(json, "sha256"),
             reason = nullableString(json, "reason"),
         )
+    }
+
+    fun encodeSecureKey(message: SecureKeyMessage): ByteArray = JSONObject()
+        .put("key", message.publicKey)
+        .put("random", message.random)
+        .put("sig", message.signature)
+        .toString().toByteArray(Charsets.UTF_8)
+
+    fun parseSecureKey(payload: ByteArray): SecureKeyMessage {
+        val json = json(payload)
+        return SecureKeyMessage(
+            publicKey = string(json, "key").takeIf { it.length <= PeerAuth.MAX_PUBLIC_KEY_CHARS }
+                ?: throw BtProtocolException("bad secure key"),
+            random = string(json, "random").takeIf(PeerAuth::validNonce)
+                ?: throw BtProtocolException("bad secure random"),
+            signature = string(json, "sig").takeIf { it.length <= PeerAuth.MAX_SIGNATURE_CHARS }
+                ?: throw BtProtocolException("bad secure signature"),
+        )
+    }
+
+    fun encodeSecureFinish(message: SecureFinishMessage): ByteArray =
+        JSONObject().put("mac", message.mac.take(128)).toString().toByteArray(Charsets.UTF_8)
+
+    fun parseSecureFinish(payload: ByteArray): SecureFinishMessage {
+        val json = json(payload)
+        val mac = string(json, "mac")
+        if (mac.length !in 20..128) throw BtProtocolException("bad secure finish")
+        return SecureFinishMessage(mac)
     }
 
     fun encodeReject(taskId: String, reason: String): ByteArray =

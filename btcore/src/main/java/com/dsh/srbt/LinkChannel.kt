@@ -6,6 +6,22 @@ import java.util.zip.CRC32
 enum class ConnectionPhase { IDLE, LISTENING, CONNECTING, HANDSHAKING, CONNECTED }
 
 /**
+ * 通道自身的保护等级，与应用层 AES-GCM 会话相互独立：
+ *
+ * - L2CAP secure PSM / RFCOMM secure socket 由系统链路层加密（需要配对/绑定）；
+ * - GATT 的链路是否加密取决于绑定状态，协议层无法确认，因此标记为“未知”；
+ * - insecure L2CAP、SPP、insecure RFCOMM 没有链路加密。
+ *
+ * 注意：链路加密只保护“这一段物理链路”，不证明对端身份；发送方身份由 [PeerAuth]
+ * 与 [SecureHandshake] 证明，两者不能互相替代。
+ */
+enum class TransportSecurity(val label: String) {
+    LINK_ENCRYPTED("链路加密"),
+    LINK_UNVERIFIED("链路保护未知"),
+    LINK_PLAINTEXT("链路明文"),
+}
+
+/**
  * Every physical channel the two apps know how to speak SRBT frames over. A connection is
  * dialed over the channels in the order declared here, and the watch listens on all of them,
  * so a device only has to support one of them for transfer to work.
@@ -20,6 +36,14 @@ enum class LinkChannel(val label: String, val short: String, val rank: Int) {
 
     val ble: Boolean get() = this == BLE_L2CAP_SECURE || this == BLE_L2CAP_INSECURE || this == BLE_GATT
     val classic: Boolean get() = !ble
+
+    /** 链路层保护等级；不代表对端身份，也不代表应用层是否加密。 */
+    val transportSecurity: TransportSecurity
+        get() = when (this) {
+            BLE_L2CAP_SECURE, RFCOMM_SECURE -> TransportSecurity.LINK_ENCRYPTED
+            BLE_GATT -> TransportSecurity.LINK_UNVERIFIED
+            BLE_L2CAP_INSECURE, RFCOMM_SPP, RFCOMM_INSECURE -> TransportSecurity.LINK_PLAINTEXT
+        }
 }
 
 object LinkCaps {

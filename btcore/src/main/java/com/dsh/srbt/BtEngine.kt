@@ -45,7 +45,7 @@ class BtEngine private constructor(context: Context) {
         val channel: String? = null,
         /** Transports this device currently accepts connections on. */
         val channels: String = "",
-        /** "设备已认证" / "设备身份未确认" / "旧版未认证"；没有连接时为 null。 */
+        /** "设备已认证 · 加密" / "加密会话 · 身份未确认" / "旧版未加密"；没有连接时为 null。 */
         val security: String? = null,
     )
 
@@ -159,6 +159,10 @@ class BtEngine private constructor(context: Context) {
                 )
             }
             fileManager.resumeQueuedSends()
+            if (!connection.encrypted && fileManager.hasPendingSends()) {
+                // 明文连接不自动续传：这属于用户没有授权过的降级。
+                notifyListeners { it.onNotice("当前是旧版未加密连接，未自动续传；需要时请手动继续发送") }
+            }
         }
 
         override fun onDisconnected(reason: String) {

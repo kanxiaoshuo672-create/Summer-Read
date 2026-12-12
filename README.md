@@ -60,8 +60,13 @@ L2CAP → GATT → RFCOMM 顺序自动尝试，第一条握手成功的通道胜
 会主动断开，重连后按接收端 ACK 的偏移断点续传，不会把错位字节拼进书里。GATT 的
 吞吐受 MTU 和连接间隔限制，明显低于 L2CAP 与经典 RFCOMM。
 
+**安全**：9.3.0 起增加 EC P-256 设备身份认证与临时 ECDH 协商的 AES-256-GCM
+应用层加密，握手后所有帧加密、带序号防重放；旧版对端仍可按明文 legacy 互通，
+但不会被标成安全连接，也不能自动接收文件。细节见
+[docs/9.3-bluetooth-security.md](docs/9.3-bluetooth-security.md)。
+
 **当前状态**：源码、构建和 JVM 单元测试已完成（含广播能力位、GATT 包编解码、帧
-CRC、断点策略等）。**还没有在两台设备上完成端到端双向文件传输验收**：目标手表
+CRC、断点策略、身份认证与加密会话等）。**还没有在两台设备上完成端到端双向文件传输验收**：目标手表
 OPPO Watch X2（ColorOS 17 / Android 11）的 SDP 只返回 A2DP/HFP 等音频服务，没有
 SPP，经典 RFCOMM 在这台手表上很可能不可用，实际会回退到 BLE L2CAP / GATT。
 测试条件、未执行项和真机步骤见 [docs/bt/test-report.md](docs/bt/test-report.md)，

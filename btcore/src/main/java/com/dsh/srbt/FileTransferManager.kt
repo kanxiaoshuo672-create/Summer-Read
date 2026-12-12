@@ -287,14 +287,22 @@ class FileTransferManager(
         }
     }
 
-    fun resumeQueuedSends() {
-        if (connection == null) return
+    /** 返回是否真的自动续传；legacy 明文连接必须由用户手动重试。 */
+    fun resumeQueuedSends(): Boolean {
+        val current = connection ?: return false
+        if (!TransferAcceptPolicy.canAutoResumeSend(current.encrypted)) return false
         store.all()
             .filter {
                 it.direction == TaskDirection.SEND &&
                     (it.state == TaskState.QUEUED || it.state == TaskState.INTERRUPTED)
             }
             .forEach { enqueueSend(it.id) }
+        return true
+    }
+
+    fun hasPendingSends(): Boolean = store.all().any {
+        it.direction == TaskDirection.SEND &&
+            (it.state == TaskState.QUEUED || it.state == TaskState.INTERRUPTED)
     }
 
     fun shutdown() {

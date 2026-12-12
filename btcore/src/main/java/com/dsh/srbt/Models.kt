@@ -126,6 +126,12 @@ data class TransferTask(
 object TransferAcceptPolicy {
     fun canAutoAccept(trusted: Boolean, autoAccept: Boolean, resumable: Boolean): Boolean =
         trusted && (autoAccept || resumable)
+
+    /**
+     * 自动续传必须是加密会话。legacy 明文连接不算“用户授权降级”：用户当初发起
+     * 传输时并不是在明文连接上同意的，重连后自动续传等于静默降级。
+     */
+    fun canAutoResumeSend(encrypted: Boolean): Boolean = encrypted
 }
 
 object BtUtil {
