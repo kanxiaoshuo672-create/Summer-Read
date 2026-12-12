@@ -49,9 +49,9 @@ class TransferHubView(activity: MainActivity) : Screen(activity) {
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         unit = minOf(Ui.unit(act), h / 250f)
         val pad = 24 * unit
-        phoneRect.set(pad, 56 * unit, w - pad, 100 * unit)
-        folderRect.set(pad, 106 * unit, w - pad, 150 * unit)
-        btRect.set(pad, 156 * unit, w - pad, 200 * unit)
+        phoneRect.set(pad, 58 * unit, w - pad, 96 * unit)
+        folderRect.set(pad, 102 * unit, w - pad, 140 * unit)
+        btRect.set(pad, 146 * unit, w - pad, 184 * unit)
         backRect.set(w * .22f, h - 56 * unit, w * .78f, h - 12 * unit)
         phoneButton.placeTransferButton(phoneRect, unit, Ui.T_CARD)
         folderButton.placeTransferButton(folderRect, unit, Ui.T_CARD)
@@ -71,8 +71,7 @@ class TransferHubView(activity: MainActivity) : Screen(activity) {
         val caption = "手机传书、文件夹导入或蓝牙直传"
         canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 32 * unit, title)
         canvas.drawText(caption, (width - small.measureText(caption)) / 2f, 50 * unit, small)
-        val hint = "三种方式都会把书放进书架"
-        canvas.drawText(hint, (width - small.measureText(hint)) / 2f, 218 * unit, small)
+
     }
 
     override fun onBack(): Boolean {

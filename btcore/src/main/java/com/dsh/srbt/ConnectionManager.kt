@@ -7,6 +7,7 @@ import android.content.Context
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 enum class ConnectionPhase { IDLE, LISTENING, CONNECTING, HANDSHAKING, CONNECTED }
 
@@ -46,6 +47,7 @@ class ConnectionManager(
     @Volatile private var active: PeerConnection? = null
     @Volatile private var phase = ConnectionPhase.IDLE
     @Volatile private var stopping = false
+    private val connectGeneration = AtomicInteger(0)
 
     val isListening: Boolean get() = listening
     val current: PeerConnection? get() = active
@@ -110,11 +112,13 @@ class ConnectionManager(
             return
         }
         connecting = true
+        val generation = connectGeneration.incrementAndGet()
         updatePhase(ConnectionPhase.CONNECTING)
-        pool.execute { dial(adapter, address) }
+        pool.execute { dial(adapter, address, generation) }
     }
 
     fun disconnect(reason: String = "已断开连接") {
+        connectGeneration.incrementAndGet()
         val old: PeerConnection?
         val oldPending: List<PeerConnection>
         synchronized(lock) {
@@ -151,7 +155,7 @@ class ConnectionManager(
         }
     }
 
-    private fun dial(adapter: BluetoothAdapter, address: String) {
+    private fun dial(adapter: BluetoothAdapter, address: String, generation: Int) {
         var socket: BluetoothSocket? = null
         try {
             runCatching { adapter.cancelDiscovery() }
@@ -202,13 +206,17 @@ class ConnectionManager(
                 throw BtProtocolException("不能连接本机")
             }
             val peer = BtPeer(remote.deviceId, remote.name, remote.model, remote.app, address)
+            if (generation != connectGeneration.get()) {
+                socket.close()
+                return
+            }
             val connection = PeerConnection(
                 socket,
                 peer,
                 ConnectionKey(identity.deviceId, remote.deviceId),
                 dialer = true,
             )
-            addCandidate(connection)
+            addCandidate(connection, generation)
         } catch (error: Exception) {
             runCatching { socket?.close() }
             if (error is BtProtocolException) {
@@ -273,12 +281,14 @@ class ConnectionManager(
             if (error is BtProtocolException) {
                 host.onError(error.message ?: "蓝牙协议错误")
             }
+        } finally {
+            if (active == null) updatePhaseIfNeeded()
         }
     }
 
-    private fun addCandidate(connection: PeerConnection) {
+    private fun addCandidate(connection: PeerConnection, generation: Int? = null) {
         synchronized(lock) {
-            if (stopping) {
+            if (stopping || (generation != null && generation != connectGeneration.get())) {
                 connection.close()
                 return
             }
@@ -329,13 +339,15 @@ class ConnectionManager(
             updatePhaseIfNeeded()
             return
         }
-        startReader(selected)
         if (!selected.isOpen) {
             updatePhaseIfNeeded()
             return
         }
+        // Bind the file manager before the read thread starts: a peer that already promoted its
+        // side can have an OFFER waiting on the socket, and it must not be dropped.
         updatePhase(ConnectionPhase.CONNECTED)
         host.onConnected(selected)
+        startReader(selected)
     }
 
     private fun startReader(connection: PeerConnection) {

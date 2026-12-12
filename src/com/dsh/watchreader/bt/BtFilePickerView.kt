@@ -63,11 +63,11 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         unit = minOf(Ui.unit(act), h / 250f)
-        listTop = 78 * unit
-        listBottom = h - 70 * unit
-        rowHeight = 52 * unit
-        sendRect.set(24 * unit, h - 58 * unit, w / 2f - 5 * unit, h - 14 * unit)
-        backRect.set(w / 2f + 5 * unit, h - 58 * unit, w - 24 * unit, h - 14 * unit)
+        listTop = 70 * unit
+        listBottom = h - 64 * unit
+        rowHeight = 36 * unit
+        sendRect.set(24 * unit, h - 56 * unit, w / 2f - 5 * unit, h - 14 * unit)
+        backRect.set(w / 2f + 5 * unit, h - 56 * unit, w - 24 * unit, h - 14 * unit)
         sendButton.placeTransferButton(sendRect, unit, 12f)
         backButton.placeTransferButton(backRect, unit, 12f)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -78,11 +78,11 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_TITLE * unit
         title.color = palette[Ui.C_ON_SURFACE]
-        canvas.drawText("选择书籍", (width - title.measureText("选择书籍")) / 2f, 28 * unit, title)
+        canvas.drawText("选择书籍", (width - title.measureText("选择书籍")) / 2f, 26 * unit, title)
         small.textSize = 9.5f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val subtitle = "已选 ${selected.size} 本 · ${engine.snapshot().peer?.name ?: "未连接"}"
-        canvas.drawText(Ui.ellipsis(small, subtitle, width - 40 * unit), 20 * unit, 46 * unit, small)
+        canvas.drawText(Ui.ellipsis(small, subtitle, width - 40 * unit), 20 * unit, 44 * unit, small)
 
         clampScroll()
         canvas.save()
@@ -98,29 +98,29 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
             card.color = palette[Ui.C_SURFACE]
             canvas.drawRoundRect(
                 14 * unit, top + 2 * unit, width - 14 * unit, top + rowHeight - 4 * unit,
-                14 * unit, 14 * unit, card,
+                12 * unit, 12 * unit, card,
             )
-            namePaint.textSize = 11.5f * unit
+            namePaint.textSize = 10.5f * unit
             namePaint.color = palette[Ui.C_ON_SURFACE]
             canvas.drawText(
-                Ui.ellipsis(namePaint, file.name, width - 88 * unit),
-                24 * unit, top + 20 * unit, namePaint,
+                Ui.ellipsis(namePaint, file.name, width - 82 * unit),
+                24 * unit, top + 14 * unit, namePaint,
             )
-            small.textSize = 9f * unit
+            small.textSize = 8.5f * unit
             small.color = palette[Ui.C_ON_SURFACE_VARIANT]
-            canvas.drawText(BtUtil.formatBytes(file.length()), 24 * unit, top + 36 * unit, small)
+            canvas.drawText(BtUtil.formatBytes(file.length()), 24 * unit, top + 27 * unit, small)
 
             val selectedNow = selected.contains(file.name)
-            val cx = width - 32 * unit
+            val cx = width - 30 * unit
             val cy = top + rowHeight / 2f
             check.color = if (selectedNow) palette[Ui.C_PRIMARY] else palette[Ui.C_OUTLINE]
-            canvas.drawCircle(cx, cy, 10 * unit, check)
+            canvas.drawCircle(cx, cy, 9 * unit, check)
             if (selectedNow) {
                 checkInk.color = palette[Ui.C_ON_PRIMARY]
-                checkInk.strokeWidth = 2.2f * unit
+                checkInk.strokeWidth = 2f * unit
                 checkInk.style = Paint.Style.STROKE
-                canvas.drawLine(cx - 4 * unit, cy, cx - 1 * unit, cy + 3 * unit, checkInk)
-                canvas.drawLine(cx - 1 * unit, cy + 3 * unit, cx + 5 * unit, cy - 4 * unit, checkInk)
+                canvas.drawLine(cx - 3.5f * unit, cy, cx - 1 * unit, cy + 2.5f * unit, checkInk)
+                canvas.drawLine(cx - 1 * unit, cy + 2.5f * unit, cx + 4.5f * unit, cy - 3.5f * unit, checkInk)
             }
         }
         canvas.restore()
