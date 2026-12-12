@@ -1,0 +1,403 @@
+package com.dsh.srbt
+
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothServerSocket
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import java.io.IOException
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
+enum class ConnectionPhase { IDLE, LISTENING, CONNECTING, HANDSHAKING, CONNECTED }
+
+/**
+ * Owns the secure RFCOMM server and the outgoing client, and guarantees a single active peer.
+ *
+ * Both apps run the same code. When both dial at the same time two sockets appear; every socket
+ * gets a deterministic key (initiatorDeviceId|responderDeviceId), both ends keep the smaller key
+ * and close the other one. No file data is sent before that decision, so a duplicate socket can
+ * never splice bytes into an active transfer.
+ */
+class ConnectionManager(
+    context: Context,
+    private val identity: BtIdentity,
+    private val host: Host,
+) {
+    interface Host {
+        fun onPhase(phase: ConnectionPhase, peer: BtPeer?)
+        fun onFrame(connection: PeerConnection, frame: Frame)
+        fun onConnected(connection: PeerConnection)
+        fun onDisconnected(reason: String)
+        fun onError(message: String)
+        fun canReplaceActive(): Boolean
+    }
+
+    private val appContext = context.applicationContext
+    private val pool = Executors.newCachedThreadPool { runnable ->
+        Thread(runnable, "srbt-conn").apply { isDaemon = true }
+    }
+    private val lock = Any()
+    private val pending = mutableListOf<PeerConnection>()
+    private val settle = Runnable { settlePending() }
+
+    @Volatile private var serverSocket: BluetoothServerSocket? = null
+    @Volatile private var listening = false
+    @Volatile private var connecting = false
+    @Volatile private var active: PeerConnection? = null
+    @Volatile private var phase = ConnectionPhase.IDLE
+    @Volatile private var stopping = false
+
+    val isListening: Boolean get() = listening
+    val current: PeerConnection? get() = active
+    val currentPhase: ConnectionPhase get() = phase
+
+    fun startListening(): Boolean {
+        synchronized(lock) {
+            if (listening) return true
+            val adapter = BtPermissions.adapter(appContext) ?: run {
+                host.onError("此设备没有蓝牙适配器")
+                return false
+            }
+            if (!BtPermissions.canConnect(appContext)) {
+                host.onError("缺少蓝牙连接权限")
+                return false
+            }
+            if (!runCatching { adapter.isEnabled }.getOrDefault(false)) {
+                host.onError("蓝牙未开启")
+                return false
+            }
+            val server = try {
+                adapter.listenUsingRfcommWithServiceRecord(BtConstants.SERVICE_NAME, BtConstants.SERVICE_UUID)
+            } catch (error: SecurityException) {
+                host.onError("蓝牙权限被拒绝")
+                return false
+            } catch (error: IOException) {
+                host.onError("无法启动蓝牙服务：${error.message ?: "IO 错误"}")
+                return false
+            }
+            serverSocket = server
+            listening = true
+            stopping = false
+            updatePhase(if (active != null) ConnectionPhase.CONNECTED else ConnectionPhase.LISTENING)
+            pool.execute { acceptLoop(server) }
+            return true
+        }
+    }
+
+    fun stopListening() {
+        synchronized(lock) {
+            listening = false
+            runCatching { serverSocket?.close() }
+            serverSocket = null
+            if (active == null) updatePhase(ConnectionPhase.IDLE)
+        }
+    }
+
+    fun connect(address: String) {
+        val existing = active
+        if (existing != null) {
+            if (existing.peer.address.equals(address, ignoreCase = true)) return
+            disconnect("切换到其他设备")
+        }
+        if (connecting) return
+        if (!BtPermissions.canConnect(appContext)) {
+            host.onError("缺少蓝牙连接权限")
+            return
+        }
+        val adapter = BtPermissions.adapter(appContext)
+        if (adapter == null || !runCatching { adapter.isEnabled }.getOrDefault(false)) {
+            host.onError("蓝牙未开启")
+            return
+        }
+        connecting = true
+        updatePhase(ConnectionPhase.CONNECTING)
+        pool.execute { dial(adapter, address) }
+    }
+
+    fun disconnect(reason: String = "已断开连接") {
+        val old: PeerConnection?
+        val oldPending: List<PeerConnection>
+        synchronized(lock) {
+            old = active
+            active = null
+            oldPending = pending.toList()
+            pending.clear()
+        }
+        old?.close()
+        oldPending.forEach { it.sendBusy("连接已断开"); it.close() }
+        connecting = false
+        updatePhase(if (listening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE)
+        if (old != null) host.onDisconnected(reason)
+    }
+
+    fun shutdown() {
+        stopping = true
+        disconnect("应用已关闭")
+        stopListening()
+        pool.shutdownNow()
+    }
+
+    private fun acceptLoop(server: BluetoothServerSocket) {
+        while (!stopping && listening) {
+            val socket = try {
+                server.accept()
+            } catch (_: IOException) {
+                break
+            } catch (_: SecurityException) {
+                host.onError("蓝牙权限被拒绝")
+                break
+            }
+            pool.execute { respond(socket) }
+        }
+    }
+
+    private fun dial(adapter: BluetoothAdapter, address: String) {
+        var socket: BluetoothSocket? = null
+        try {
+            runCatching { adapter.cancelDiscovery() }
+            val device = try {
+                adapter.getRemoteDevice(address)
+            } catch (error: IllegalArgumentException) {
+                host.onError("设备地址无效")
+                return
+            }
+            socket = device.createRfcommSocketToServiceRecord(BtConstants.SERVICE_UUID)
+            val connectFlag = AtomicBoolean(false)
+            val cancel = armTimeout(socket, BtConstants.CONNECT_TIMEOUT_MS, connectFlag) {
+                host.onError("连接超时，请确认对方已打开蓝牙接收")
+            }
+            try {
+                socket.connect()
+            } finally {
+                cancel()
+            }
+            if (connectFlag.get()) return
+
+            val hello = Hello(
+                protocol = BtConstants.PROTOCOL_VERSION,
+                deviceId = identity.deviceId,
+                name = identity.displayName,
+                model = identity.model,
+                app = "SummerRead",
+                role = BtConstants.ROLE_DIALER,
+            )
+            updatePhase(ConnectionPhase.HANDSHAKING)
+            val handshakeFlag = AtomicBoolean(false)
+            val hsCancel = armTimeout(socket, BtConstants.HANDSHAKE_TIMEOUT_MS, handshakeFlag) {
+                host.onError("蓝牙握手超时")
+            }
+            val remote: Hello
+            try {
+                FrameCodec.write(socket.outputStream, MessageType.HELLO, Messages.encodeHello(hello))
+                val frame = FrameCodec.read(socket.inputStream)
+                if (frame.type != MessageType.HELLO_ACK) throw BtProtocolException("expected hello ack")
+                remote = Messages.parseHello(frame.payload)
+                if (remote.protocol != BtConstants.PROTOCOL_VERSION) {
+                    throw BtProtocolException("协议版本不一致")
+                }
+            } finally {
+                hsCancel()
+            }
+            if (remote.deviceId == identity.deviceId) {
+                throw BtProtocolException("不能连接本机")
+            }
+            val peer = BtPeer(remote.deviceId, remote.name, remote.model, remote.app, address)
+            val connection = PeerConnection(
+                socket,
+                peer,
+                ConnectionKey(identity.deviceId, remote.deviceId),
+                dialer = true,
+            )
+            addCandidate(connection)
+        } catch (error: Exception) {
+            runCatching { socket?.close() }
+            if (error is BtProtocolException) {
+                host.onError(error.message ?: "蓝牙协议错误")
+            } else if (error is SecurityException) {
+                host.onError("蓝牙权限被拒绝")
+            } else {
+                host.onError("连接失败：${error.message ?: "IO 错误"}")
+            }
+            updatePhase(if (listening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE)
+        } finally {
+            connecting = false
+        }
+    }
+
+    private fun respond(socket: BluetoothSocket) {
+        updatePhase(ConnectionPhase.HANDSHAKING)
+        val watchdog = AtomicBoolean(false)
+        try {
+            val cancel = armTimeout(socket, BtConstants.HANDSHAKE_TIMEOUT_MS, watchdog) {
+                host.onError("对方握手超时")
+            }
+            val frame: Frame
+            val hello: Hello
+            try {
+                frame = FrameCodec.read(socket.inputStream)
+                if (frame.type != MessageType.HELLO) throw BtProtocolException("expected hello")
+                hello = Messages.parseHello(frame.payload)
+                if (hello.protocol != BtConstants.PROTOCOL_VERSION) {
+                    throw BtProtocolException("协议版本不一致")
+                }
+                if (hello.deviceId == identity.deviceId) throw BtProtocolException("不能连接本机")
+                val ack = Hello(
+                    protocol = BtConstants.PROTOCOL_VERSION,
+                    deviceId = identity.deviceId,
+                    name = identity.displayName,
+                    model = identity.model,
+                    app = "SummerRead",
+                    role = BtConstants.ROLE_RESPONDER,
+                )
+                FrameCodec.write(socket.outputStream, MessageType.HELLO_ACK, Messages.encodeHello(ack))
+            } finally {
+                cancel()
+            }
+            val peer = BtPeer(
+                hello.deviceId,
+                hello.name,
+                hello.model,
+                hello.app,
+                runCatching { socket.remoteDevice.address }.getOrDefault(""),
+            )
+            val connection = PeerConnection(
+                socket,
+                peer,
+                ConnectionKey(hello.deviceId, identity.deviceId),
+                dialer = false,
+            )
+            addCandidate(connection)
+        } catch (error: Exception) {
+            runCatching { socket.close() }
+            // A rejected duplicate or a scanner probe is not worth surfacing as an app error.
+            if (error is BtProtocolException) {
+                host.onError(error.message ?: "蓝牙协议错误")
+            }
+        }
+    }
+
+    private fun addCandidate(connection: PeerConnection) {
+        synchronized(lock) {
+            if (stopping) {
+                connection.close()
+                return
+            }
+            // A duplicate from the same peer while active: resolve immediately, not after settle.
+            pending.add(connection)
+            updatePhaseIfNeeded()
+        }
+        pool.execute {
+            Thread.sleep(BtConstants.SETTLE_MS)
+            settlePending()
+        }
+    }
+
+    private fun settlePending() {
+        var winner: PeerConnection? = null
+        val losers = mutableListOf<PeerConnection>()
+        synchronized(lock) {
+            if (pending.isEmpty()) return
+            val keyList = pending.map { it.key }
+            val index = DuplicateResolver.choose(keyList)
+            if (index < 0) return
+            val pick = pending[index]
+            val rest = pending.filterIndexed { i, _ -> i != index }
+            pending.clear()
+            val current = active
+            if (current == null) {
+                active = pick
+                winner = pick
+                losers += rest
+            } else if (!host.canReplaceActive() || pick.key >= current.key) {
+                // Keep the connection that the whole transfer state belongs to.
+                losers += rest
+                losers += pick
+            } else {
+                // No bytes have been exchanged yet, so replacing the loser is safe.
+                active = null
+                current.close()
+                active = pick
+                winner = pick
+                losers += rest
+            }
+        }
+        losers.forEach {
+            it.sendBusy("已有连接")
+            it.close()
+        }
+        val selected = winner ?: run {
+            updatePhaseIfNeeded()
+            return
+        }
+        startReader(selected)
+        if (!selected.isOpen) {
+            updatePhaseIfNeeded()
+            return
+        }
+        updatePhase(ConnectionPhase.CONNECTED)
+        host.onConnected(selected)
+    }
+
+    private fun startReader(connection: PeerConnection) {
+        connection.startReader(
+            { frame ->
+                when (frame.type) {
+                    MessageType.PING -> connection.send(MessageType.PONG, ByteArray(0))
+                    MessageType.PONG -> Unit
+                    else -> host.onFrame(connection, frame)
+                }
+            },
+            { _ ->
+                val wasActive = synchronized(lock) {
+                    if (active === connection) {
+                        active = null
+                        true
+                    } else {
+                        pending.remove(connection)
+                        false
+                    }
+                }
+                if (wasActive) {
+                    updatePhase(if (listening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE)
+                    host.onDisconnected("蓝牙连接已断开")
+                }
+            },
+        )
+    }
+
+    private fun updatePhase(next: ConnectionPhase) {
+        phase = next
+        host.onPhase(next, active?.peer)
+    }
+
+    private fun updatePhaseIfNeeded() {
+        when {
+            active != null -> updatePhase(ConnectionPhase.CONNECTED)
+            pending.isNotEmpty() -> updatePhase(ConnectionPhase.HANDSHAKING)
+            listening -> updatePhase(ConnectionPhase.LISTENING)
+            else -> updatePhase(ConnectionPhase.IDLE)
+        }
+    }
+
+    private fun armTimeout(
+        socket: BluetoothSocket,
+        timeoutMs: Long,
+        flag: AtomicBoolean,
+        onTimeout: () -> Unit,
+    ): () -> Unit {
+        val thread = Thread({
+            try {
+                Thread.sleep(timeoutMs)
+            } catch (_: InterruptedException) {
+                return@Thread
+            }
+            if (flag.compareAndSet(false, true)) {
+                onTimeout()
+                runCatching { socket.close() }
+            }
+        }, "srbt-timeout")
+        thread.isDaemon = true
+        thread.start()
+        return { flag.set(true) }
+    }
+}

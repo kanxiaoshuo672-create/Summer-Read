@@ -1,0 +1,525 @@
+package com.dsh.srbt
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.net.Uri
+import android.os.Build
+import java.io.File
+import java.util.UUID
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+
+/**
+ * Process-wide Bluetooth facade used by both UI layers. It owns discovery, the secure RFCOMM
+ * connection and the file transfer manager; UI code only calls these methods and observes
+ * [Listener] callbacks on a background thread.
+ */
+class BtEngine private constructor(context: Context) {
+    interface Listener {
+        fun onStateChanged(state: EngineState) {}
+        fun onDevicesChanged(devices: List<BtDeviceInfo>) {}
+        fun onTasksChanged(tasks: List<TransferTask>) {}
+        fun onTextMessage(message: TextMessage, from: BtPeer?) {}
+        fun onOffer(task: TransferTask) {}
+        fun onNotice(message: String) {}
+    }
+
+    data class EngineState(
+        val adapterAvailable: Boolean = false,
+        val adapterEnabled: Boolean = false,
+        val listening: Boolean = false,
+        val scanning: Boolean = false,
+        val phase: ConnectionPhase = ConnectionPhase.IDLE,
+        val peer: BtPeer? = null,
+        val localName: String = "",
+        val lastError: String? = null,
+    )
+
+    private val appContext = context.applicationContext
+    private val prefs = appContext.getSharedPreferences("srbt_engine", Context.MODE_PRIVATE)
+    val identity = BtIdentity(appContext)
+    val store = TaskStore(appContext)
+    private val listeners = java.util.concurrent.CopyOnWriteArrayList<Listener>()
+    private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "srbt-sched").apply { isDaemon = true }
+    }
+    private val discovered = java.util.concurrent.ConcurrentHashMap<String, BtDeviceInfo>()
+    private val lastMessages = java.util.ArrayDeque<TextMessage>()
+    private val pendingOffers = java.util.concurrent.ConcurrentHashMap<String, TransferTask>()
+
+    @Volatile private var state = EngineState(localName = identity.displayName)
+    @Volatile private var receiverRegistered = false
+    @Volatile private var reconnectAttempts = 0
+    @Volatile private var scanStopTask: java.util.concurrent.ScheduledFuture<*>? = null
+    @Volatile private var reconnectFuture: java.util.concurrent.ScheduledFuture<*>? = null
+    @Volatile private var lastPeerAddress: String? = prefs.getString("lastPeerAddress", null)
+    @Volatile private var manualDisconnect = false
+    @Volatile private var scanToken = 0
+
+    private val fileManager: FileTransferManager = FileTransferManager(appContext, identity, store, object : FileTransferManager.Listener {
+        override fun onOffer(task: TransferTask) {
+            pendingOffers[task.id] = task
+            notifyListeners { it.onOffer(task) }
+            notifyTasks()
+        }
+
+        override fun onTaskChanged(task: TransferTask) {
+            notifyTasks()
+        }
+
+        override fun onTransferCompleted(task: TransferTask) {
+            notifyTasks()
+            notifyListeners { it.onNotice("已接收《${task.savedName ?: task.fileName}》") }
+        }
+
+        override fun onNotice(message: String) {
+            notifyListeners { it.onNotice(message) }
+        }
+
+        override fun publish(task: TransferTask, temp: File): FileTransferManager.PublishResult =
+            publishCallback?.invoke(task, temp) ?: FileTransferManager.PublishResult(false, reason = "未配置保存位置")
+    })
+
+    /** Set by the host app to move a verified temp file into its library. */
+    @Volatile var publishCallback: ((TransferTask, File) -> FileTransferManager.PublishResult)? = null
+
+    private val connections: ConnectionManager = ConnectionManager(appContext, identity, object : ConnectionManager.Host {
+        override fun onPhase(phase: ConnectionPhase, peer: BtPeer?) {
+            updateState {
+                it.copy(
+                    phase = phase,
+                    peer = if (phase == ConnectionPhase.CONNECTED) peer ?: it.peer else null,
+                    listening = connections.isListening,
+                )
+            }
+        }
+
+        override fun onFrame(connection: PeerConnection, frame: Frame) {
+            when (frame.type) {
+                MessageType.TEXT -> {
+                    val text = try {
+                        Messages.parseText(frame.payload)
+                    } catch (_: BtProtocolException) {
+                        return
+                    }
+                    synchronized(lastMessages) {
+                        lastMessages.addFirst(text)
+                        while (lastMessages.size > 30) lastMessages.removeLast()
+                    }
+                    notifyListeners { it.onTextMessage(text, connection.peer) }
+                }
+                MessageType.ERROR -> {
+                    notifyListeners { it.onNotice("对方报告错误：${Messages.parseError(frame.payload)}") }
+                }
+                MessageType.HELLO, MessageType.HELLO_ACK, MessageType.PING, MessageType.PONG -> Unit
+                else -> fileManager.onFrame(frame)
+            }
+        }
+
+        override fun onConnected(connection: PeerConnection) {
+            manualDisconnect = false
+            reconnectAttempts = 0
+            reconnectFuture?.cancel(false)
+            reconnectFuture = null
+            lastPeerAddress = connection.peer.address
+            prefs.edit().putString("lastPeerAddress", connection.peer.address).apply()
+            fileManager.bind(connection)
+            updateState {
+                it.copy(
+                    phase = ConnectionPhase.CONNECTED,
+                    peer = connection.peer,
+                    listening = connections.isListening,
+                    lastError = null,
+                )
+            }
+            fileManager.resumeQueuedSends()
+        }
+
+        override fun onDisconnected(reason: String) {
+            fileManager.unbind()
+            updateState {
+                it.copy(phase = if (connections.isListening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE, peer = null)
+            }
+            notifyListeners { it.onNotice(reason) }
+            scheduleReconnect()
+        }
+
+        override fun onError(message: String) {
+            updateState { it.copy(lastError = message) }
+            notifyListeners { it.onNotice(message) }
+            if (connections.current == null) scheduleReconnect()
+        }
+
+        override fun canReplaceActive(): Boolean = !fileManager.hasActiveTransfer()
+    })
+
+    private val receiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            when (intent.action) {
+                BluetoothAdapter.ACTION_STATE_CHANGED -> {
+                    val enabled = intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, BluetoothAdapter.ERROR) ==
+                        BluetoothAdapter.STATE_ON
+                    updateState { it.copy(adapterEnabled = enabled) }
+                    if (!enabled) {
+                        connections.disconnect("蓝牙已关闭")
+                        fileManager.unbind()
+                    } else if (prefs.getBoolean("wantListening", false)) {
+                        reconnectAttempts = 0
+                        connections.startListening()
+                        scheduleReconnect()
+                    }
+                }
+                BluetoothDevice.ACTION_FOUND -> {
+                    val device = deviceExtra(intent) ?: return
+                    val name = runCatching { device.name }.getOrNull()
+                    val rssi = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE)
+                        .takeIf { it != Short.MIN_VALUE }?.toInt()
+                    val bonded = runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
+                    discovered[device.address] = BtDeviceInfo(device.address, name, bonded, rssi)
+                    notifyDevices()
+                }
+                BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                    updateState { it.copy(scanning = false) }
+                    notifyDevices()
+                }
+                BluetoothDevice.ACTION_BOND_STATE_CHANGED -> notifyDevices()
+            }
+        }
+    }
+
+    init {
+        registerReceiver()
+        val adapter = BtPermissions.adapter(appContext)
+        val enabled = adapter != null && runCatching { adapter.isEnabled }.getOrDefault(false)
+        updateState {
+            it.copy(
+                adapterAvailable = adapter != null,
+                adapterEnabled = enabled,
+                listening = false,
+                localName = identity.displayName,
+            )
+        }
+        fileManager.autoAccept = prefs.getBoolean("autoAccept", false)
+        maybeAutoResumeOnStart()
+    }
+
+    fun addListener(listener: Listener) {
+        listeners.addIfAbsent(listener)
+        listener.onStateChanged(state)
+        listener.onDevicesChanged(devices())
+        listener.onTasksChanged(store.all())
+        pendingOffers.values.toList().forEach { listener.onOffer(it) }
+    }
+
+    fun removeListener(listener: Listener) {
+        listeners.remove(listener)
+    }
+
+    fun snapshot(): EngineState = state
+
+    fun tasks(): List<TransferTask> = store.all()
+
+    fun recentMessages(): List<TextMessage> = synchronized(lastMessages) { lastMessages.toList() }
+
+    fun devices(): List<BtDeviceInfo> {
+        val paired = pairedDevices().associateBy { it.address }
+        val merged = LinkedHashMap<String, BtDeviceInfo>()
+        paired.values.forEach { merged[it.address] = it }
+        discovered.values.forEach { found ->
+            val old = merged[found.address]
+            merged[found.address] = if (old != null) old.copy(rssi = found.rssi, name = found.name ?: old.name) else found
+        }
+        return merged.values.sortedWith(
+            compareByDescending<BtDeviceInfo> { it.bonded }.thenBy { it.name ?: it.address },
+        )
+    }
+
+    @SuppressLint("MissingPermission")
+    fun pairedDevices(): List<BtDeviceInfo> {
+        if (!BtPermissions.canConnect(appContext)) return emptyList()
+        val adapter = BtPermissions.adapter(appContext) ?: return emptyList()
+        return try {
+            adapter.bondedDevices.orEmpty().mapNotNull { device ->
+                BtDeviceInfo(device.address, runCatching { device.name }.getOrNull(), true)
+            }
+        } catch (_: SecurityException) {
+            emptyList()
+        }
+    }
+
+    fun scan(): Boolean {
+        val adapter = BtPermissions.adapter(appContext) ?: run {
+            notice("此设备没有蓝牙")
+            return false
+        }
+        if (!BtPermissions.canScan(appContext)) {
+            notice(BtPermissions.humanMessage(BtPermissions.missingForScan(appContext)))
+            return false
+        }
+        if (!runCatching { adapter.isEnabled }.getOrDefault(false)) {
+            notice("请先开启蓝牙")
+            return false
+        }
+        return try {
+            scanToken++
+            val token = scanToken
+            adapter.cancelDiscovery()
+            discovered.clear()
+            updateState { it.copy(scanning = true, lastError = null) }
+            val started = adapter.startDiscovery()
+            if (!started) {
+                updateState { it.copy(scanning = false) }
+                notice("无法开始搜索，请稍后重试")
+                return false
+            }
+            scanStopTask?.cancel(false)
+            scanStopTask = scheduler.schedule({
+                if (token == scanToken) runCatching { adapter.cancelDiscovery() }
+            }, 20, TimeUnit.SECONDS)
+            notifyDevices()
+            true
+        } catch (_: SecurityException) {
+            updateState { it.copy(scanning = false) }
+            notice("缺少蓝牙搜索权限")
+            false
+        }
+    }
+
+    fun cancelScan() {
+        scanToken++
+        runCatching { BtPermissions.adapter(appContext)?.cancelDiscovery() }
+        updateState { it.copy(scanning = false) }
+        notifyDevices()
+    }
+
+    fun startListening(): Boolean {
+        manualDisconnect = false
+        val ok = connections.startListening()
+        if (ok) {
+            prefs.edit().putBoolean("wantListening", true).apply()
+            updateState { it.copy(listening = true, lastError = null) }
+        }
+        notifyDevices()
+        return ok
+    }
+
+    fun stopListening() {
+        connections.stopListening()
+        prefs.edit().putBoolean("wantListening", false).apply()
+        updateState { it.copy(listening = false) }
+    }
+
+    fun wantsListening(): Boolean = prefs.getBoolean("wantListening", false)
+
+    fun connect(address: String) {
+        manualDisconnect = false
+        reconnectFuture?.cancel(false)
+        reconnectFuture = null
+        reconnectAttempts = 0
+        if (!BtPermissions.canConnect(appContext)) {
+            notice("缺少蓝牙连接权限")
+            return
+        }
+        connections.connect(address)
+    }
+
+    fun disconnect() {
+        manualDisconnect = true
+        reconnectFuture?.cancel(false)
+        reconnectFuture = null
+        connections.disconnect("已断开连接")
+    }
+
+    fun setDisplayName(name: String) {
+        identity.displayName = name
+        updateState { it.copy(localName = identity.displayName) }
+    }
+
+    fun setReceiveSizeLimit(limit: (String) -> Long) {
+        fileManager.sizeLimit = limit
+    }
+
+    fun setAutoAccept(enabled: Boolean) {
+        prefs.edit().putBoolean("autoAccept", enabled).apply()
+        fileManager.autoAccept = enabled
+    }
+
+    fun autoAccept(): Boolean = prefs.getBoolean("autoAccept", false)
+
+    fun sendText(text: String): Boolean {
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        if (bytes.size > BtConstants.MAX_TEXT_BYTES) {
+            notice("消息太长")
+            return false
+        }
+        val connection = connections.current ?: run {
+            notice("尚未连接设备")
+            return false
+        }
+        return connection.send(
+            MessageType.TEXT,
+            Messages.encodeText(TextMessage(UUID.randomUUID().toString(), text, System.currentTimeMillis())),
+        )
+    }
+
+    fun enqueueFiles(files: List<File>) {
+        fileManager.enqueueFiles(files)
+    }
+
+    fun enqueueUris(uris: List<Uri>) {
+        fileManager.enqueueUris(uris)
+    }
+
+    fun acceptOffer(taskId: String) {
+        pendingOffers.remove(taskId)
+        fileManager.acceptOffer(taskId, true)
+    }
+
+    fun rejectOffer(taskId: String, reason: String = "接收方拒绝") {
+        pendingOffers.remove(taskId)
+        fileManager.acceptOffer(taskId, false, reason)
+    }
+
+    fun cancelTask(taskId: String) = fileManager.cancelTask(taskId)
+
+    fun pauseTask(taskId: String) = fileManager.pauseTask(taskId)
+
+    fun retryTask(taskId: String) = fileManager.retryTask(taskId)
+
+    fun createBond(address: String): Boolean {
+        if (!BtPermissions.canConnect(appContext)) {
+            notice("缺少蓝牙连接权限")
+            return false
+        }
+        return try {
+            val device = BtPermissions.adapter(appContext)?.getRemoteDevice(address) ?: return false
+            if (device.bondState == BluetoothDevice.BOND_BONDED) return true
+            device.createBond()
+        } catch (_: SecurityException) {
+            notice("配对需要蓝牙权限")
+            false
+        } catch (_: IllegalArgumentException) {
+            false
+        }
+    }
+
+    fun isAdapterEnabled(): Boolean =
+        runCatching { BtPermissions.adapter(appContext)?.isEnabled == true }.getOrDefault(false)
+
+    private fun maybeAutoResumeOnStart() {
+        val address = lastPeerAddress ?: return
+        val unfinished = store.all().any {
+            it.state == TaskState.INTERRUPTED || it.state == TaskState.QUEUED ||
+                it.state == TaskState.WAITING_ACCEPT
+        }
+        if (!unfinished) return
+        scheduler.schedule({
+            if (state.adapterEnabled && connections.current == null) connections.connect(address)
+        }, 2_500L, TimeUnit.MILLISECONDS)
+    }
+
+    private fun scheduleReconnect() {
+        if (manualDisconnect) return
+        if (lastPeerAddress == null) return
+        val unfinished = store.all().any {
+            it.state == TaskState.INTERRUPTED || it.state == TaskState.QUEUED ||
+                it.state == TaskState.TRANSFERRING || it.state == TaskState.WAITING_ACCEPT
+        }
+        if (!unfinished) return
+        if (reconnectAttempts >= BtConstants.RECONNECT_ATTEMPTS) return
+        reconnectAttempts++
+        reconnectFuture?.cancel(false)
+        val address = lastPeerAddress ?: return
+        reconnectFuture = scheduler.schedule({
+            if (connections.current == null && state.adapterEnabled) {
+                connections.connect(address)
+            }
+        }, BtConstants.RECONNECT_DELAY_MS, TimeUnit.MILLISECONDS)
+    }
+
+    private fun notifyTasks() {
+        val tasks = store.all()
+        val offered = tasks.filter { it.state == TaskState.WAITING_ACCEPT }.mapTo(HashSet()) { it.id }
+        pendingOffers.keys.filter { it !in offered }.forEach { pendingOffers.remove(it) }
+        notifyListeners { it.onTasksChanged(tasks) }
+    }
+
+    private fun notifyDevices() {
+        val list = devices()
+        updateState { it.copy(scanning = it.scanning) }
+        notifyListeners { it.onDevicesChanged(list) }
+    }
+
+    private fun notice(message: String) {
+        updateState { it.copy(lastError = message) }
+        notifyListeners { it.onNotice(message) }
+    }
+
+    private fun updateState(block: (EngineState) -> EngineState) {
+        synchronized(this) {
+            state = block(state)
+        }
+        notifyListeners { it.onStateChanged(state) }
+    }
+
+    private fun notifyListeners(block: (Listener) -> Unit) {
+        listeners.forEach { listener ->
+            runCatching { block(listener) }
+        }
+    }
+
+    private fun registerReceiver() {
+        if (receiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                // Bluetooth discovery/state broadcasts come from the system process. A
+                // NOT_EXPORTED receiver may miss them; these broadcasts are protected.
+                appContext.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                appContext.registerReceiver(receiver, filter)
+            }
+            receiverRegistered = true
+        } catch (_: Exception) {
+            // The engine still works without live discovery callbacks.
+        }
+    }
+
+    private fun deviceExtra(intent: Intent): BluetoothDevice? =
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
+        }
+
+    fun shutdown() {
+        runCatching { if (receiverRegistered) appContext.unregisterReceiver(receiver) }
+        receiverRegistered = false
+        scanStopTask?.cancel(false)
+        reconnectFuture?.cancel(false)
+        scheduler.shutdownNow()
+        fileManager.shutdown()
+        connections.shutdown()
+    }
+
+    companion object {
+        @Volatile private var instance: BtEngine? = null
+
+        fun get(context: Context): BtEngine = instance ?: synchronized(this) {
+            instance ?: BtEngine(context.applicationContext).also { instance = it }
+        }
+    }
+}

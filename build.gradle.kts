@@ -78,6 +78,7 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":btcore"))
     implementation(files("libs/zxing-core.jar"))
     implementation("com.google.android.material:material:1.14.0")
     implementation("androidx.activity:activity:1.8.0")
