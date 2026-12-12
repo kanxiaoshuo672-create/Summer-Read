@@ -53,7 +53,7 @@
 
 ## 验证
 
-- 9.3.2 功能已在 OPPO Watch X2 手表上通过测试（仓库所有者反馈）。
+- 9.3.2 功能已在 OPPO Watch X2 手表上通过测试。
 - CI：404 个应用 Host 测试 + 93 个 btcore 测试通过；Release / R8 / 签名 APK 构建通过。
 - 自动化环境没有连接设备；仪器冒烟测试 `DeviceSmokeRunner` 已提供，需在手表上执行：
   `./gradlew assembleStandardDebugAndroidTest`，再通过 `am instrument` 运行。
