@@ -64,6 +64,34 @@ class LinkManager(
         warn = { Log.w(tag, it) },
         info = { Log.i(tag, it) },
     )
+
+    /** 每种物理通道只负责建链；握手、仲裁、读线程都在其它层。 */
+    private val transports: Map<LinkChannel, LinkTransport> = listOf(
+        L2capTransport(LinkChannel.BLE_L2CAP_SECURE, secure = true, ::resolveBleDevice),
+        L2capTransport(LinkChannel.BLE_L2CAP_INSECURE, secure = false, ::resolveBleDevice),
+        GattTransport(appContext, ::resolveBleDevice),
+        RfcommTransport(
+            LinkChannel.RFCOMM_SECURE,
+            BtConstants.SERVICE_UUID,
+            secure = true,
+            { adapter },
+            ::resolveClassicDevice,
+        ),
+        RfcommTransport(
+            LinkChannel.RFCOMM_SPP,
+            BtConstants.SPP_UUID,
+            secure = true,
+            { adapter },
+            ::resolveClassicDevice,
+        ),
+        RfcommTransport(
+            LinkChannel.RFCOMM_INSECURE,
+            BtConstants.SERVICE_UUID_INSECURE,
+            secure = false,
+            { adapter },
+            ::resolveClassicDevice,
+        ),
+    ).associateBy { it.channel }
     private val lock = Any()
     private val pending = mutableListOf<PeerConnection>()
     private val l2capServers = mutableListOf<Pair<BluetoothServerSocket, LinkChannel>>()
@@ -386,16 +414,14 @@ class LinkManager(
                 bleReady = true
             }
         }
-        val queue = ArrayDeque<Attempt>()
-        if (bleReady) queue.addAll(bleAttempts(info))
-        queue.addAll(rfcommAttempts(info))
+        val queue = ArrayDeque(TransportSelector.select(info, bleReady))
         if (queue.isEmpty()) {
             host.onProgress("正在搜索手表的 BLE 广播…")
             val found = waitForBleDevice(info.address, BtConstants.BLE_LOOKUP_TIMEOUT_MS)
             if (found != null) {
                 info = found
                 bleReady = true
-                queue.addAll(bleAttempts(found))
+                queue.addAll(TransportSelector.select(found, bleReady = true).filter { it.ble })
             }
         }
         if (queue.isEmpty()) {
@@ -408,13 +434,18 @@ class LinkManager(
         var index = 0
         try {
             while (queue.isNotEmpty() && generation == connectGeneration.get()) {
-                val attempt = queue.removeFirst()
+                val channel = queue.removeFirst()
+                val transport = transports[channel]
+                if (transport == null) {
+                    failures += channel.short
+                    continue
+                }
                 index++
-                host.onProgress("第 $index 个通道：正在尝试 ${attempt.channel.label}…")
+                host.onProgress("第 $index 个通道：正在尝试 ${channel.label}…")
                 val connection = try {
-                    attempt.dial()
+                    transport.open(info)?.let { openConnection(it, channel, dialer = true) }
                 } catch (error: Exception) {
-                    Log.w(tag, "channel ${attempt.channel} failed", error)
+                    Log.w(tag, "channel $channel failed", error)
                     null
                 }
                 if (connection != null) {
@@ -427,13 +458,13 @@ class LinkManager(
                     // in every case the ladder must stop instead of opening more channels.
                     if (won || active != null || generation != connectGeneration.get()) return
                 }
-                failures += attempt.channel.short
+                failures += channel.short
                 if (queue.isEmpty() && !bleReady) {
                     bleReady = true
                     val found = waitForBleDevice(info.address, BtConstants.BLE_LOOKUP_TIMEOUT_MS)
                     if (found != null) {
                         info = found
-                        queue.addAll(bleAttempts(found))
+                        queue.addAll(TransportSelector.select(found, bleReady = true).filter { it.ble })
                     }
                 }
             }
@@ -455,35 +486,6 @@ class LinkManager(
         host.onError(reason)
     }
 
-    private data class Attempt(val channel: LinkChannel, val dial: () -> PeerConnection?)
-
-    private fun bleAttempts(info: BtDeviceInfo): List<Attempt> = buildList {
-        if (info.supportsL2cap && (info.securePsm ?: 0) > 0) {
-            add(Attempt(LinkChannel.BLE_L2CAP_SECURE) { dialL2cap(info, secure = true) })
-        }
-        if (info.supportsL2cap && (info.insecurePsm ?: 0) > 0) {
-            add(Attempt(LinkChannel.BLE_L2CAP_INSECURE) { dialL2cap(info, secure = false) })
-        }
-        if (info.supportsGatt) {
-            add(Attempt(LinkChannel.BLE_GATT) { dialGatt(info) })
-        }
-    }
-
-    private fun rfcommAttempts(info: BtDeviceInfo): List<Attempt> {
-        if (!info.bonded) return emptyList()
-        return listOf(
-            Attempt(LinkChannel.RFCOMM_SECURE) {
-                dialRfcomm(info, BtConstants.SERVICE_UUID, secure = true)
-            },
-            Attempt(LinkChannel.RFCOMM_SPP) {
-                dialRfcomm(info, BtConstants.SPP_UUID, secure = true)
-            },
-            Attempt(LinkChannel.RFCOMM_INSECURE) {
-                dialRfcomm(info, BtConstants.SERVICE_UUID_INSECURE, secure = false)
-            },
-        )
-    }
-
     /**
      * BLE connections must reuse the [BluetoothDevice] from the scan result: it carries the
      * remote address type (public / random / resolvable) that [BluetoothAdapter.getRemoteDevice]
@@ -500,92 +502,6 @@ class LinkManager(
         adapter?.getRemoteDevice(address)
     } catch (_: IllegalArgumentException) {
         null
-    }
-
-    private fun dialL2cap(info: BtDeviceInfo, secure: Boolean): PeerConnection? {
-        val psm = if (secure) info.securePsm ?: 0 else info.insecurePsm ?: 0
-        if (psm <= 0) return null
-        val device = resolveBleDevice(info.address) ?: return null
-        val socket = try {
-            if (secure) device.createL2capChannel(psm) else device.createInsecureL2capChannel(psm)
-        } catch (error: Exception) {
-            Log.w(tag, "L2CAP open failed secure=$secure psm=$psm", error)
-            return null
-        }
-        val timedOut = AtomicBoolean(false)
-        val cancel = LinkDeadline.arm(BtConstants.L2CAP_TIMEOUT_MS, timedOut) { runCatching { socket.close() } }
-        try {
-            socket.connect()
-        } catch (error: Exception) {
-            Log.w(tag, "L2CAP connect failed secure=$secure psm=$psm", error)
-            runCatching { socket.close() }
-            return null
-        } finally {
-            cancel()
-        }
-        if (timedOut.get()) {
-            runCatching { socket.close() }
-            return null
-        }
-        val channel = if (secure) LinkChannel.BLE_L2CAP_SECURE else LinkChannel.BLE_L2CAP_INSECURE
-        return openConnection(SocketLinkStream(socket), channel, dialer = true)
-    }
-
-    private fun dialGatt(info: BtDeviceInfo): PeerConnection? {
-        val device = resolveBleDevice(info.address) ?: return null
-        val client = GattClientChannel(appContext, device) { message ->
-            Log.i(tag, "GATT: $message")
-        }
-        if (!client.start()) {
-            client.close()
-            return null
-        }
-        val stream = try {
-            client.awaitStream()
-        } catch (_: InterruptedException) {
-            client.close()
-            return null
-        }
-        if (stream == null) {
-            Log.w(tag, "GATT stream unavailable: ${client.problem()}")
-            client.close()
-            return null
-        }
-        return openConnection(stream, LinkChannel.BLE_GATT, dialer = true)
-    }
-
-    private fun dialRfcomm(info: BtDeviceInfo, service: UUID, secure: Boolean): PeerConnection? {
-        val localAdapter = adapter ?: return null
-        val device = resolveClassicDevice(info.address) ?: return null
-        runCatching { localAdapter.cancelDiscovery() }
-        val socket: BluetoothSocket = try {
-            if (secure) device.createRfcommSocketToServiceRecord(service)
-            else device.createInsecureRfcommSocketToServiceRecord(service)
-        } catch (error: Exception) {
-            Log.w(tag, "RFCOMM create failed ${service.toString().take(8)}", error)
-            return null
-        }
-        val timedOut = AtomicBoolean(false)
-        val cancel = LinkDeadline.arm(BtConstants.RFCOMM_TIMEOUT_MS, timedOut) { runCatching { socket.close() } }
-        try {
-            socket.connect()
-        } catch (error: Exception) {
-            Log.w(tag, "RFCOMM connect failed ${service.toString().take(8)}", error)
-            runCatching { socket.close() }
-            return null
-        } finally {
-            cancel()
-        }
-        if (timedOut.get()) {
-            runCatching { socket.close() }
-            return null
-        }
-        val channel = when {
-            service == BtConstants.SPP_UUID -> LinkChannel.RFCOMM_SPP
-            secure -> LinkChannel.RFCOMM_SECURE
-            else -> LinkChannel.RFCOMM_INSECURE
-        }
-        return openConnection(SocketLinkStream(socket), channel, dialer = true)
     }
 
     // ------------------------------------------------------------------ handshake
