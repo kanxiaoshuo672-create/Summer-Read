@@ -135,15 +135,15 @@ fun SummerLinkApp(activity: MainActivity) {
                 Surface(color = MaterialTheme.colorScheme.background, shadowElevation = 8.dp) {
                     Column(Modifier.navigationBarsPadding().padding(16.dp)) {
                         Button(
-                            onClick = activity::pickFiles,
+                            onClick = activity::showImportDialog,
                             modifier = Modifier.fillMaxWidth().height(52.dp),
                             shape = RoundedCornerShape(18.dp),
                         ) {
-                            Text("发送书籍", style = MaterialTheme.typography.titleMedium)
+                            Text("导入并发送书籍", style = MaterialTheme.typography.titleMedium)
                         }
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            "支持 TXT / EPUB · 多选 · 断点续传",
+                            "TXT / EPUB · 文件 / 文件夹 / 下载目录 / 剪贴板 · 断点续传",
                             modifier = Modifier.fillMaxWidth(),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -185,6 +185,60 @@ fun SummerLinkApp(activity: MainActivity) {
             dismissButton = {
                 TextButton(onClick = { activity.rejectOffer(offer.id) }) { Text("拒绝") }
             },
+        )
+    }
+
+    if (activity.importDialogVisible) ImportDialog(activity)
+}
+
+@Composable
+private fun ImportDialog(activity: MainActivity) {
+    AlertDialog(
+        onDismissRequest = activity::dismissImportDialog,
+        title = { Text("导入书籍") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ImportRow(
+                    title = "选择文件（可多选）",
+                    detail = "系统文件选择器，支持 TXT / EPUB",
+                ) { activity.pickFiles() }
+                ImportRow(
+                    title = "从文件夹导入",
+                    detail = "选中整个文件夹，自动递归找出 TXT / EPUB",
+                ) { activity.pickFolder(downloads = false) }
+                ImportRow(
+                    title = "从下载目录导入",
+                    detail = "文件夹选择器直接打开 Download",
+                ) { activity.pickFolder(downloads = true) }
+                ImportRow(
+                    title = "其他文件管理器",
+                    detail = "兼容把 EPUB 标成 zip / octet-stream 的机型",
+                ) { activity.pickOtherFiles() }
+                ImportRow(
+                    title = "从剪贴板导入",
+                    detail = "文件 URI 直接入队；纯文字存成 TXT 发送",
+                ) { activity.importClipboard() }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = activity::dismissImportDialog) { Text("取消") }
+        },
+    )
+}
+
+@Composable
+private fun ImportRow(title: String, detail: String, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+    ) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -420,12 +474,19 @@ private fun TransfersPage(activity: MainActivity) {
         }
         if (tasks.isEmpty()) {
             item {
-                Text(
-                    "还没有任务。点下方「发送书籍」或等待手表发送。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 24.dp),
-                )
+                Column(Modifier.padding(vertical = 20.dp)) {
+                    Text(
+                        "还没有任务。可以从文件、文件夹、下载目录、剪贴板导入，或在其他应用里分享给 Summer Link。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(
+                        onClick = activity::showImportDialog,
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                    ) { Text("导入书籍") }
+                }
             }
         } else {
             items(tasks, key = { it.id }) { task ->

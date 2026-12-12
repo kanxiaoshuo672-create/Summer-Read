@@ -57,7 +57,7 @@ BLE L2CAP / GATT / 经典 RFCOMM 多通道自动回退，但还没有在两台�
 
 最新正式包从 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 下载。裁剪构建，约 1.6 MB，适用于 Wear OS 和多数 ColorOS 手表；自 8.9.3 起只提供这一种体积最小的构建，不再另发未裁剪的大包。
 
-Summer Link 手机端是单独 APK（`summerlink-1.1.apk`），只负责蓝牙设备管理、发送
+Summer Link 手机端是单独 APK（`summerlink-1.2.apk`），负责蓝牙设备管理、发送
 书籍和接收书籍；手表端阅读器不要求手机端常驻。
 
 ## 构建
