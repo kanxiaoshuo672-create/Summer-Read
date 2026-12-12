@@ -1,7 +1,7 @@
 package com.dsh.link
 
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -21,13 +21,10 @@ import android.view.WindowManager
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.ProgressBar
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import com.dsh.srbt.BtDeviceInfo
@@ -41,6 +38,7 @@ import com.dsh.srbt.TaskState
 import com.dsh.srbt.TextMessage
 import com.dsh.srbt.TransferTask
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 
 class MainActivity : Activity() {
     private lateinit var engine: BtEngine
@@ -53,7 +51,7 @@ class MainActivity : Activity() {
     private lateinit var settingsPage: SettingsPage
     private lateinit var sendButton: MaterialButton
     private var tab = 0
-    private var offerDialog: AlertDialog? = null
+    private var offerDialog: Dialog? = null
     private var lastNotice = ""
 
     private val taskRender = Runnable {
@@ -252,7 +250,7 @@ class MainActivity : Activity() {
 
     private fun showOffer(task: TransferTask) {
         if (isFinishing || isDestroyed || offerDialog?.isShowing == true) return
-        offerDialog = AlertDialog.Builder(this)
+        offerDialog = MaterialAlertDialogBuilder(this)
             .setTitle("接收文件")
             .setMessage("${task.fileName}\n${BtUtil.formatBytes(task.size)} · 来自 ${task.peerName.ifBlank { "手表" }}")
             .setPositiveButton("接收") { _, _ -> engine.acceptOffer(task.id) }
@@ -357,16 +355,10 @@ class MainActivity : Activity() {
         private val listenButton = Skin.button(this@MainActivity, "允许手表连接", Skin.SURFACE_HIGH, Skin.TEXT)
         private val grantButton = Skin.smallButton(this@MainActivity, "授权", Skin.PRIMARY, Skin.ON_PRIMARY)
         private val permissionHint = Skin.text(this@MainActivity, "", 10.5f, Skin.ERROR)
-        private val messageEdit = EditText(this@MainActivity).apply {
-            hint = "给手表发一条测试消息"
-            setHintTextColor(Skin.VARIANT)
-            setTextColor(Skin.TEXT)
-            textSize = 12f
-            setSingleLine(true)
-            inputType = InputType.TYPE_CLASS_TEXT
-            setPadding(Skin.dp(this@MainActivity, 12f), Skin.dp(this@MainActivity, 8f), Skin.dp(this@MainActivity, 12f), Skin.dp(this@MainActivity, 8f))
-            background = Skin.rounded(Skin.SURFACE_HIGH, 12f, this@MainActivity)
+        private val messageField = Skin.field(this@MainActivity, "给手表发一条测试消息").apply {
+            edit.inputType = InputType.TYPE_CLASS_TEXT
         }
+        private val messageEdit get() = messageField.edit
         private val sendMessageButton = Skin.smallButton(this@MainActivity, "发送", Skin.CONTAINER, Skin.TEXT)
         private val empty = Skin.text(this@MainActivity, "没有设备\n请先在系统蓝牙中配对，或点上方搜索", 12f, Skin.VARIANT).apply {
             gravity = Gravity.CENTER
@@ -409,7 +401,7 @@ class MainActivity : Activity() {
 
             val messageRow = Skin.row(this@MainActivity)
             messageRow.setPadding(0, Skin.dp(this@MainActivity, 8f), 0, 0)
-            messageRow.addView(messageEdit, LinearLayout.LayoutParams(0, Skin.dp(this@MainActivity, 40f), 1f).apply {
+            messageRow.addView(messageField.layout, LinearLayout.LayoutParams(0, -2, 1f).apply {
                 marginEnd = Skin.dp(this@MainActivity, 6f)
             })
             messageRow.addView(sendMessageButton, LinearLayout.LayoutParams(Skin.dp(this@MainActivity, 64f), Skin.dp(this@MainActivity, 40f)))
@@ -671,17 +663,9 @@ class MainActivity : Activity() {
                 if (task.state == TaskState.FAILED) status.setTextColor(Skin.ERROR)
                 card.addView(status)
 
-                val progress = ProgressBar(this@MainActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
-                    max = 1000
-                    this.progress = if (task.state == TaskState.COMPLETED) 1000 else (task.progress * 1000).toInt()
-                    progressTintList = ColorStateList.valueOf(
-                        when (task.state) {
-                            TaskState.FAILED -> Skin.ERROR
-                            else -> Skin.PRIMARY
-                        },
-                    )
-                    progressBackgroundTintList = ColorStateList.valueOf(Skin.SURFACE_HIGH)
-                    minimumHeight = Skin.dp(this@MainActivity, 5f)
+                val progress = Skin.m3Progress(this@MainActivity).apply {
+                    progress = if (task.state == TaskState.COMPLETED) 1000 else (task.progress * 1000).toInt()
+                    setIndicatorColor(if (task.state == TaskState.FAILED) Skin.ERROR else Skin.PRIMARY)
                 }
                 card.addView(progress, LinearLayout.LayoutParams(-1, Skin.dp(this@MainActivity, 5f)).apply {
                     topMargin = Skin.dp(this@MainActivity, 9f)
@@ -765,18 +749,13 @@ class MainActivity : Activity() {
         private val content = Skin.column(this@MainActivity).apply {
             setPadding(0, Skin.dp(this@MainActivity, 4f), 0, Skin.dp(this@MainActivity, 24f))
         }
-        private val nameEdit = EditText(this@MainActivity).apply {
-            setText(engine.identity.displayName)
-            setTextColor(Skin.TEXT)
-            textSize = 14f
-            inputType = InputType.TYPE_CLASS_TEXT
-            setSingleLine(true)
-            setPadding(Skin.dp(this@MainActivity, 12f), Skin.dp(this@MainActivity, 10f), Skin.dp(this@MainActivity, 12f), Skin.dp(this@MainActivity, 10f))
-            background = Skin.rounded(Skin.SURFACE_HIGH, 12f, this@MainActivity)
+        private val nameField = Skin.field(this@MainActivity, "本机名称").apply {
+            edit.setText(engine.identity.displayName)
+            edit.inputType = InputType.TYPE_CLASS_TEXT
         }
-        private val autoAccept = android.widget.Switch(this@MainActivity).apply {
+        private val nameEdit get() = nameField.edit
+        private val autoAccept = Skin.m3Switch(this@MainActivity).apply {
             isChecked = engine.autoAccept()
-            setTextColor(Skin.TEXT)
             setOnCheckedChangeListener { _, checked -> engine.setAutoAccept(checked) }
         }
         private val permissionText = Skin.text(this@MainActivity, "", 11f, Skin.VARIANT)
@@ -785,7 +764,7 @@ class MainActivity : Activity() {
             root.addView(content)
             content.addView(card("本机名称") {
                 addView(Skin.text(this@MainActivity, "对方在搜索和任务里看到的名字", 10.5f, Skin.VARIANT))
-                addView(nameEdit, LinearLayout.LayoutParams(-1, -2).apply {
+                addView(nameField.layout, LinearLayout.LayoutParams(-1, -2).apply {
                     topMargin = Skin.dp(this@MainActivity, 8f)
                 })
                 addView(Skin.smallButton(this@MainActivity, "保存名称", Skin.PRIMARY, Skin.ON_PRIMARY).apply {

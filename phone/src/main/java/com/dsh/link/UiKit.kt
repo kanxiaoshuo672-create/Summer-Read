@@ -8,6 +8,10 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.materialswitch.MaterialSwitch
+import com.google.android.material.progressindicator.LinearProgressIndicator
+import com.google.android.material.textfield.TextInputEditText
+import com.google.android.material.textfield.TextInputLayout
 
 internal object Skin {
     const val BG = 0xFF0D1315.toInt()
@@ -65,6 +69,51 @@ internal object Skin {
         cornerRadius = dp(context, 14f)
         textSize = 12f
         setPadding(dp(context, 10f), 0, dp(context, 10f), 0)
+    }
+
+    fun m3Switch(context: Context): MaterialSwitch = MaterialSwitch(context).apply {
+        thumbTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(PRIMARY, VARIANT),
+        )
+        trackTintList = ColorStateList(
+            arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+            intArrayOf(CONTAINER, SURFACE_HIGH),
+        )
+        setTextColor(TEXT)
+    }
+
+    fun m3Progress(context: Context): LinearProgressIndicator = LinearProgressIndicator(context).apply {
+        max = 1000
+        trackThickness = dp(context, 5f)
+        trackCornerRadius = dp(context, 3f)
+        setIndicatorColor(PRIMARY)
+        trackColor = SURFACE_HIGH
+    }
+
+    class Field(val layout: TextInputLayout, val edit: TextInputEditText)
+
+    fun field(context: Context, hintText: String): Field {
+        val input = TextInputLayout(context).apply {
+            hint = hintText
+            boxBackgroundMode = TextInputLayout.BOX_BACKGROUND_FILLED
+            boxBackgroundColor = SURFACE_HIGH
+            val radius = dp(context, 12f).toFloat()
+            setBoxCornerRadii(radius, radius, radius, radius)
+            setBoxStrokeWidth(0)
+            setBoxStrokeWidthFocused(0)
+            setHintTextColor(ColorStateList.valueOf(VARIANT))
+            setPadding(0, 0, 0, 0)
+        }
+        val edit = TextInputEditText(context).apply {
+            setTextColor(TEXT)
+            textSize = 14f
+            setSingleLine(true)
+            setPadding(dp(context, 12f), dp(context, 10f), dp(context, 12f), dp(context, 10f))
+            background = null
+        }
+        input.addView(edit)
+        return Field(input, edit)
     }
 
     fun divider(context: Context): View = View(context).apply {

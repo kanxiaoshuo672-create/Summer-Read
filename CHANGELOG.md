@@ -18,7 +18,9 @@
   校验失败或未完成不会进入书架。
 - 新增独立手机伴侣端 Summer Link（`github.summer_moon.link`）：设备搜索/配对/
   连接、允许手表连接、多选发送 TXT/EPUB、接收进度、保存到 `下载/SummerRead`、
-  文本消息、前台服务。
+  文本消息、前台服务。手机端使用标准 Material 3 组件（MaterialSwitch、
+  TextInputLayout、LinearProgressIndicator、MaterialAlertDialog、MaterialButton），
+  不引入第三方 UI 库。
 - 共享库 `btcore`，两端同一协议实现；新增 24 项 JVM 单元测试。
 - 未修改阅读、排版、导入、书架、备份和二维码传书的核心逻辑。
 
