@@ -59,7 +59,10 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     }
 
     private val listener = object : BtEngine.Listener {
-        override fun onStateChanged(state: BtEngine.EngineState) = refresh()
+        override fun onStateChanged(state: BtEngine.EngineState) {
+            if (state.phase == ConnectionPhase.CONNECTED) BtService.start(act)
+            refresh()
+        }
 
         override fun onTasksChanged(tasks: List<TransferTask>) = refresh()
 

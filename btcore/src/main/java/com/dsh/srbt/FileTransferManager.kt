@@ -858,9 +858,18 @@ class FileTransferManager(
         session.closed = true
         runCatching { session.channel.close() }
         receiveSessions.remove(session.taskId)
-        updateTask(session.taskId) { it.copy(state = TaskState.FAILED, error = reason) }
-        connection?.send(MessageType.CANCEL, Messages.encodeCancel(session.taskId, reason))
-        listener.onNotice("接收失败：$reason")
+        val conn = connection
+        val disconnected = conn == null || !conn.isOpen
+        updateTask(session.taskId) {
+            it.copy(
+                state = if (disconnected) TaskState.INTERRUPTED else TaskState.FAILED,
+                error = if (disconnected) "连接中断，可继续" else reason,
+            )
+        }
+        if (!disconnected) {
+            conn?.send(MessageType.CANCEL, Messages.encodeCancel(session.taskId, reason))
+            listener.onNotice("接收失败：$reason")
+        }
     }
 
     private fun writeFully(channel: FileChannel, data: ByteArray, position: Long) {

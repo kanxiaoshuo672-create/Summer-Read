@@ -209,6 +209,7 @@ class BtFilePickerView(activity: MainActivity) : Screen(activity) {
         if (engine.snapshot().peer == null) {
             Toast.makeText(act, "未连接手机，已加入队列", Toast.LENGTH_SHORT).show()
         }
+        BtService.start(act)
         engine.enqueueFiles(files)
         act.setScreen(BtTasksView(act))
     }
