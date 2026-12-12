@@ -577,11 +577,8 @@ class FileTransferManager(
         }
     }
 
-    private fun chunksInFlight(session: SendSession): Int {
-        if (session.nextOffset <= session.ackedOffset) return 0
-        val diff = session.nextOffset - session.ackedOffset
-        return ((diff + session.chunkSize - 1) / session.chunkSize).toInt()
-    }
+    private fun chunksInFlight(session: SendSession): Int =
+        TransferChunkPolicy.chunksInFlight(session.nextOffset, session.ackedOffset, session.chunkSize)
 
     private fun awaitAccept(session: SendSession, conn: PeerConnection): FileAccept {
         val deadline = System.currentTimeMillis() + BtConstants.OFFER_TIMEOUT_MS
@@ -772,19 +769,24 @@ class FileTransferManager(
         val session = receiveSessions[chunk.taskId] ?: return
         val task = store.get(chunk.taskId) ?: return
         if (session.closed) return
-        if (chunk.data.size > task.chunkSize || chunk.offset > task.size ||
-            chunk.offset + chunk.data.size > task.size
-        ) {
-            failReceive(session, "数据包越界")
-            return
-        }
-        if (chunk.seq < session.expectedSeq || chunk.offset < session.offset) {
-            sendAck(session)
-            return
-        }
-        if (chunk.seq != session.expectedSeq || chunk.offset != session.offset) {
-            sendAck(session)
-            return
+        when (TransferChunkPolicy.decide(
+            seq = chunk.seq,
+            offset = chunk.offset,
+            dataSize = chunk.data.size,
+            taskSize = task.size,
+            chunkSize = task.chunkSize,
+            expectedSeq = session.expectedSeq,
+            sessionOffset = session.offset,
+        )) {
+            TransferChunkPolicy.Decision.REJECT -> {
+                failReceive(session, "数据包越界")
+                return
+            }
+            TransferChunkPolicy.Decision.ACK_ONLY -> {
+                sendAck(session)
+                return
+            }
+            TransferChunkPolicy.Decision.APPLY -> Unit
         }
         try {
             writeFully(session.channel, chunk.data, session.offset)
@@ -966,29 +968,6 @@ class FileTransferManager(
             .mapNotNull { it.localPath }
             .toSet()
         sendCache.listFiles().orEmpty().forEach { if (it.absolutePath !in referenced) it.delete() }
-    }
-
-    private class SendSession(val taskId: String, val size: Long, val chunkSize: Int) {
-        val lock = java.lang.Object()
-        @Volatile var ackedOffset = 0L
-        @Volatile var nextOffset = 0L
-        @Volatile var window = BtConstants.WINDOW_CHUNKS
-        @Volatile var lastAckAt = System.currentTimeMillis()
-        @Volatile var cancelled = false
-        @Volatile var paused = false
-        var accept: FileAccept? = null
-        var rejected: String? = null
-        var verified: VerifiedMessage? = null
-    }
-
-    private class ReceiveSession(
-        val taskId: String,
-        val temp: File,
-        val channel: FileChannel,
-        var offset: Long,
-        var expectedSeq: Int,
-    ) {
-        @Volatile var closed = false
     }
 
     private class TaskCancelled : Exception()
