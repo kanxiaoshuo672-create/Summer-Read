@@ -18,6 +18,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.dsh.srbt.BtEngine
 import com.dsh.srbt.BtPermissions
+import com.dsh.watchreader.bt.BtService
 import com.dsh.watchreader.bt.BtTransferView
 import com.dsh.watchreader.bt.WatchPublish
 import com.dsh.watchreader.imports.ImportIntentHandler
@@ -280,6 +281,10 @@ open class MainActivity : ComponentActivity() {
         // Use the application context only: the engine can outlive this Activity via the
         // foreground service, and a bound Activity reference here would leak it.
         engine.publishCallback = { task, temp -> WatchPublish.publish(app, task, temp) }
+        if (engine.wantsListening() && BtPermissions.canConnect(this) && engine.isAdapterEnabled()) {
+            BtService.start(this)
+            engine.startListening()
+        }
     }
 
     open fun pickStatsFile() {
