@@ -20,6 +20,7 @@ import com.dsh.watchreader.SettingsView
 import com.dsh.watchreader.TocView
 import com.dsh.watchreader.TransferHubView
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.bt.BtTransferView
 import com.dsh.watchreader.UploadView
 import com.dsh.watchreader.viewmodel.ImportViewModel
 import com.dsh.watchreader.viewmodel.ReaderHostViewModel
@@ -153,6 +154,7 @@ internal class AppNavigator(
             is SettingsView -> ScreenSnapshot("settings", settingsScroll = page.scrollRatio())
             is BackupView -> ScreenSnapshot("backup")
             is TransferHubView -> ScreenSnapshot("transfer")
+            is BtTransferView -> ScreenSnapshot("bt")
             is ImportView -> ScreenSnapshot("import")
             is UploadView -> ScreenSnapshot("upload")
             is OnboardingView -> if (hostModel.onboardingDone()) ScreenSnapshot("guide") else null
@@ -230,6 +232,7 @@ internal class AppNavigator(
             "backup" -> BackupView(activity, Runnable { setScreen(settingsPage()) })
             "guide" -> OnboardingView(activity, Runnable { setScreen(settingsPage()) })
             "transfer" -> TransferHubView(activity)
+            "bt" -> BtTransferView(activity)
             "import" -> ImportView(activity, TransferHubView(activity))
             "upload" -> UploadView(activity, TransferHubView(activity))
             else -> null

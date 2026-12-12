@@ -1,0 +1,226 @@
+package com.dsh.watchreader.bt
+
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.text.TextPaint
+import android.view.MotionEvent
+import android.view.ViewConfiguration
+import android.widget.Toast
+import com.dsh.srbt.BtEngine
+import com.dsh.srbt.BtUtil
+import com.dsh.srbt.TransferTask
+import com.dsh.watchreader.MainActivity
+import com.dsh.watchreader.Screen
+import com.dsh.watchreader.Ui
+import com.dsh.watchreader.placeTransferButton
+import com.dsh.watchreader.transferButton
+import java.io.File
+import kotlin.math.abs
+
+/** Multi-select list of books on the watch for Bluetooth sending. */
+class BtFilePickerView(activity: MainActivity) : Screen(activity) {
+    private val engine = BtEngine.get(activity)
+    private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
+    private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
+    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
+    private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val check = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val checkInk = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sendRect = RectF()
+    private val backRect = RectF()
+    private var unit = 0f
+    private var listTop = 0f
+    private var listBottom = 0f
+    private var rowHeight = 0f
+    private var scroll = 0f
+    private var rows: List<File> = emptyList()
+    private val selected = LinkedHashSet<String>()
+
+    private var downY = 0f
+    private var scrollStart = 0f
+    private var dragging = false
+    private val touchSlop = ViewConfiguration.get(activity).scaledTouchSlop
+
+    private val sendButton = transferButton(act, "发送", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) { send() }
+    private val backButton = transferButton(act, "返回", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+        act.setScreen(BtTransferView(act))
+    }
+
+    private val listener = object : BtEngine.Listener {
+        override fun onStateChanged(state: BtEngine.EngineState) = refresh()
+        override fun onTasksChanged(tasks: List<TransferTask>) = Unit
+    }
+
+    override fun onShown() {
+        engine.addListener(listener)
+        loadBooks()
+    }
+
+    override fun onResume() = loadBooks()
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
+        val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
+        unit = minOf(Ui.unit(act), h / 250f)
+        listTop = 78 * unit
+        listBottom = h - 70 * unit
+        rowHeight = 52 * unit
+        sendRect.set(24 * unit, h - 58 * unit, w / 2f - 5 * unit, h - 14 * unit)
+        backRect.set(w / 2f + 5 * unit, h - 58 * unit, w - 24 * unit, h - 14 * unit)
+        sendButton.placeTransferButton(sendRect, unit, 12f)
+        backButton.placeTransferButton(backRect, unit, 12f)
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val palette = Ui.palette(act)
+        canvas.drawColor(palette[Ui.C_BG])
+        title.textSize = Ui.T_TITLE * unit
+        title.color = palette[Ui.C_ON_SURFACE]
+        canvas.drawText("选择书籍", (width - title.measureText("选择书籍")) / 2f, 28 * unit, title)
+        small.textSize = 9.5f * unit
+        small.color = palette[Ui.C_ON_SURFACE_VARIANT]
+        val subtitle = "已选 ${selected.size} 本 · ${engine.snapshot().peer?.name ?: "未连接"}"
+        canvas.drawText(Ui.ellipsis(small, subtitle, width - 40 * unit), 20 * unit, 46 * unit, small)
+
+        clampScroll()
+        canvas.save()
+        canvas.clipRect(0f, listTop, width.toFloat(), listBottom)
+        if (rows.isEmpty()) {
+            namePaint.textSize = 11 * unit
+            namePaint.color = palette[Ui.C_ON_SURFACE_VARIANT]
+            canvas.drawText("书架里没有 TXT / EPUB", (width - namePaint.measureText("书架里没有 TXT / EPUB")) / 2f, listTop + 44 * unit, namePaint)
+        }
+        rows.forEachIndexed { index, file ->
+            val top = listTop + index * rowHeight - scroll
+            if (top > listBottom || top + rowHeight < listTop) return@forEachIndexed
+            card.color = palette[Ui.C_SURFACE]
+            canvas.drawRoundRect(
+                14 * unit, top + 2 * unit, width - 14 * unit, top + rowHeight - 4 * unit,
+                14 * unit, 14 * unit, card,
+            )
+            namePaint.textSize = 11.5f * unit
+            namePaint.color = palette[Ui.C_ON_SURFACE]
+            canvas.drawText(
+                Ui.ellipsis(namePaint, file.name, width - 88 * unit),
+                24 * unit, top + 20 * unit, namePaint,
+            )
+            small.textSize = 9f * unit
+            small.color = palette[Ui.C_ON_SURFACE_VARIANT]
+            canvas.drawText(BtUtil.formatBytes(file.length()), 24 * unit, top + 36 * unit, small)
+
+            val selectedNow = selected.contains(file.name)
+            val cx = width - 32 * unit
+            val cy = top + rowHeight / 2f
+            check.color = if (selectedNow) palette[Ui.C_PRIMARY] else palette[Ui.C_OUTLINE]
+            canvas.drawCircle(cx, cy, 10 * unit, check)
+            if (selectedNow) {
+                checkInk.color = palette[Ui.C_ON_PRIMARY]
+                checkInk.strokeWidth = 2.2f * unit
+                checkInk.style = Paint.Style.STROKE
+                canvas.drawLine(cx - 4 * unit, cy, cx - 1 * unit, cy + 3 * unit, checkInk)
+                canvas.drawLine(cx - 1 * unit, cy + 3 * unit, cx + 5 * unit, cy - 4 * unit, checkInk)
+            }
+        }
+        canvas.restore()
+    }
+
+    override fun onBack(): Boolean {
+        act.setScreen(BtTransferView(act))
+        return true
+    }
+
+    override fun onDetachedFromWindow() {
+        engine.removeListener(listener)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                downY = event.y
+                scrollStart = scroll
+                dragging = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (abs(event.y - downY) > touchSlop) dragging = true
+                if (dragging) {
+                    scroll = scrollStart - (event.y - downY)
+                    clampScroll()
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!dragging && event.y in listTop..listBottom) {
+                    val index = ((event.y - listTop + scroll) / rowHeight).toInt()
+                    rows.getOrNull(index)?.let { file ->
+                        if (!selected.add(file.name)) selected.remove(file.name)
+                        updateSendButton()
+                        invalidate()
+                    }
+                }
+                dragging = false
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                dragging = false
+                return true
+            }
+        }
+        return super.onTouchEvent(event)
+    }
+
+    override fun handleRotary(event: MotionEvent): Boolean {
+        if (event.action != MotionEvent.ACTION_SCROLL) return false
+        var delta = event.getAxisValue(MotionEvent.AXIS_SCROLL)
+        if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
+        if (delta == 0f || !delta.isFinite()) return false
+        scroll -= Ui.dp(act, act.settings.current.crownScrollDp(delta))
+        clampScroll()
+        invalidate()
+        return true
+    }
+
+    private fun loadBooks() {
+        val directory = act.repository.catalog.booksDirectory()
+        rows = directory.listFiles()
+            .orEmpty()
+            .filter { it.isFile && BtUtil.supportedBook(it.name) }
+            .sortedBy { it.name.lowercase() }
+        selected.retainAll(rows.map { it.name }.toSet())
+        updateSendButton()
+        clampScroll()
+        invalidate()
+    }
+
+    private fun updateSendButton() {
+        sendButton.text = if (selected.isEmpty()) "发送" else "发送 ${selected.size} 本"
+    }
+
+    private fun send() {
+        val files = rows.filter { selected.contains(it.name) }
+        if (files.isEmpty()) {
+            Toast.makeText(act, "先选择要发送的书籍", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (engine.snapshot().peer == null) {
+            Toast.makeText(act, "未连接手机，已加入队列", Toast.LENGTH_SHORT).show()
+        }
+        engine.enqueueFiles(files)
+        act.setScreen(BtTasksView(act))
+    }
+
+    private fun refresh() = act.runOnUiThread { if (act.screen === this) invalidate() }
+
+    private fun clampScroll() {
+        val max = (rows.size * rowHeight - (listBottom - listTop)).coerceAtLeast(0f)
+        scroll = scroll.coerceIn(0f, max)
+    }
+
+    private object MeasureSpec {
+        fun getSize(spec: Int): Int = android.view.View.MeasureSpec.getSize(spec)
+    }
+}
