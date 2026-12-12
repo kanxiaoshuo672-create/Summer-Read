@@ -102,6 +102,19 @@ open class MainActivity : ComponentActivity() {
     @JvmField var libraryExpanded: MutableSet<String> = LinkedHashSet()
 
     private var transferController: TransferServerController? = null
+    private val btShelfListener = object : BtEngine.Listener {
+        private val seenCompleted = HashSet<String>()
+
+        override fun onTasksChanged(tasks: List<com.dsh.srbt.TransferTask>) {
+            val completed = tasks.filter {
+                it.direction == com.dsh.srbt.TaskDirection.RECEIVE && it.state == com.dsh.srbt.TaskState.COMPLETED
+            }.map { it.id }
+            val fresh = completed.filter { seenCompleted.add(it) }
+            if (fresh.isNotEmpty()) {
+                runOnUiThread { (screen as? LibraryView)?.refreshShelfNow() }
+            }
+        }
+    }
 
     private val transferListener = object : TransferServer.Listener {
         override fun onUploadStarted(name: String?, totalBytes: Long) {
@@ -327,6 +340,7 @@ open class MainActivity : ComponentActivity() {
         // 把 BookLease 的关闭任务交给进程级清理作用域。传书服务绑定 Activity 实例，重建后
         // 由 UploadView 重新 ensureServer()，旧服务在这里完整停止。
         val changing = isChangingConfigurations
+        BtEngine.get(this).removeListener(btShelfListener)
         viewScope.cancel()
         dismissBookSearch()
         stopServer()

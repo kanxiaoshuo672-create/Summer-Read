@@ -59,6 +59,7 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
 
     override fun onShown() {
         engine.addListener(listener)
+        if (engine.snapshot().phase == com.dsh.srbt.ConnectionPhase.CONNECTED) BtService.start(act)
         refresh()
     }
 
