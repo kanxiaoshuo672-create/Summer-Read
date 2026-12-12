@@ -15,7 +15,7 @@ import com.dsh.srbt.BtPeer
 import com.dsh.watchreader.diagnostics.AppLog
 
 /**
- * Keeps the RFCOMM server and an in-flight transfer alive when the reading UI is not visible.
+ * Keeps the BLE L2CAP server and an in-flight transfer alive when the reading UI is not visible.
  * The service owns no protocol state; it only hosts [BtEngine] and its notification.
  */
 class BtService : Service() {
