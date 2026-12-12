@@ -20,6 +20,13 @@ APK 也复制到了手机上：
 /sdcard/Download/DSH-Go/summerlink-1.0.apk
 ```
 
+最终 SHA-256：
+
+```text
+1e9a04361a8e88c95d71edb42685433c1e0ed8adb52449ae80bbd992d3bd7a62  summerread-9.1.0.apk
+901276d7b7a654c54ea03fc689c3e4d6f3778394ebed6e24315f54405597e263  summerlink-1.0.apk
+```
+
 ## 2. 安装
 
 ```bash
