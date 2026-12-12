@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.SummerLink" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">#7FD8C4</item>
+        <item name="colorOnPrimary">#06211C</item>
+        <item name="colorPrimaryContainer">#1E4D45</item>
+        <item name="colorOnPrimaryContainer">#A8F2E2</item>
+        <item name="colorSecondary">#B9C8C3</item>
+        <item name="colorSurface">#141C1F</item>
+        <item name="colorSurfaceVariant">#253136</item>
+        <item name="colorOnSurface">#E3ECE8</item>
+        <item name="colorOnSurfaceVariant">#A4B7B0</item>
+        <item name="colorOutline">#4B5D57</item>
+        <item name="android:colorBackground">#0D1315</item>
+        <item name="android:statusBarColor">#0D1315</item>
+        <item name="android:navigationBarColor">#0D1315</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>

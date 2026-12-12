@@ -16,3 +16,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "SummerRead"
 include(":btcore")
+include(":phone")
