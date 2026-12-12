@@ -34,6 +34,9 @@ PY
 echo "== legacy facade check =="
 bash tools/check-legacy-facades.sh
 
+echo "== architecture dependency check =="
+python3 tools/check-architecture.py
+
 echo "== host unit tests =="
 "$GRADLE" :btcore:testDebugUnitTest testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
 
