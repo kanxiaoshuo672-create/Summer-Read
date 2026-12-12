@@ -69,9 +69,9 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         unit = minOf(Ui.unit(act), h / 250f)
-        listTop = 58 * unit
+        listTop = 52 * unit
         listBottom = h - 58 * unit
-        rowHeight = 66 * unit
+        rowHeight = 46 * unit
         backRect.set(w * .28f, h - 50 * unit, w * .72f, h - 12 * unit)
         backButton.placeTransferButton(backRect, unit, 12f)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
@@ -82,11 +82,11 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_TITLE * unit
         title.color = palette[Ui.C_ON_SURFACE]
-        canvas.drawText("传输任务", (width - title.measureText("传输任务")) / 2f, 28 * unit, title)
+        canvas.drawText("传输任务", (width - title.measureText("传输任务")) / 2f, 26 * unit, title)
         small.textSize = 9f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val hint = "点按暂停 / 继续，长按取消"
-        canvas.drawText(hint, (width - small.measureText(hint)) / 2f, 45 * unit, small)
+        canvas.drawText(hint, (width - small.measureText(hint)) / 2f, 44 * unit, small)
 
         clampScroll()
         canvas.save()
@@ -102,21 +102,21 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
             card.color = palette[Ui.C_SURFACE]
             canvas.drawRoundRect(
                 12 * unit, top + 2 * unit, width - 12 * unit, top + rowHeight - 4 * unit,
-                16 * unit, 16 * unit, card,
+                12 * unit, 12 * unit, card,
             )
-            namePaint.textSize = 10.5f * unit
+            namePaint.textSize = 9.5f * unit
             namePaint.color = palette[Ui.C_ON_SURFACE]
             canvas.drawText(
-                Ui.ellipsis(namePaint, task.displayName, width - 130 * unit),
-                22 * unit, top + 18 * unit, namePaint,
+                Ui.ellipsis(namePaint, task.displayName, width - 120 * unit),
+                20 * unit, top + 13 * unit, namePaint,
             )
-            small.textSize = 8.5f * unit
+            small.textSize = 8f * unit
             small.color = if (task.state == TaskState.FAILED) palette[Ui.C_ERROR] else palette[Ui.C_ON_SURFACE_VARIANT]
             val direction = if (task.direction == TaskDirection.SEND) "发送" else "接收"
             val state = stateLabel(task)
             canvas.drawText(
-                Ui.ellipsis(small, "$direction · $state", width - 130 * unit),
-                22 * unit, top + 32 * unit, small,
+                Ui.ellipsis(small, "$direction · $state", width - 120 * unit),
+                20 * unit, top + 25 * unit, small,
             )
             small.color = palette[Ui.C_ON_SURFACE_VARIANT]
             var size = "${BtUtil.formatBytes(task.confirmedOffset)} / ${BtUtil.formatBytes(task.size)}"
@@ -125,13 +125,13 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
                 val speed = task.confirmedOffset * 1000L / elapsed
                 if (speed > 0) size += " · ${BtUtil.formatBytes(speed)}/s"
             }
-            canvas.drawText(size, 22 * unit, top + 47 * unit, small)
+            canvas.drawText(size, 20 * unit, top + 37 * unit, small)
 
-            val barLeft = width - 92 * unit
-            val barRight = width - 22 * unit
-            val barTop = top + 36 * unit
+            val barLeft = width - 86 * unit
+            val barRight = width - 20 * unit
+            val barTop = top + 31 * unit
             bar.color = palette[Ui.C_SURFACE_HIGH]
-            canvas.drawRoundRect(barLeft, barTop, barRight, barTop + 5 * unit, 3 * unit, 3 * unit, bar)
+            canvas.drawRoundRect(barLeft, barTop, barRight, barTop + 4 * unit, 2 * unit, 2 * unit, bar)
             bar.color = when (task.state) {
                 TaskState.COMPLETED -> palette[Ui.C_PRIMARY]
                 TaskState.FAILED -> palette[Ui.C_ERROR]
@@ -140,17 +140,17 @@ class BtTasksView(activity: MainActivity) : Screen(activity) {
             val fraction = if (task.state == TaskState.COMPLETED) 1f else task.progress.coerceIn(0f, 1f)
             if (fraction > 0f) {
                 canvas.drawRoundRect(
-                    barLeft, barTop, barLeft + (barRight - barLeft) * fraction, barTop + 5 * unit,
-                    3 * unit, 3 * unit, bar,
+                    barLeft, barTop, barLeft + (barRight - barLeft) * fraction, barTop + 4 * unit,
+                    2 * unit, 2 * unit, bar,
                 )
             }
             small.color = palette[Ui.C_ON_SURFACE_VARIANT]
             val percent = "${(fraction * 100).toInt()}%"
-            canvas.drawText(percent, barLeft, barTop - 4 * unit, small)
+            canvas.drawText(percent, barLeft, barTop - 3 * unit, small)
             val action = actionLabel(task)
             if (action.isNotEmpty()) {
                 small.color = palette[Ui.C_PRIMARY]
-                canvas.drawText(action, barRight - small.measureText(action), top + 56 * unit, small)
+                canvas.drawText(action, barRight - small.measureText(action), top + 43 * unit, small)
             }
         }
         canvas.restore()

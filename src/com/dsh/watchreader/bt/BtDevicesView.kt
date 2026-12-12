@@ -66,10 +66,10 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         unit = minOf(Ui.unit(act), h / 250f)
-        scanRect.set(40 * unit, 54 * unit, w - 40 * unit, 90 * unit)
-        listTop = 98 * unit
-        listBottom = h - 62 * unit
-        rowHeight = 58 * unit
+        scanRect.set(40 * unit, 50 * unit, w - 40 * unit, 84 * unit)
+        listTop = 90 * unit
+        listBottom = h - 58 * unit
+        rowHeight = 34 * unit
         backRect.set(w * .28f, h - 50 * unit, w * .72f, h - 12 * unit)
         scanButton.placeTransferButton(scanRect, unit, 12f)
         backButton.placeTransferButton(backRect, unit, 12f)
@@ -81,7 +81,7 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_TITLE * unit
         title.color = palette[Ui.C_ON_SURFACE]
-        canvas.drawText("选择设备", (width - title.measureText("选择设备")) / 2f, 30 * unit, title)
+        canvas.drawText("选择设备", (width - title.measureText("选择设备")) / 2f, 26 * unit, title)
         small.textSize = 9.5f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val subtitle = when {
@@ -89,7 +89,7 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
             engine.snapshot().scanning -> "正在搜索附近设备…"
             else -> "点已配对设备连接，未配对设备先配对"
         }
-        canvas.drawText(Ui.ellipsis(small, subtitle, width - 40 * unit), 20 * unit, 47 * unit, small)
+        canvas.drawText(Ui.ellipsis(small, subtitle, width - 40 * unit), 20 * unit, 43 * unit, small)
 
         clampScroll()
         canvas.save()
@@ -111,25 +111,25 @@ class BtDevicesView(activity: MainActivity) : Screen(activity) {
                 card.color = palette[Ui.C_SURFACE]
                 canvas.drawRoundRect(
                     14 * unit, top + 2 * unit, width - 14 * unit, top + rowHeight - 4 * unit,
-                    16 * unit, 16 * unit, card,
+                    12 * unit, 12 * unit, card,
                 )
-                namePaint.textSize = 12.5f * unit
+                namePaint.textSize = 11.5f * unit
                 namePaint.color = palette[Ui.C_ON_SURFACE]
                 canvas.drawText(
-                    Ui.ellipsis(namePaint, device.displayName, width - 100 * unit),
-                    26 * unit, top + 21 * unit, namePaint,
+                    Ui.ellipsis(namePaint, device.displayName, width - 96 * unit),
+                    24 * unit, top + 16 * unit, namePaint,
                 )
-                small.textSize = 9f * unit
+                small.textSize = 8.5f * unit
                 small.color = palette[Ui.C_ON_SURFACE_VARIANT]
                 val state = if (device.bonded) "已配对" else "未配对 · 点按配对"
                 canvas.drawText(
-                    Ui.ellipsis(small, "${device.address} · $state", width - 100 * unit),
-                    26 * unit, top + 39 * unit, small,
+                    Ui.ellipsis(small, "${device.address} · $state", width - 96 * unit),
+                    24 * unit, top + 30 * unit, small,
                 )
                 val phase = engine.snapshot().phase
                 if (phase == ConnectionPhase.CONNECTING || phase == ConnectionPhase.HANDSHAKING) {
                     small.color = palette[Ui.C_PRIMARY]
-                    canvas.drawText("连接中…", width - 72 * unit, top + 28 * unit, small)
+                    canvas.drawText("连接中…", width - 68 * unit, top + 23 * unit, small)
                 }
             }
         }

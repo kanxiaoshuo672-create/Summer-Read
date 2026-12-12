@@ -39,10 +39,10 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     private var unit = 0f
     private var offerDialog: AlertDialog? = null
 
-    private val connectButton = transferButton(act, "搜索并连接手机", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
+    private val connectButton = transferButton(act, "连接手机", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
         act.setScreen(BtDevicesView(act))
     }
-    private val listenButton = transferButton(act, "允许手机连接", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
+    private val listenButton = transferButton(act, "允许连接", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
         toggleListening()
     }
     private val sendButton = transferButton(act, "选择书籍发送", Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER) {
@@ -88,19 +88,19 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         unit = minOf(Ui.unit(act), h / 250f)
-        val pad = 26 * unit
-        cardRect.set(pad, 44 * unit, w - pad, 92 * unit)
-        connectRect.set(pad, 98 * unit, w - pad, 136 * unit)
-        listenRect.set(pad, 142 * unit, w - pad, 180 * unit)
-        sendRect.set(pad, 186 * unit, w - pad, 224 * unit)
-        tasksRect.set(pad, 230 * unit, w - pad, 268 * unit)
-        textRect.set(pad, 274 * unit, w - pad, 308 * unit)
+        val pad = 24 * unit
+        cardRect.set(pad, 30 * unit, w - pad, 66 * unit)
+        connectRect.set(pad, 70 * unit, w / 2f - 3 * unit, 98 * unit)
+        listenRect.set(w / 2f + 3 * unit, 70 * unit, w - pad, 98 * unit)
+        sendRect.set(pad, 102 * unit, w - pad, 130 * unit)
+        tasksRect.set(pad, 134 * unit, w - pad, 162 * unit)
+        textRect.set(pad, 166 * unit, w - pad, 190 * unit)
         backRect.set(w * .24f, h - 52 * unit, w * .76f, h - 12 * unit)
-        connectButton.placeTransferButton(connectRect, unit, 14f)
-        listenButton.placeTransferButton(listenRect, unit, 14f)
-        sendButton.placeTransferButton(sendRect, unit, 14f)
-        tasksButton.placeTransferButton(tasksRect, unit, 14f)
-        textButton.placeTransferButton(textRect, unit, 12f)
+        connectButton.placeTransferButton(connectRect, unit, 12f)
+        listenButton.placeTransferButton(listenRect, unit, 12f)
+        sendButton.placeTransferButton(sendRect, unit, 12.5f)
+        tasksButton.placeTransferButton(tasksRect, unit, 12.5f)
+        textButton.placeTransferButton(textRect, unit, 11f)
         backButton.placeTransferButton(backRect, unit, 12f)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
@@ -112,31 +112,19 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
         title.textSize = Ui.T_HEADLINE * unit
         title.color = palette[Ui.C_ON_SURFACE]
         val heading = "蓝牙传书"
-        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 28 * unit, title)
+        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 25 * unit, title)
 
         card.color = palette[Ui.C_SURFACE]
         canvas.drawRoundRect(cardRect, 18 * unit, 18 * unit, card)
         body.textSize = 12.5f * unit
         body.color = palette[Ui.C_ON_SURFACE]
         val status = statusLine(state)
-        canvas.drawText(Ui.ellipsis(body, status, cardRect.width() - 24 * unit), cardRect.left + 12 * unit, cardRect.top + 21 * unit, body)
+        canvas.drawText(Ui.ellipsis(body, status, cardRect.width() - 24 * unit), cardRect.left + 12 * unit, cardRect.top + 18 * unit, body)
         small.textSize = 9.5f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
-        val detail = detailLine(state)
-        canvas.drawText(Ui.ellipsis(small, detail, cardRect.width() - 24 * unit), cardRect.left + 12 * unit, cardRect.top + 37 * unit, small)
-
         val message = engine.recentMessages().firstOrNull()
-        val messageText = if (message == null) {
-            "文本消息可用于连接自检"
-        } else {
-            "收到：${message.text}"
-        }
-        canvas.drawText(
-            Ui.ellipsis(small, messageText, width - 52 * unit),
-            (width - small.measureText(Ui.ellipsis(small, messageText, width - 52 * unit))) / 2f,
-            328 * unit,
-            small,
-        )
+        val detail = if (message != null) "收到：${message.text}" else detailLine(state)
+        canvas.drawText(Ui.ellipsis(small, detail, cardRect.width() - 24 * unit), cardRect.left + 12 * unit, cardRect.top + 32 * unit, small)
     }
 
     override fun onBack(): Boolean {
@@ -158,8 +146,8 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
             listenButton.isEnabled = state.adapterAvailable
             listenButton.text = when {
                 !state.adapterEnabled -> "开启蓝牙"
-                state.listening -> "停止手机连接"
-                else -> "允许手机连接"
+                state.listening -> "停止接收"
+                else -> "允许连接"
             }
             textButton.isEnabled = state.phase == ConnectionPhase.CONNECTED
             val active = engine.tasks().count {
