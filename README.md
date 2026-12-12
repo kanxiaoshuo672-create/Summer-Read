@@ -64,6 +64,9 @@ L2CAP → GATT → RFCOMM 顺序自动尝试，第一条握手成功的通道胜
 应用层加密，握手后所有帧加密、带序号防重放；旧版对端仍可按明文 legacy 互通，
 但不会被标成安全连接，也不能自动接收文件。细节见
 [docs/9.3-bluetooth-security.md](docs/9.3-bluetooth-security.md)。
+9.3.1 的依赖方向、备份/蓝牙/UI 拆分与回滚方案见
+[docs/9.3.1-architecture.md](docs/9.3.1-architecture.md)，未完成项见
+[docs/9.3.1-known-issues.md](docs/9.3.1-known-issues.md)。
 
 **当前状态**：源码、构建和 JVM 单元测试已完成（含广播能力位、GATT 包编解码、帧
 CRC、断点策略、身份认证与加密会话等）。**还没有在两台设备上完成端到端双向文件传输验收**：目标手表

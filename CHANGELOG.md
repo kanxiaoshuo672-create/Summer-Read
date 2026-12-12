@@ -1,5 +1,49 @@
 # Changelog
 
+## 9.3.1 — 2026-12-13
+
+### 架构治理与依赖方向
+
+- 新增 `contracts.BookFileAccess`：书籍目录、原子发布、同名冲突、删除和查询统一走
+  `BookFileCoordinator` 的进程级锁；Data 实现协议，Backup/Repository 只依赖协议。
+- 备份契约移出 `repository` 包，消除 Repository → Backup 与 Backup → Repository
+  的包级循环；新增 `app.AppCompositionRoot` 作为唯一装配入口，Repository 不再
+  实例化备份实现，也不再向下强转 `ReadingBackupManager`。
+- `ReadingBackupStore` 拆为 `LegacyBackupService` / `FullBackupService` /
+  `CategoryBackupService` / `RestoreRecoveryService`，并保留兼容门面；删除所有
+  `UnsupportedOperationException` 默认实现。
+- `ReadingBackupManager` 从 600+ 行的全职责类收敛为门面：锁/检查点
+  (`BackupOperationGate`)、旧版格式 (`LegacyBackupCoordinator`)、ZIP 导出
+  (`BackupExportCoordinator`)、ZIP 恢复 (`BackupRestoreCoordinator`)、
+  校验/计划 (`BackupValidationService`) 分离；恢复事务、日志顺序和回滚语义不变。
+- 新增 `tools/check-architecture.py` 并接入 `tools/ci.sh`：检查依赖方向、层间循环、
+  UI 持有 MainActivity、备份契约默认实现、监听器配对和 `GlobalScope`。
+
+### 蓝牙传输架构
+
+- `FileTransferManager` 拆为发送 worker、接收 handler、会话注册表、ACK/窗口控制器、
+  文件发布器；公开 API、协议字段、UUID、ACK 语义和续传规则保持不变。
+- `GattLink.kt` 拆为 `GattStream` / `GattServerChannel` / `GattClientChannel`，
+  明确 GATT 客户端与服务端、字节流和数据流边界。
+- `BtEngine` 的监听器管理收敛到 `ListenerRegistry`：重复注册去重、移除幂等、
+  回调异常隔离。
+- 修复 `MainActivity.btShelfListener` 只移除未注册的问题：`onStart` 注册、
+  `onStop` 移除，`onDestroy` 兜底移除；书架收到蓝牙接收完成事件后刷新。
+
+### UI 解耦
+
+- 新增 `ScreenHost`，页面只访问导航、设置、仓储接口、模型工厂和系统动作；
+  `Screen` 不再持有 `MainActivity`，所有 `act.xxx` 调用已迁移。
+- Java 阅读页、阅读 chrome、Material 控件、设置/书架渲染器和弹窗同步迁移；
+  自绘 UI、动画、触摸与页面行为不变。
+
+### 兼容性与边界
+
+- 备份 ZIP `formatVersion: 1`、旧版 v1/v2 JSON 字段与读取逻辑不变；
+- 蓝牙消息结构、UUID、分块/ACK 语义不变；
+- 自动化测试与 CI 通过；真实手表/手机的双向传输、备份恢复和 SAF 仍需真机验收，
+  见 `docs/9.3.1-known-issues.md`。
+
 ## 9.3.0 — 2026-12-12
 
 ### 全量备份事务可靠性（第一阶段）
