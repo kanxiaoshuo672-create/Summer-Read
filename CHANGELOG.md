@@ -85,17 +85,35 @@
 - **仍未在两台真机上验证**；`FileTransferManager` 的传输会话循环与
   `GattLink` 大文件尚未继续拆分，详见 `docs/9.3-bluetooth-architecture.md`。
 
+### 核心类职责拆分（第五阶段）
+
+- `FullBackupCodec` 787 行拆为门面 + `BackupJson` 校验原语、清单 codec、
+  书架/统计/书签/进度/设置五个类别 codec、书籍身份 codec；公开入口与参数名不变。
+- `FullBackupValidator` 拆出 `FullBackupZipInspector`（ZIP 结构/路径/CRC/元数据/
+  受限读取）与 `FullBackupVerifier`（整块与流式 SHA-256），只留清单一致性、
+  压缩比预算与编排。
+- `FullBackupTransaction` 671→189 行，只保留预检、日志阶段、effectivePlan 与
+  回滚入口；书籍发布、五类偏好写入、写入后复核、结果构建分别独立。
+- `BackupViewModel` 的结果展示移到 `BackupResultFormatter`，新增 2 个格式化测试。
+- `FileTransferManager` 抽出 `TransferChunkPolicy`（越界/重复/缺口/连续判定与
+  窗口在途数）与 `TransferSessions`（发送/接收会话状态）；发送/接收循环保留在
+  管理器并记录边界理由。
+- 新增 `TransferChunkPolicyTest` 4 例；btcore 17→18 套件、80→84 测试，app 350→352。
+- **仍未真机验证**；`GattLink`、`GattServerChannel`、`ReadingBackupManager`
+  尚未拆分，见 `docs/9.3-core-classes.md` 第 5 节。
+
 ### 验证
 
-- JVM 单元测试：76 个套件 / 430 个测试，0 失败 / 0 错误 / 0 跳过（app 59/350，
-  btcore 17/80），详见 `docs/9.3-test-report.md`。
+- JVM 单元测试：77 个套件 / 436 个测试，0 失败 / 0 错误 / 0 跳过（app 59/352，
+  btcore 18/84），详见 `docs/9.3-test-report.md`。
 - 新增日志/崩溃恢复/幂等回滚/空间预检/ZIP 安全测试；真机 SAF、低存储、
   进程强杀和跨设备迁移**尚未执行**，不能把 JVM 结果当作真机结果。
 - 蓝牙侧新增加密往返、密文/header 篡改、跨会话与重放、截断/超限、错误身份、
   finish MAC、通道等级与降级策略测试；两台真机互操作、旧版互通、断线续传仍
   **未在真机验证**。
-- 蓝牙架构解耦已完成连接层与恢复规则拆分，传输会话循环、`GattLink` 大文件和
-  阅读会话重构、EPUB 专项仍未完成，详见 `docs/9.3-known-issues.md`。
+- 第五阶段已完成备份编解码/校验/事务/展示与传输分块规则拆分，传输会话循环、
+  `GattLink`、`ReadingBackupManager` 与阅读会话重构、EPUB 专项仍未完成，详见
+  `docs/9.3-known-issues.md`。
 
 ### 构建
 
