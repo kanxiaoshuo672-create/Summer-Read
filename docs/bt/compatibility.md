@@ -73,6 +73,8 @@ compileSdk 37；当前工程是 AGP 8.12.3 / compileSdk 36，直接升稳定版�
 因此：
 
 - 当前手机端是 Compose Material3 Expressive，但依赖的是 alpha 版；
+- 手表端最低 Android 11；OPPO Watch X2 的 ColorOS 17 / Android 11 需实测经典
+  RFCOMM 是否对第三方应用开放，手机端“诊断”可查看 SDP；
 - 如果以后把工程升级到 AGP 9.1 / SDK 37，应把 material3 换成 1.5.0 稳定版并重测；
 - 手表端仍是 466×466 自绘 M3E，不使用 Compose，两者独立维护。
 

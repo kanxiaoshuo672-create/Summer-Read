@@ -225,6 +225,18 @@ class MainActivity : ComponentActivity() {
         toast("正在连接 ${device.displayName}")
     }
 
+    fun diagnose(device: BtDeviceInfo) {
+        if (!engine.isAdapterEnabled()) {
+            toast("请先开启蓝牙")
+            return
+        }
+        if (BtPermissions.missingForConnect(this).isNotEmpty()) {
+            requestBtPermissions()
+            return
+        }
+        engine.fetchUuids(device.address)
+    }
+
     fun sendMessage(text: String): Boolean {
         val sent = engine.sendText(text)
         if (!sent) toast("尚未连接手表")

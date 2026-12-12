@@ -39,6 +39,11 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
     private var unit = 0f
     private var offerDialog: AlertDialog? = null
     private var autoListenAsked = false
+    private val appVersion: String = try {
+        act.packageManager.getPackageInfo(act.packageName, 0).versionName ?: "?"
+    } catch (_: Exception) {
+        "?"
+    }
 
     private val connectButton = transferButton(act, "连接手机", Ui.C_PRIMARY, Ui.C_ON_PRIMARY) {
         act.setScreen(BtDevicesView(act))
@@ -236,7 +241,7 @@ class BtTransferView(activity: MainActivity) : Screen(activity) {
             return "${peer.model} · ${peer.app}"
         }
         state.lastError?.let { return it }
-        return "本机：${state.localName}"
+        return "本机：${state.localName} · v$appVersion"
     }
 }
 
