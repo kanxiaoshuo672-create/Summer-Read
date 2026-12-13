@@ -20,21 +20,27 @@ import com.dsh.watchreader.Ui
 import com.dsh.watchreader.imports.transferButton
 import kotlin.math.abs
 
-/** Transfer queue and history with per-task pause / retry / cancel. */
+/**
+ * 传输任务页：更大的 M3E 卡片（文件名、方向/状态、进度与操作），支持滚动、点按暂停/继续、
+ * 长按取消。卡片高度从 46 提升到 62，进度条改为整宽，状态和操作不再挤在右侧一个小区域。
+ */
 internal class BtTasksView(host: ScreenHost) : Screen(host) {
     private val engine = BtEngine.get(context)
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
-    private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
+    private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
+    private val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val backRect = RectF()
     private var unit = 0f
     private var listTop = 0f
     private var listBottom = 0f
     private var rowHeight = 0f
+    private var cardLeft = 0f
+    private var cardRight = 0f
     private var scroll = 0f
     private var rows: List<TransferTask> = emptyList()
+    private var pressedRow = -1
     private var offerDialog: Dialog? = null
 
     private var downY = 0f
@@ -69,11 +75,15 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         unit = minOf(Ui.unit(context), h / 250f)
-        listTop = 52 * unit
-        listBottom = h - 58 * unit
-        rowHeight = 46 * unit
-        backRect.set(w * .28f, h - 50 * unit, w * .72f, h - 12 * unit)
-        backButton.placeTransferButton(backRect, unit, 12f)
+        // 与设置页一致的圆屏安全宽度：卡片不再被圆边切掉左右角。
+        val pad = maxOf(w * .10f, 22 * unit)
+        cardLeft = pad
+        cardRight = w - pad
+        listTop = 46 * unit
+        listBottom = h - 44 * unit
+        rowHeight = 62 * unit
+        backRect.set(w * .35f, h - 38 * unit, w * .65f, h - 8 * unit)
+        backButton.placeTransferButton(backRect, unit, 11.5f)
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
@@ -82,78 +92,94 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_TITLE * unit
         title.color = palette[Ui.C_ON_SURFACE]
-        canvas.drawText("传输任务", (width - title.measureText("传输任务")) / 2f, 26 * unit, title)
-        small.textSize = 9f * unit
+        val heading = "传输任务"
+        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 24 * unit, title)
+        small.textSize = 9 * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val hint = "点按暂停 / 继续，长按取消"
-        canvas.drawText(hint, (width - small.measureText(hint)) / 2f, 44 * unit, small)
+        canvas.drawText(hint, (width - small.measureText(hint)) / 2f, 39 * unit, small)
 
         clampScroll()
         canvas.save()
         canvas.clipRect(0f, listTop, width.toFloat(), listBottom)
-        if (rows.isEmpty()) {
-            namePaint.textSize = 11 * unit
-            namePaint.color = palette[Ui.C_ON_SURFACE_VARIANT]
-            canvas.drawText("还没有传输任务", (width - namePaint.measureText("还没有传输任务")) / 2f, listTop + 50 * unit, namePaint)
-        }
+        if (rows.isEmpty()) drawEmpty(canvas, palette)
         rows.forEachIndexed { index, task ->
             val top = listTop + index * rowHeight - scroll
-            if (top > listBottom || top + rowHeight < listTop) return@forEachIndexed
-            card.color = palette[Ui.C_SURFACE]
-            canvas.drawRoundRect(
-                12 * unit, top + 2 * unit, width - 12 * unit, top + rowHeight - 4 * unit,
-                12 * unit, 12 * unit, card,
-            )
-            namePaint.textSize = 9.5f * unit
-            namePaint.color = palette[Ui.C_ON_SURFACE]
-            canvas.drawText(
-                Ui.ellipsis(namePaint, task.displayName, width - 120 * unit),
-                20 * unit, top + 13 * unit, namePaint,
-            )
-            small.textSize = 8f * unit
-            small.color = if (task.state == TaskState.FAILED) palette[Ui.C_ERROR] else palette[Ui.C_ON_SURFACE_VARIANT]
-            val direction = if (task.direction == TaskDirection.SEND) "发送" else "接收"
-            val state = stateLabel(task)
-            canvas.drawText(
-                Ui.ellipsis(small, "$direction · $state", width - 120 * unit),
-                20 * unit, top + 25 * unit, small,
-            )
-            small.color = palette[Ui.C_ON_SURFACE_VARIANT]
-            var size = "${BtUtil.formatBytes(task.confirmedOffset)} / ${BtUtil.formatBytes(task.size)}"
-            if (task.state == TaskState.TRANSFERRING && task.startedAt > 0L) {
-                val elapsed = (System.currentTimeMillis() - task.startedAt).coerceAtLeast(1000L)
-                val speed = task.confirmedOffset * 1000L / elapsed
-                if (speed > 0) size += " · ${BtUtil.formatBytes(speed)}/s"
-            }
-            canvas.drawText(size, 20 * unit, top + 37 * unit, small)
-
-            val barLeft = width - 86 * unit
-            val barRight = width - 20 * unit
-            val barTop = top + 31 * unit
-            bar.color = palette[Ui.C_SURFACE_HIGH]
-            canvas.drawRoundRect(barLeft, barTop, barRight, barTop + 4 * unit, 2 * unit, 2 * unit, bar)
-            bar.color = when (task.state) {
-                TaskState.COMPLETED -> palette[Ui.C_PRIMARY]
-                TaskState.FAILED -> palette[Ui.C_ERROR]
-                else -> palette[Ui.C_PRIMARY]
-            }
-            val fraction = if (task.state == TaskState.COMPLETED) 1f else task.progress.coerceIn(0f, 1f)
-            if (fraction > 0f) {
-                canvas.drawRoundRect(
-                    barLeft, barTop, barLeft + (barRight - barLeft) * fraction, barTop + 4 * unit,
-                    2 * unit, 2 * unit, bar,
-                )
-            }
-            small.color = palette[Ui.C_ON_SURFACE_VARIANT]
-            val percent = "${(fraction * 100).toInt()}%"
-            canvas.drawText(percent, barLeft, barTop - 3 * unit, small)
-            val action = actionLabel(task)
-            if (action.isNotEmpty()) {
-                small.color = palette[Ui.C_PRIMARY]
-                canvas.drawText(action, barRight - small.measureText(action), top + 43 * unit, small)
-            }
+            if (top + rowHeight < listTop || top > listBottom) return@forEachIndexed
+            drawRow(canvas, palette, task, index, top)
         }
         canvas.restore()
+        Ui.drawScrollBlur(
+            canvas, 0f, listTop, width.toFloat(), listBottom, palette[Ui.C_BG],
+            scroll, maxScroll(), 14 * unit,
+        )
+    }
+
+    private fun drawEmpty(canvas: Canvas, palette: IntArray) {
+        body.textSize = 11.5f * unit
+        body.color = palette[Ui.C_ON_SURFACE_VARIANT]
+        val empty = "还没有传输任务"
+        canvas.drawText(empty, (width - body.measureText(empty)) / 2f, listTop + 44 * unit, body)
+        small.textSize = 9 * unit
+        small.color = palette[Ui.C_ON_SURFACE_VARIANT]
+        val tip = "手机发送书籍后会出现在这里"
+        canvas.drawText(tip, (width - small.measureText(tip)) / 2f, listTop + 62 * unit, small)
+    }
+
+    private fun drawRow(canvas: Canvas, palette: IntArray, task: TransferTask, index: Int, top: Float) {
+        val d = unit
+        val cardTop = top + 2 * d
+        val cardBottom = top + rowHeight - 2 * d
+        card.color = if (pressedRow == index) palette[Ui.C_SURFACE_HIGH] else palette[Ui.C_SURFACE]
+        canvas.drawRoundRect(cardLeft, cardTop, cardRight, cardBottom, 18 * d, 18 * d, card)
+
+        val left = cardLeft + 14 * d
+        val right = cardRight - 14 * d
+        val action = actionLabel(task)
+        body.textSize = 9.5f * d
+        val actionWidth = if (action.isEmpty()) 0f else body.measureText(action)
+        val stateWidth = (right - left - if (actionWidth > 0f) actionWidth + 8 * d else 0f).coerceAtLeast(1f)
+
+        namePaint.textSize = 12 * d
+        namePaint.color = palette[Ui.C_ON_SURFACE]
+        canvas.drawText(
+            Ui.ellipsis(namePaint, task.displayName, right - left),
+            left, cardTop + 20 * d, namePaint,
+        )
+
+        body.textSize = 10 * d
+        body.color = if (task.state == TaskState.FAILED) palette[Ui.C_ERROR] else palette[Ui.C_ON_SURFACE_VARIANT]
+        val direction = if (task.direction == TaskDirection.SEND) "发送" else "接收"
+        canvas.drawText(
+            Ui.ellipsis(body, "$direction · ${stateLabel(task)}", stateWidth),
+            left, cardTop + 34 * d, body,
+        )
+        if (action.isNotEmpty()) {
+            body.color = palette[Ui.C_PRIMARY]
+            canvas.drawText(action, right - actionWidth, cardTop + 34 * d, body)
+        }
+
+        small.textSize = 9 * d
+        small.color = palette[Ui.C_ON_SURFACE_VARIANT]
+        var detail = "${BtUtil.formatBytes(task.confirmedOffset)} / ${BtUtil.formatBytes(task.size)}"
+        if (task.state == TaskState.TRANSFERRING && task.startedAt > 0L) {
+            val elapsed = (System.currentTimeMillis() - task.startedAt).coerceAtLeast(1000L)
+            val speed = task.confirmedOffset * 1000L / elapsed
+            if (speed > 0) detail += " · ${BtUtil.formatBytes(speed)}/s"
+        }
+        canvas.drawText(Ui.ellipsis(small, detail, right - left - 46 * d), left, cardTop + 46 * d, small)
+
+        val fraction = if (task.state == TaskState.COMPLETED) 1f else task.progress.coerceIn(0f, 1f)
+        val percent = "${(fraction * 100).toInt()}%"
+        if (task.state == TaskState.FAILED) small.color = palette[Ui.C_ERROR]
+        canvas.drawText(percent, right - small.measureText(percent), cardTop + 46 * d, small)
+
+        val barTop = cardTop + 50 * d
+        val barColor = if (task.state == TaskState.FAILED) palette[Ui.C_ERROR] else palette[Ui.C_PRIMARY]
+        Ui.drawProgressBar(
+            context, canvas, left, barTop, right, barTop + 4 * d,
+            fraction, palette[Ui.C_SURFACE_HIGH], barColor,
+        )
     }
 
     override fun onBack(): Boolean {
@@ -175,10 +201,15 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
                 scrollStart = scroll
                 downTime = System.currentTimeMillis()
                 dragging = false
+                pressedRow = rowAt(event.y)
+                invalidate()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (abs(event.y - downY) > touchSlop) dragging = true
+                if (abs(event.y - downY) > touchSlop) {
+                    dragging = true
+                    pressedRow = -1
+                }
                 if (dragging) {
                     scroll = scrollStart - (event.y - downY)
                     clampScroll()
@@ -187,18 +218,22 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
                 return true
             }
             MotionEvent.ACTION_UP -> {
-                if (!dragging && event.y in listTop..listBottom) {
-                    val index = ((event.y - listTop + scroll) / rowHeight).toInt()
+                val index = rowAt(event.y)
+                if (!dragging && index >= 0) {
                     val task = rows.getOrNull(index)
                     if (task != null) {
                         if (System.currentTimeMillis() - downTime > 650L) cancel(task) else actOn(task)
                     }
                 }
                 dragging = false
+                pressedRow = -1
+                invalidate()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 dragging = false
+                pressedRow = -1
+                invalidate()
                 return true
             }
         }
@@ -214,6 +249,12 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         clampScroll()
         invalidate()
         return true
+    }
+
+    private fun rowAt(y: Float): Int {
+        if (y < listTop || y > listBottom) return -1
+        val index = ((y - listTop + scroll) / rowHeight).toInt()
+        return if (index in rows.indices) index else -1
     }
 
     private fun actOn(task: TransferTask) {
@@ -282,15 +323,19 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
     private fun refresh() {
         post {
             if (host.currentScreen !== this) return@post
-            rows = engine.tasks().take(30)
+            val next = engine.tasks().take(30)
+            if (next.size != rows.size) pressedRow = -1
+            rows = next
             clampScroll()
             invalidate()
         }
     }
 
+    private fun maxScroll(): Float =
+        (rows.size * rowHeight - (listBottom - listTop)).coerceAtLeast(0f)
+
     private fun clampScroll() {
-        val max = (rows.size * rowHeight - (listBottom - listTop)).coerceAtLeast(0f)
-        scroll = scroll.coerceIn(0f, max)
+        scroll = scroll.coerceIn(0f, maxScroll())
     }
 
     private object MeasureSpec {

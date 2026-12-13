@@ -28,6 +28,28 @@ class BookFileCoordinatorTest {
         assertFalse(incoming.exists())
     }
 
+    @Test fun fallbackCopyPublishesAcrossVolumesAndRemovesTheSource() {
+        val sourceDir = temp.newFolder("internal")
+        val targetDir = temp.newFolder("books")
+        val source = File(sourceDir, "receive.part").apply { writeText("跨分区内容") }
+        val target = File(targetDir, "book.txt")
+
+        assertEquals(BookFileCoordinator.Result.Saved, BookFileCoordinator.copyIntoPlace(source, target, false))
+        assertEquals("跨分区内容", target.readText())
+        assertFalse("临时文件应被清理", source.exists())
+        assertTrue(targetDir.listFiles()!!.none { it.name.startsWith(".publish-") })
+    }
+
+    @Test fun fallbackCopyNeverOverwritesOnConflict() {
+        val dir = temp.newFolder()
+        val target = File(dir, "book.txt").apply { writeText("old") }
+        val source = temp.newFile("receive.part").apply { writeText("new") }
+
+        assertEquals(BookFileCoordinator.Result.Conflict, BookFileCoordinator.copyIntoPlace(source, target, false))
+        assertEquals("old", target.readText())
+        assertTrue(source.exists())
+    }
+
     @Test fun uniqueNamesAndDeletesShareTheMutationLock() {
         val dir = temp.newFolder()
         val original = File(dir, "book.epub").apply { writeText("first") }

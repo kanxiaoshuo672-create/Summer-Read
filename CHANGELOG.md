@@ -48,13 +48,18 @@
 - 接收弹窗的拒绝与返回键都会回绝对方请求，避免弹窗关掉后任务一直停在等待确认。
 - 设置页「纯净阅读」补齐标题和说明；开关文案集中到 `SettingsCardText`，绘制层与
   控件层共用一份，修复只有开关、没有文字的空白设置项。
+- 修复蓝牙接收书库「保存失败」：接收临时文件在应用内部存储，书库在外部存储，
+  跨挂载点 `renameTo` 必定返回 EXDEV；发布改为在目标目录写隐藏暂存文件、fsync
+  后再原子改名，成功后清理源临时文件。
+- 传输任务页重排：卡片高度 46→62，文件名、方向/状态、字节/百分比和操作分开，
+  进度条改为整宽；卡片收窄到圆屏安全宽度，增加滚动渐隐、按压高亮和更大的字号。
 
 ### 测试
 
 - 新增 `ReaderPositionTest`、`TxtEncodingTest`、`BookSearchTest`、
   `EpubCompatibilityTest`、`ReadingPerformanceTest`、`SettingsCardTextTest`；扩展
   CSS、样式级联、ReadingEngine、设备冒烟测试。
-- Host JVM 417 个测试通过（`testStandardDebugUnitTest`），btcore 95 个测试通过；
+- Host JVM 419 个测试通过（`testStandardDebugUnitTest`），btcore 95 个测试通过；
   9.3.2 真机/模拟器验证尚未执行，见 `docs/9.3.2-known-issues.md`。
 
 ## 9.3.1 — 2026-12-13
