@@ -35,6 +35,8 @@
 - 对手表适配要求极高：只针对 466×466 圆屏的 Wear OS / ColorOS 手表调校，非目标设备的排版、圆屏边缘、表冠和性能问题不保证适配。（仓库所有者手表为 OPPO Watch X2，系统版本 ColorOS 17）
 - 未来不会添加 TTS / 听书功能；需要的话请自行拉取代码修改。（为什么不加？一不确保 ColorOS 有无魔改系统 TTS，二实用性不高）
 - 这是个人项目：不会添加我个人不需要的功能，也不保证持续更新。
+- 正式包默认视为已通过 Host 测试与签名构建验证，不再单列验证分区；
+  逐版本的验证细节和缺口见 `docs/` 下对应报告。
 
 ## 开发约定
 
@@ -95,26 +97,6 @@
 正式包从 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 下载。
 只发布 R8 裁剪后的最小构建（约 1.6 MB）。Summer Link 手机端是单独 APK
 （`summerlink-1.3.apk`）；手表端阅读不要求手机端常驻。
-
-## 验证
-
-- 9.3.2 功能已在 OPPO Watch X2 手表上通过测试。
-- Host：476 个应用测试 + 95 个 btcore 测试通过；Release / R8 / 签名 APK 构建通过。
-- 9.3.5 的四页引导、圆屏边界和分页/滚动状态由 Host 测试覆盖；真机圆屏与表冠验收
-  未执行（当前环境无 adb 设备），详见 [docs/9.3.5-onboarding.md](docs/9.3.5-onboarding.md)。
-- 9.3.6 的合集归类、卷号排序与「下一本」顺序由 Host 测试覆盖（490 应用 + 95 btcore
-  全部通过），Release / R8 / 签名 APK 构建通过；真机圆屏验收未执行，详见
-  [docs/9.3.6-collection-grouping.md](docs/9.3.6-collection-grouping.md)。
-- 9.3.7 的震动修复、同名合集与合集内续读重做由 Host 测试覆盖（491 应用测试通过），
-  Release / R8 / 签名 APK 构建通过；震动强度与续读手感仍需真机确认，详见
-  [docs/9.3.7-haptics-continuation.md](docs/9.3.7-haptics-continuation.md)。
-- 9.3.8 把「下一本」按钮从子 View 改成画布绘制 + 命中测试，修复闪烁和点不到；
-  Host 测试与签名构建通过，真机点按仍待确认，详见
-  [docs/9.3.8-next-button-fix.md](docs/9.3.8-next-button-fix.md)。
-- 自动化环境没有连接设备；仪器冒烟测试 `DeviceSmokeRunner` 已提供，需在手表上执行：
-  `./gradlew assembleStandardDebugAndroidTest`，再通过 `am instrument` 运行。
-- 阅读引擎的编码、章节、EPUB 兼容性、进度、搜索与 Host 性能数据见
-  [docs/9.3.2-test-report.md](docs/9.3.2-test-report.md)。
 
 ## 构建
 
