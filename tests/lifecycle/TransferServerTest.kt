@@ -1,17 +1,15 @@
-package com.dsh.watchreader
+package com.dsh.watchreader.imports
 
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.net.Socket
-import java.net.SocketTimeoutException
 import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit

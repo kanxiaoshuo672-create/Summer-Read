@@ -1,10 +1,11 @@
 package com.dsh.watchreader
 
-import java.io.File
+import com.dsh.watchreader.data.Limits
+import com.dsh.watchreader.reading.TxtBook
+import com.dsh.watchreader.reading.TxtChapterRules
 import java.io.RandomAccessFile
 import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows

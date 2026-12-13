@@ -1,5 +1,7 @@
 package com.dsh.watchreader.viewmodel
 
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import android.net.Uri
 import com.dsh.watchreader.backup.AnyRestorePreparation
 import com.dsh.watchreader.backup.BackupCategory
@@ -9,7 +11,6 @@ import com.dsh.watchreader.backup.BackupProgressListener
 import com.dsh.watchreader.backup.BackupSelection
 import com.dsh.watchreader.backup.FullBackupExportResult
 import com.dsh.watchreader.backup.FullBackupManifest
-import com.dsh.watchreader.backup.FullBackupSnapshot
 import com.dsh.watchreader.backup.FullRestorePreparation
 import com.dsh.watchreader.backup.FullRestorePreview
 import com.dsh.watchreader.backup.FullRestoreResult
@@ -22,8 +23,6 @@ import com.dsh.watchreader.backup.ReadingBackupStore
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

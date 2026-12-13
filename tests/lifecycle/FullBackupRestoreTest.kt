@@ -14,7 +14,6 @@ import com.dsh.watchreader.data.preferences.SettingsDataStore
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalDate
-import org.json.JSONArray
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

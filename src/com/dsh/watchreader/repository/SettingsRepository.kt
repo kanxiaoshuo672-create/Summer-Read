@@ -1,10 +1,10 @@
 package com.dsh.watchreader.repository
 
+import kotlinx.coroutines.flow.asStateFlow
 import android.content.Context
 import com.dsh.watchreader.data.preferences.ReaderStores
 import com.dsh.watchreader.data.preferences.SettingsDataStore
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 internal data class ReadingSettings(
     val fontSize: Int,

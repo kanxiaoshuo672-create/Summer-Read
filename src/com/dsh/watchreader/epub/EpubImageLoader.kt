@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import com.dsh.watchreader.diagnostics.AppLog
-import com.dsh.watchreader.epubImageSampleSize
 import java.util.concurrent.CancellationException
 
 /**

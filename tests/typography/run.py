@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = 'src/com/dsh/watchreader/ChineseTypography'
+SOURCE = 'src/com/dsh/watchreader/engine/ChineseTypography'
 KOTLIN_SOURCE = SOURCE + '.kt'
 JAVA_SOURCE = SOURCE + '.java'
 STUBS = {

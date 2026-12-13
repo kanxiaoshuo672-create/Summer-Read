@@ -1,9 +1,11 @@
 package com.dsh.watchreader.viewmodel
 
+import com.dsh.watchreader.viewmodel.model
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dsh.watchreader.Book
-import com.dsh.watchreader.SeriesTitle
+import com.dsh.watchreader.data.SeriesTitle
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.BookmarkStore
@@ -15,7 +17,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 

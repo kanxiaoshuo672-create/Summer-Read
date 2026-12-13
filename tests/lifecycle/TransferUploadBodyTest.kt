@@ -1,4 +1,4 @@
-package com.dsh.watchreader
+package com.dsh.watchreader.imports
 
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream

@@ -1,7 +1,7 @@
 package com.dsh.watchreader.data.preferences
 
-import com.dsh.watchreader.Limits
-import com.dsh.watchreader.ReadingDays
+import com.dsh.watchreader.data.Limits
+import com.dsh.watchreader.data.ReadingDays
 import org.json.JSONArray
 import java.time.ZoneId
 

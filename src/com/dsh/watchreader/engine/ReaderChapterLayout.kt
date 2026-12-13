@@ -3,7 +3,6 @@ package com.dsh.watchreader.engine
 import com.dsh.watchreader.Block
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Chapter
-import com.dsh.watchreader.ChineseTypography
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned

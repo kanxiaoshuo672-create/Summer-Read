@@ -1,6 +1,7 @@
 package com.dsh.watchreader.viewmodel
 
-import com.dsh.watchreader.ReadingDuration
+import com.dsh.watchreader.data.ReadingDuration
+import com.dsh.watchreader.backup.ReadingRestoreResult
 import com.dsh.watchreader.backup.BackupCategory
 import com.dsh.watchreader.backup.BackupContentPreview
 import com.dsh.watchreader.backup.BackupProgress

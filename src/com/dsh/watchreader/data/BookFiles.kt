@@ -3,6 +3,7 @@ package com.dsh.watchreader.data
 import android.content.Context
 import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.contracts.BookPublishResult
+import com.dsh.watchreader.files.BookFileCoordinator
 import java.io.File
 import java.util.Locale
 

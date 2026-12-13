@@ -1,7 +1,8 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.epub.EpubBook
+import com.dsh.watchreader.reading.TxtBook
 import com.dsh.watchreader.engine.PositionMapper
-import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals

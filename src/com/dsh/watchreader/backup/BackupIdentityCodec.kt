@@ -2,7 +2,7 @@ package com.dsh.watchreader.backup
 
 import org.json.JSONObject
 import java.util.Locale
-import com.dsh.watchreader.Limits
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.backup.BackupJson.requireString
 import com.dsh.watchreader.backup.BackupJson.validateBookName
 import com.dsh.watchreader.backup.BackupJson.validateFormat

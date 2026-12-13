@@ -1,7 +1,7 @@
 package com.dsh.watchreader.backup
 
-import com.dsh.watchreader.Limits
-import com.dsh.watchreader.ReadingDays
+import com.dsh.watchreader.data.Limits
+import com.dsh.watchreader.data.ReadingDays
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.data.preferences.ReadingCollectionsCodec
 import com.dsh.watchreader.data.preferences.ReadingPreferenceKeys

@@ -1,23 +1,23 @@
 package com.dsh.watchreader.bt
 
+import com.dsh.srbt.model.BtPermissions
+import com.dsh.srbt.model.BtUtil
+import com.dsh.srbt.link.ConnectionPhase
+import com.dsh.srbt.model.TransferTask
+import com.dsh.watchreader.viewmodel.model
+import com.dsh.watchreader.imports.placeTransferButton
 import android.app.AlertDialog
-import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.text.TextPaint
 import android.widget.Toast
 import com.dsh.srbt.BtEngine
-import com.dsh.srbt.BtPermissions
-import com.dsh.srbt.BtUtil
-import com.dsh.srbt.ConnectionPhase
-import com.dsh.srbt.TransferTask
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
-import com.dsh.watchreader.TransferHubView
+import com.dsh.watchreader.imports.TransferHubView
 import com.dsh.watchreader.Ui
-import com.dsh.watchreader.placeTransferButton
-import com.dsh.watchreader.transferButton
+import com.dsh.watchreader.imports.transferButton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -72,7 +72,7 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
 
         override fun onTasksChanged(tasks: List<TransferTask>) = refresh()
 
-        override fun onTextMessage(message: com.dsh.srbt.TextMessage, from: com.dsh.srbt.BtPeer?) = refresh()
+        override fun onTextMessage(message: com.dsh.srbt.model.TextMessage, from: com.dsh.srbt.model.BtPeer?) = refresh()
 
         override fun onOffer(task: TransferTask) {
             post { showOffer(task) }
@@ -169,10 +169,10 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
             }
             textButton.isEnabled = state.phase == ConnectionPhase.CONNECTED
             val active = engine.tasks().count {
-                it.state == com.dsh.srbt.TaskState.TRANSFERRING ||
-                    it.state == com.dsh.srbt.TaskState.WAITING_ACCEPT ||
-                    it.state == com.dsh.srbt.TaskState.QUEUED ||
-                    it.state == com.dsh.srbt.TaskState.INTERRUPTED
+                it.state == com.dsh.srbt.model.TaskState.TRANSFERRING ||
+                    it.state == com.dsh.srbt.model.TaskState.WAITING_ACCEPT ||
+                    it.state == com.dsh.srbt.model.TaskState.QUEUED ||
+                    it.state == com.dsh.srbt.model.TaskState.INTERRUPTED
             }
             tasksButton.text = if (active > 0) "传输任务（$active）" else "传输任务"
             invalidate()

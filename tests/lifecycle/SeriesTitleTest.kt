@@ -1,5 +1,6 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.data.SeriesTitle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

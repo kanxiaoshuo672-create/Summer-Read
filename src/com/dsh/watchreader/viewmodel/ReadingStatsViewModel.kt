@@ -1,11 +1,11 @@
 package com.dsh.watchreader.viewmodel
 
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.lifecycle.ViewModel
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.ReadingCollectionSource
 import com.dsh.watchreader.repository.ReadingStatisticsSource
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 internal class ReadingStatsViewModel(
     private val catalog: BookCatalog,

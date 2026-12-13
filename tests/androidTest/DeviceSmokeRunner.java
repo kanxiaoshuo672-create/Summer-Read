@@ -1,5 +1,7 @@
 package com.dsh.watchreader;
 
+import com.dsh.watchreader.epub.EpubBook;
+import com.dsh.watchreader.reading.TxtBook;
 import android.app.Activity;
 import android.app.Instrumentation;
 import android.content.Context;

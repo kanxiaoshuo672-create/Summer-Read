@@ -1,16 +1,15 @@
 package com.dsh.watchreader.viewmodel
 
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dsh.watchreader.BookSearch
+import com.dsh.watchreader.reading.BookSearch
 import com.dsh.watchreader.diagnostics.AppLog
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 
 /**
  * 书内搜索的数据源。

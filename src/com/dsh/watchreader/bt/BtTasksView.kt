@@ -1,5 +1,10 @@
 package com.dsh.watchreader.bt
 
+import com.dsh.srbt.model.BtUtil
+import com.dsh.srbt.model.TaskDirection
+import com.dsh.srbt.model.TaskState
+import com.dsh.srbt.model.TransferTask
+import com.dsh.watchreader.imports.placeTransferButton
 import android.app.AlertDialog
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -9,15 +14,10 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.Toast
 import com.dsh.srbt.BtEngine
-import com.dsh.srbt.BtUtil
-import com.dsh.srbt.TaskDirection
-import com.dsh.srbt.TaskState
-import com.dsh.srbt.TransferTask
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
-import com.dsh.watchreader.placeTransferButton
-import com.dsh.watchreader.transferButton
+import com.dsh.watchreader.imports.transferButton
 import kotlin.math.abs
 
 /** Transfer queue and history with per-task pause / retry / cancel. */
@@ -59,7 +59,7 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
 
     override fun onShown() {
         engine.addListener(listener)
-        if (engine.snapshot().phase == com.dsh.srbt.ConnectionPhase.CONNECTED) BtService.start(context)
+        if (engine.snapshot().phase == com.dsh.srbt.link.ConnectionPhase.CONNECTED) BtService.start(context)
         refresh()
     }
 

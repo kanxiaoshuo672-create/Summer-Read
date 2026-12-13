@@ -1,6 +1,6 @@
 package com.dsh.watchreader.data.preferences
 
-import com.dsh.watchreader.Limits
+import com.dsh.watchreader.data.Limits
 import org.json.JSONArray
 import org.json.JSONObject
 

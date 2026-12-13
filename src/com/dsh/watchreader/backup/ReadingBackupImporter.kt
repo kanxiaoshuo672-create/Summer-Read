@@ -1,6 +1,6 @@
 package com.dsh.watchreader.backup
 
-import com.dsh.watchreader.Limits
+import com.dsh.watchreader.data.Limits
 
 /**
  * 把已解析的备份与本地书籍/本地 pending 合并成可执行的恢复计划。

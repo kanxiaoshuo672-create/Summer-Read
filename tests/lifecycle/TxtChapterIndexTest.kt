@@ -1,5 +1,6 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.reading.TxtBook
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

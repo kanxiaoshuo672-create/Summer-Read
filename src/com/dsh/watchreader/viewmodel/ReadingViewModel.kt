@@ -1,5 +1,8 @@
 package com.dsh.watchreader.viewmodel
 
+import com.dsh.watchreader.repository.ReadingProgress
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.asStateFlow
 import android.text.TextPaint
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -7,11 +10,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import com.dsh.watchreader.Book
-import com.dsh.watchreader.BookSearch
+import com.dsh.watchreader.reading.BookSearch
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.data.preferences.SettingsDataStore
 import com.dsh.watchreader.diagnostics.AppLog
@@ -25,7 +27,6 @@ import com.dsh.watchreader.reading.ReaderSessionCoordinator
 import com.dsh.watchreader.reading.ReadingSessionCheckpoint
 import com.dsh.watchreader.reading.ReadingSessionRegistry
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 

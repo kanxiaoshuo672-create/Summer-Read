@@ -1,20 +1,21 @@
 package com.dsh.watchreader.viewmodel
 
+import com.dsh.watchreader.data.SeriesTitle
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.asStateFlow
+import kotlin.math.roundToLong
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dsh.watchreader.ReadingDays
+import com.dsh.watchreader.data.ReadingDays
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.ReadingStatisticsSource
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlin.math.roundToLong
 
 /**
  * 一本书或一个合集的全部阅读记录（永久保留，不再裁剪 14/30 天）。
@@ -137,7 +138,7 @@ internal class ReadingRecordViewModel(
             val chars = if (count > 0) (book.progress.percent.coerceIn(0, 100) * count / 100.0).roundToLong() else 0L
             Volume(
                 name = book.name,
-                title = com.dsh.watchreader.SeriesTitle.baseTitle(book.name),
+                title = com.dsh.watchreader.data.SeriesTitle.baseTitle(book.name),
                 percent = book.progress.percent.coerceIn(0, 100),
                 seconds = book.seconds,
                 chars = chars,

@@ -1,5 +1,7 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.epub.epubImageSampleSize
+import com.dsh.watchreader.reading.TxtBook
 import android.graphics.Bitmap
 import com.dsh.watchreader.engine.ReadingEngine
 import java.io.File

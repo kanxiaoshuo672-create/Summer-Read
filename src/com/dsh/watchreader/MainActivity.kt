@@ -1,27 +1,35 @@
 package com.dsh.watchreader
 
-import android.app.Dialog
+import com.dsh.srbt.model.BtPermissions
+import com.dsh.watchreader.bt.BtService
+import com.dsh.watchreader.bt.WatchPublish
+import com.dsh.watchreader.repository.ReaderSettings
 import android.bluetooth.BluetoothAdapter
-import android.content.Context
-import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.net.Uri
-import android.os.Bundle
 import android.os.SystemClock
 import android.text.TextPaint
 import android.view.KeyEvent
 import android.view.MotionEvent
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import com.dsh.watchreader.imports.TransferServer
+import com.dsh.watchreader.imports.TransferServerController
+import com.dsh.watchreader.imports.UploadView
+import com.dsh.watchreader.ui.BackupView
+import com.dsh.watchreader.ui.LibraryView
+import com.dsh.watchreader.ui.OnboardingView
+import android.app.Dialog
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import com.dsh.srbt.BtEngine
-import com.dsh.srbt.BtPermissions
-import com.dsh.watchreader.bt.BtService
-import com.dsh.watchreader.bt.BtTransferView
-import com.dsh.watchreader.bt.WatchPublish
 import com.dsh.watchreader.imports.ImportIntentHandler
 import com.dsh.watchreader.navigation.AppNavigator
 import com.dsh.watchreader.navigation.LibraryViewport
@@ -46,8 +54,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 
 @Suppress("DEPRECATION")
 internal open class MainActivity : ComponentActivity(), ScreenHost {
@@ -119,9 +125,9 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     private val btShelfListener = object : BtEngine.Listener {
         private val seenCompleted = HashSet<String>()
 
-        override fun onTasksChanged(tasks: List<com.dsh.srbt.TransferTask>) {
+        override fun onTasksChanged(tasks: List<com.dsh.srbt.model.TransferTask>) {
             val completed = tasks.filter {
-                it.direction == com.dsh.srbt.TaskDirection.RECEIVE && it.state == com.dsh.srbt.TaskState.COMPLETED
+                it.direction == com.dsh.srbt.model.TaskDirection.RECEIVE && it.state == com.dsh.srbt.model.TaskState.COMPLETED
             }.map { it.id }
             val fresh = completed.filter { seenCompleted.add(it) }
             if (fresh.isNotEmpty()) {

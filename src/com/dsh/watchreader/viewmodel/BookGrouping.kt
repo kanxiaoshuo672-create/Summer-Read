@@ -1,6 +1,6 @@
 package com.dsh.watchreader.viewmodel
 
-import com.dsh.watchreader.SeriesTitle
+import com.dsh.watchreader.data.SeriesTitle
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.repository.ShelfBook
 import java.util.Locale

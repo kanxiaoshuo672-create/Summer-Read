@@ -1,11 +1,11 @@
 package com.dsh.watchreader.viewmodel
 
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.lifecycle.ViewModel
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.BookmarkStore
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 internal class BookmarksViewModel(private val catalog: BookCatalog, private val store: BookmarkStore) : ViewModel() {
     data class BookGroup(val name: String, val lastRead: Long, val bookmarks: List<Bookmark>)

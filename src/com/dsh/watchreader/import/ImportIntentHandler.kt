@@ -4,10 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Parcelable
 import android.widget.Toast
-import com.dsh.watchreader.ImportView
-import com.dsh.watchreader.Limits
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.MainActivity
-import com.dsh.watchreader.TransferHubView
 import com.dsh.watchreader.navigation.AppNavigator
 
 /**

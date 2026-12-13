@@ -1,5 +1,6 @@
 package com.dsh.watchreader.data
 
+import com.dsh.watchreader.files.BookFileCoordinator
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors

@@ -1,5 +1,9 @@
 package com.dsh.srbt
 
+import com.dsh.srbt.model.TaskDirection
+import com.dsh.srbt.model.TaskState
+import com.dsh.srbt.model.TransferTask
+import com.dsh.srbt.transfer.TaskStore
 import android.content.Context
 import android.content.ContextWrapper
 import java.io.File

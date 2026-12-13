@@ -1,10 +1,9 @@
 package com.dsh.watchreader.bt
 
-import android.content.Context
-import com.dsh.srbt.BtUtil
-import com.dsh.srbt.FileTransferManager
-import com.dsh.srbt.TransferTask
-import com.dsh.watchreader.Limits
+import com.dsh.srbt.model.BtUtil
+import com.dsh.srbt.transfer.FileTransferManager
+import com.dsh.srbt.model.TransferTask
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.contracts.BookPublishResult
 import java.io.File

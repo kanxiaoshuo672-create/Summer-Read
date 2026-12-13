@@ -3,7 +3,7 @@ package com.dsh.watchreader.repository
 import android.net.Uri
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Bookmark
-import com.dsh.watchreader.BookSearch
+import com.dsh.watchreader.reading.BookSearch
 import com.dsh.watchreader.data.preferences.DayBookReading
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.reading.ReaderSessionCoordinator

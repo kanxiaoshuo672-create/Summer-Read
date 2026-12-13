@@ -1,5 +1,6 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.ui.LibraryTouchController
 import com.dsh.watchreader.ui.library.LibraryLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

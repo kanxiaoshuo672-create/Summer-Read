@@ -56,14 +56,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.dsh.srbt.BtDeviceInfo
+import com.dsh.srbt.model.BtDeviceInfo
 import com.dsh.srbt.BtEngine
-import com.dsh.srbt.BtPermissions
-import com.dsh.srbt.BtUtil
-import com.dsh.srbt.ConnectionPhase
-import com.dsh.srbt.TaskDirection
-import com.dsh.srbt.TaskState
-import com.dsh.srbt.TransferTask
+import com.dsh.srbt.model.BtPermissions
+import com.dsh.srbt.model.BtUtil
+import com.dsh.srbt.link.ConnectionPhase
+import com.dsh.srbt.model.TaskDirection
+import com.dsh.srbt.model.TaskState
+import com.dsh.srbt.model.TransferTask
 
 private val SummerDark = darkColorScheme(
     primary = Color(0xFF7FD8C4),

@@ -4,8 +4,8 @@ import android.text.TextPaint
 import com.dsh.watchreader.Block
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Chapter
-import com.dsh.watchreader.EpubBook
-import com.dsh.watchreader.TxtBook
+import com.dsh.watchreader.epub.EpubBook
+import com.dsh.watchreader.reading.TxtBook
 import java.io.File
 import kotlinx.coroutines.CancellationException
 

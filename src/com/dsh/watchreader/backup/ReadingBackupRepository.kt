@@ -1,7 +1,7 @@
 package com.dsh.watchreader.backup
 
 import android.content.Context
-import com.dsh.watchreader.Limits
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.data.preferences.PreferenceAccess
 import com.dsh.watchreader.data.preferences.PreferenceFiles

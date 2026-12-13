@@ -1,15 +1,15 @@
 package com.dsh.watchreader.bt
 
+import com.dsh.srbt.model.BtUtil
+import com.dsh.srbt.model.TextMessage
+import com.dsh.srbt.model.TransferTask
+import com.dsh.srbt.model.TaskState
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import com.dsh.srbt.BtUtil
-import com.dsh.srbt.TextMessage
-import com.dsh.srbt.TransferTask
-import com.dsh.srbt.TaskState
 import com.dsh.watchreader.MainActivity
 
 /** Notification channels and builders for the watch side. */

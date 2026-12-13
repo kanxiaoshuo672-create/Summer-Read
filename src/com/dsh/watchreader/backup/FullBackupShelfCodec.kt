@@ -1,6 +1,7 @@
 package com.dsh.watchreader.backup
 
-import com.dsh.watchreader.Limits
+import com.dsh.watchreader.data.preferences.ReadingCollectionsCodec
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.backup.BackupIdentityCodec.encodeIdentity
 import com.dsh.watchreader.backup.BackupIdentityCodec.parseIdentity

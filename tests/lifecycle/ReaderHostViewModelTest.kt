@@ -1,5 +1,7 @@
 package com.dsh.watchreader.viewmodel
 
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import android.graphics.Bitmap
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Bookmark
@@ -25,8 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -35,7 +35,6 @@ import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.util.Collections
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 书籍切换顺序测试：新书必须等旧书的 BookLease 关闭完成后再打开，

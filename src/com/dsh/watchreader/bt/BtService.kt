@@ -1,5 +1,9 @@
 package com.dsh.watchreader.bt
 
+import com.dsh.srbt.link.ConnectionPhase
+import com.dsh.srbt.model.TextMessage
+import com.dsh.srbt.model.TransferTask
+import com.dsh.srbt.model.BtPeer
 import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
@@ -8,10 +12,6 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import com.dsh.srbt.BtEngine
-import com.dsh.srbt.ConnectionPhase
-import com.dsh.srbt.TextMessage
-import com.dsh.srbt.TransferTask
-import com.dsh.srbt.BtPeer
 import com.dsh.watchreader.app.SummerReadApp
 import com.dsh.watchreader.diagnostics.AppLog
 

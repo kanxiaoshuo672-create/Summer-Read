@@ -6,9 +6,9 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import com.dsh.srbt.BtUtil
-import com.dsh.srbt.FileTransferManager
-import com.dsh.srbt.TransferTask
+import com.dsh.srbt.model.BtUtil
+import com.dsh.srbt.transfer.FileTransferManager
+import com.dsh.srbt.model.TransferTask
 import java.io.File
 
 /**

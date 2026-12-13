@@ -78,7 +78,7 @@ def layer_of(path: Path) -> str:
         return "ui"
     if rel.startswith("bt/"):
         return "ui"
-    if rel.startswith(("reading/", "engine/", "epub/", "lifecycle/", "diagnostics/", "imports/")):
+    if rel.startswith(("reading/", "engine/", "epub/", "lifecycle/", "diagnostics/", "imports/", "files/")):
         return "support"
     if rel.endswith("View.kt") or rel in {
         "Screen.kt", "ScreenHost.kt", "MainActivity.kt", "Ui.kt", "Haptics.kt",
@@ -147,7 +147,8 @@ def check_file(path: Path, violations: list[Violation]) -> str:
         if layer == "ui":
             if target in BACKUP_IMPLS:
                 violations.append(Violation("UI→Backup 实现", path, index, imp))
-            if target in ("BookFiles", "BookFileCoordinator", "BookImport"):
+            # 文件命名空间锁原语位于 files/（基础设施层），data/ 下的具体书籍实现仍禁止 UI 直接依赖。
+            if imp.startswith("com.dsh.watchreader.data.") and target in ("BookFiles", "BookFileCoordinator", "BookImport"):
                 violations.append(Violation("UI→Data 实现", path, index, imp))
 
         if path.is_relative_to(BTCORE):

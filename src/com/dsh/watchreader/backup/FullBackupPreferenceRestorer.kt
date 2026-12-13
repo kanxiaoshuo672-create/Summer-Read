@@ -1,5 +1,6 @@
 package com.dsh.watchreader.backup
 
+import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.data.ShelfPreferences
 import com.dsh.watchreader.data.preferences.DayBookReading
 import com.dsh.watchreader.data.preferences.ReaderStores

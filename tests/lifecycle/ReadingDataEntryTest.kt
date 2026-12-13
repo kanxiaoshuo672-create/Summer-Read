@@ -1,5 +1,6 @@
 package com.dsh.watchreader.repository
 
+import com.dsh.watchreader.reading.ReaderSessionCoordinator
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

@@ -1,5 +1,6 @@
 package com.dsh.srbt
 
+import com.dsh.srbt.transfer.TransferChunkPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

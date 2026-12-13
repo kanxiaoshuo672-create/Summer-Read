@@ -1,12 +1,12 @@
 package com.dsh.watchreader.viewmodel
 
+import kotlinx.coroutines.flow.asStateFlow
 import androidx.lifecycle.ViewModel
-import com.dsh.watchreader.SeriesTitle
+import com.dsh.watchreader.data.SeriesTitle
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.ReadingCollectionSource
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * 书详情 →「归入合集」页的数据。

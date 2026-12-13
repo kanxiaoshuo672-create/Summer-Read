@@ -1,5 +1,6 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.viewmodel.model
 import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.view.MotionEvent
@@ -8,7 +9,6 @@ import android.widget.FrameLayout
 import androidx.lifecycle.ViewModel
 import com.dsh.watchreader.lifecycle.LifecycleScope
 import com.dsh.watchreader.viewmodel.ReaderModelStore
-import com.dsh.watchreader.viewmodel.model
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 

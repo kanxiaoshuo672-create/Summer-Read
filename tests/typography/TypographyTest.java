@@ -1,5 +1,6 @@
 package com.dsh.watchreader;
 
+import com.dsh.watchreader.engine.ChineseTypography;
 import android.text.*;
 import android.text.style.*;
 import java.lang.reflect.Field;

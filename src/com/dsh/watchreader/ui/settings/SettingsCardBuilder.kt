@@ -1,6 +1,5 @@
 package com.dsh.watchreader.ui.settings
 
-import kotlin.math.max
 
 /** 设置页卡片的纯布局描述；不持有 RectF/Paint/View。 */
 internal data class SettingsCardSpec(

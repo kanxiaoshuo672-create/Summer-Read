@@ -3,7 +3,6 @@ package com.dsh.watchreader.reading
 import android.graphics.Bitmap
 import com.dsh.watchreader.Block
 import com.dsh.watchreader.Book
-import com.dsh.watchreader.BookSearch
 import com.dsh.watchreader.Chapter
 import com.dsh.watchreader.diagnostics.AppLog
 import kotlinx.coroutines.CompletableDeferred

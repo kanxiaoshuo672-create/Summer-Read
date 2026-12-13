@@ -1,5 +1,6 @@
 package com.dsh.watchreader.data.preferences
 
+import com.dsh.watchreader.data.Limits
 import android.content.SharedPreferences
 
 /**
@@ -120,7 +121,7 @@ internal class ReadingProgressStore(private val access: PreferenceAccess) {
                 progress.chapter.coerceAtLeast(0),
                 progress.offset.coerceAtLeast(0),
                 progress.percent.coerceIn(0, 100),
-                progress.title.take(com.dsh.watchreader.Limits.MAX_READING_CHAPTER_TITLE),
+                progress.title.take(com.dsh.watchreader.data.Limits.MAX_READING_CHAPTER_TITLE),
                 progress.lastRead.coerceAtLeast(0L),
             )
         }

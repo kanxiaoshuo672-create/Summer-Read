@@ -6,10 +6,10 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import com.dsh.srbt.BtUtil
-import com.dsh.srbt.TaskState
-import com.dsh.srbt.TextMessage
-import com.dsh.srbt.TransferTask
+import com.dsh.srbt.model.BtUtil
+import com.dsh.srbt.model.TaskState
+import com.dsh.srbt.model.TextMessage
+import com.dsh.srbt.model.TransferTask
 
 internal object LinkNotifications {
     const val CHANNEL_SERVICE = "link_service"

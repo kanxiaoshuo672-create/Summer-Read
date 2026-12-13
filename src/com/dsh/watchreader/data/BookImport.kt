@@ -6,9 +6,8 @@ import android.net.Uri
 import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
-import com.dsh.watchreader.Limits
 import com.dsh.watchreader.diagnostics.AppLog
-import com.dsh.watchreader.data.BookFileCoordinator
+import com.dsh.watchreader.files.BookFileCoordinator
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException

@@ -1,4 +1,4 @@
-package com.dsh.watchreader
+package com.dsh.watchreader.ui.reader
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

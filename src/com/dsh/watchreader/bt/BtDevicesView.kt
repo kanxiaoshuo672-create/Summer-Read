@@ -1,5 +1,10 @@
 package com.dsh.watchreader.bt
 
+import com.dsh.srbt.model.BtDeviceInfo
+import com.dsh.srbt.model.BtPermissions
+import com.dsh.srbt.link.ConnectionPhase
+import com.dsh.srbt.model.TransferTask
+import com.dsh.watchreader.imports.placeTransferButton
 import android.app.AlertDialog
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -8,16 +13,11 @@ import android.text.TextPaint
 import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.Toast
-import com.dsh.srbt.BtDeviceInfo
 import com.dsh.srbt.BtEngine
-import com.dsh.srbt.BtPermissions
-import com.dsh.srbt.ConnectionPhase
-import com.dsh.srbt.TransferTask
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
-import com.dsh.watchreader.placeTransferButton
-import com.dsh.watchreader.transferButton
+import com.dsh.watchreader.imports.transferButton
 import kotlin.math.abs
 
 /** Paired and discovered devices; tap a paired device to connect, an unpaired one to pair. */

@@ -1,5 +1,7 @@
 package com.dsh.watchreader.reading
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.diagnostics.AppLog
 import kotlinx.coroutines.CompletableDeferred
@@ -7,10 +9,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean

@@ -1,12 +1,14 @@
 package com.dsh.watchreader.repository
 
+import com.dsh.watchreader.Book
+import com.dsh.watchreader.data.ShelfPreferences
 import android.content.Context
 import android.net.Uri
-import com.dsh.watchreader.BookSearch
+import com.dsh.watchreader.reading.BookSearch
 import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.data.BookFiles
 import com.dsh.watchreader.Bookmark
-import com.dsh.watchreader.ReadingDays
+import com.dsh.watchreader.data.ReadingDays
 import com.dsh.watchreader.data.BookImport
 import com.dsh.watchreader.data.preferences.BookmarkDataStore
 import com.dsh.watchreader.data.preferences.ReadingCollection
@@ -19,7 +21,7 @@ import com.dsh.watchreader.data.preferences.WordCountDataStore
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.engine.ReadingEngine
 import com.dsh.watchreader.reading.BookLease
-import com.dsh.watchreader.EpubBook
+import com.dsh.watchreader.epub.EpubBook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import java.io.File

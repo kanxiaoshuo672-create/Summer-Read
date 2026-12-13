@@ -1,5 +1,8 @@
 package com.dsh.srbt
 
+import com.dsh.srbt.link.LinkChannel
+import com.dsh.srbt.link.TransportSelector
+import com.dsh.srbt.model.BtDeviceInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

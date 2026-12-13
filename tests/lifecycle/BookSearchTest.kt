@@ -1,5 +1,7 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.reading.BookSearch
+import com.dsh.watchreader.reading.TxtBook
 import android.graphics.Bitmap
 import java.io.File
 import org.junit.Assert.assertEquals

@@ -1,5 +1,6 @@
 package com.dsh.watchreader.viewmodel
 
+import com.dsh.watchreader.viewmodel.model
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore

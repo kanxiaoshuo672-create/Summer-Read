@@ -1,8 +1,7 @@
 package com.dsh.watchreader.backup
 
 import com.dsh.watchreader.Bookmark
-import com.dsh.watchreader.Limits
-import com.dsh.watchreader.data.preferences.ReadingStatsBackupValues
+import com.dsh.watchreader.data.Limits
 
 /** 本机书籍身份与章节探测；生产实现会打开书籍，JVM 测试可以注入假实现。 */
 internal interface LocalBookInventory {

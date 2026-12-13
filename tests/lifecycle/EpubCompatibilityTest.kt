@@ -1,5 +1,6 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.epub.EpubBook
 import com.dsh.watchreader.epub.EpubNavigation
 import com.dsh.watchreader.epub.EpubPathResolver
 import java.io.ByteArrayInputStream
@@ -7,7 +8,6 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Rule

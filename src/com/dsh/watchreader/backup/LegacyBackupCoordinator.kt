@@ -4,7 +4,6 @@ import android.net.Uri
 import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.reading.ReadingSessionRegistry
-import java.io.File
 import java.text.SimpleDateFormat
 import java.time.ZoneId
 import java.util.Date

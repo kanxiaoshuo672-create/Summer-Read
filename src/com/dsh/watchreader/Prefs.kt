@@ -1,5 +1,9 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.app.AppCompositionRoot
+import com.dsh.watchreader.repository.ReaderRepository
+import com.dsh.watchreader.data.preferences.SettingsDataStore
+import com.dsh.watchreader.data.ReadingDuration
 import android.content.Context
 import com.dsh.watchreader.data.preferences.ReaderStores
 import com.dsh.watchreader.data.preferences.ReadingPreferenceKeys

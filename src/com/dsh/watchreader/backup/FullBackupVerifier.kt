@@ -1,6 +1,6 @@
 package com.dsh.watchreader.backup
 
-import com.dsh.watchreader.Limits
+import com.dsh.watchreader.data.Limits
 import java.security.MessageDigest
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile

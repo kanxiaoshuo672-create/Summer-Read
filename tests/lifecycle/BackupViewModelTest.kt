@@ -1,5 +1,7 @@
 package com.dsh.watchreader.viewmodel
 
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
 import android.net.Uri
 import com.dsh.watchreader.backup.AnyRestorePreparation
 import com.dsh.watchreader.backup.BackupCategory
@@ -22,8 +24,6 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

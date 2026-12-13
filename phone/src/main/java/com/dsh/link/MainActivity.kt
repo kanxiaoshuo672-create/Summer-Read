@@ -16,15 +16,15 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.ComposeView
-import com.dsh.srbt.BtConstants
-import com.dsh.srbt.BtDeviceInfo
+import com.dsh.srbt.model.BtConstants
+import com.dsh.srbt.model.BtDeviceInfo
 import com.dsh.srbt.BtEngine
-import com.dsh.srbt.BtPeer
-import com.dsh.srbt.BtPermissions
-import com.dsh.srbt.ConnectionPhase
-import com.dsh.srbt.TaskState
-import com.dsh.srbt.TextMessage
-import com.dsh.srbt.TransferTask
+import com.dsh.srbt.model.BtPeer
+import com.dsh.srbt.model.BtPermissions
+import com.dsh.srbt.link.ConnectionPhase
+import com.dsh.srbt.model.TaskState
+import com.dsh.srbt.model.TextMessage
+import com.dsh.srbt.model.TransferTask
 import java.io.File
 
 /**
@@ -367,7 +367,7 @@ class MainActivity : ComponentActivity() {
             ?.trim()
             ?.take(24)
             ?: source
-        val fileName = com.dsh.srbt.BtUtil.sanitizeFileName("$title.txt") ?: "$source-${System.currentTimeMillis()}.txt"
+        val fileName = com.dsh.srbt.model.BtUtil.sanitizeFileName("$title.txt") ?: "$source-${System.currentTimeMillis()}.txt"
         // One directory per import: the display name stays clean while two clipboard
         // imports with the same first line cannot overwrite each other's source file.
         val dir = File(cacheDir, "import/${java.util.UUID.randomUUID()}").apply { mkdirs() }

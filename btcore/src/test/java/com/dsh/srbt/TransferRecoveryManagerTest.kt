@@ -1,5 +1,9 @@
 package com.dsh.srbt
 
+import com.dsh.srbt.model.TaskDirection
+import com.dsh.srbt.model.TaskState
+import com.dsh.srbt.model.TransferTask
+import com.dsh.srbt.transfer.TransferRecoveryManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

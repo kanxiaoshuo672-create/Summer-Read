@@ -1,5 +1,6 @@
 package com.dsh.srbt
 
+import com.dsh.srbt.model.ListenerRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

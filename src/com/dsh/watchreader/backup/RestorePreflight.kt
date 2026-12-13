@@ -1,7 +1,7 @@
 package com.dsh.watchreader.backup
 
-import java.io.File
 import java.util.UUID
+import java.io.File
 
 /** 恢复前空间/可写性检查结果。 */
 internal data class RestoreSpaceCheck(

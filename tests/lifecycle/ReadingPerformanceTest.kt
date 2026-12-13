@@ -1,5 +1,8 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.epub.EpubBook
+import com.dsh.watchreader.reading.BookSearch
+import com.dsh.watchreader.reading.TxtBook
 import java.io.File
 import java.io.FileOutputStream
 import java.util.zip.ZipEntry
