@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.text.TextPaint
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.repository.ShelfBook
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.ui.library.LibraryLayout
@@ -50,6 +51,13 @@ internal class LibraryRenderer(private val context: android.content.Context) {
     var tabRight: Float = 0f
         private set
 
+    /** 最近一帧绘制耗时；只供调试统计，不进入用户界面。 */
+    var lastDrawMs: Long = 0L
+        private set
+    private var drawSamples = 0
+    private var drawTotalMs = 0L
+    private var drawMaxMs = 0L
+
     data class RenderState(
         val rows: List<ShelfRow>,
         val allCount: Int,
@@ -64,6 +72,8 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val height: Int,
         val offsets: FloatArray,
         val expanded: Set<String>,
+        val loading: Boolean = false,
+        val loadFailed: Boolean = false,
     )
 
     fun setTabScroll(value: Float) {
@@ -101,6 +111,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
     }
 
     fun draw(canvas: Canvas, state: RenderState) {
+        val started = System.nanoTime()
         val colors = Ui.palette(context)
         val d = Ui.unit(context)
         canvas.drawColor(colors[0])
@@ -110,10 +121,15 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         if (state.rows.isEmpty()) {
             drawEmpty(canvas, state, colors, d)
         } else {
-            for (index in state.rows.indices) {
+            val visible = ShelfMetrics.visibleRange(
+                state.offsets,
+                state.scroll,
+                listTop,
+                state.listBottom,
+            )
+            for (index in visible) {
                 val top = listTop - state.scroll + state.offsets[index]
                 val height = state.offsets[index + 1] - state.offsets[index]
-                if (top + height < listTop || top > state.listBottom) continue
                 val row = state.rows[index]
                 when {
                     row.fold -> drawGroup(canvas, state, colors, d, row, index, top, height)
@@ -128,6 +144,25 @@ internal class LibraryRenderer(private val context: android.content.Context) {
             canvas, 0f, listTop, state.width.toFloat(), state.listBottom, colors[0],
             state.scroll.toFloat(), maxScroll(state).toFloat(), Ui.scrollBlurEdge(context),
         )
+        recordDraw(started, state)
+    }
+
+    /** 每 120 帧汇总一次，避免逐帧日志拖慢绘制。 */
+    private fun recordDraw(started: Long, state: RenderState) {
+        val millis = (System.nanoTime() - started) / 1_000_000L
+        lastDrawMs = millis
+        drawSamples++
+        drawTotalMs += millis
+        drawMaxMs = maxOf(drawMaxMs, millis)
+        if (drawSamples < DRAW_LOG_FRAMES) return
+        AppLog.d(
+            "ShelfPerf",
+            "canvas_frames=$drawSamples draw_avg_ms=${drawTotalMs / drawSamples} " +
+                "draw_max_ms=$drawMaxMs rows=${state.rows.size}",
+        )
+        drawSamples = 0
+        drawTotalMs = 0L
+        drawMaxMs = 0L
     }
 
     private fun drawHeader(canvas: Canvas, state: RenderState, colors: IntArray, d: Float) {
@@ -142,14 +177,15 @@ internal class LibraryRenderer(private val context: android.content.Context) {
             LibraryGeometry.contentInset(state.width, state.height, d),
             LibraryGeometry.roundInset(state.width, state.height, headingY + title.fontMetrics.top, 2 * d),
         )
-        val summary = if (state.query.isEmpty()) {
-            buildString {
+        val summary = when {
+            state.loading && state.allCount == 0 -> "正在加载书架…"
+            state.loadFailed && state.allCount == 0 -> "书架加载失败"
+            state.query.isEmpty() -> buildString {
                 append(state.allCount).append(" 本")
                 if (state.collectionCount > 0) append(" · ").append(state.collectionCount).append(" 合集")
                 append(" · 累计 ").append(ReadingDuration.short(state.totalSeconds))
             }
-        } else {
-            "${state.rows.size}/${state.allCount} 本 · 搜索：${state.query}"
+            else -> "${state.rows.size}/${state.allCount} 本 · 搜索：${state.query}"
         }
         val summaryInset = maxOf(
             LibraryGeometry.contentInset(state.width, state.height, d),
@@ -475,11 +511,21 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val filtered = state.query.isNotEmpty()
         small.color = colors[1]
         small.textSize = Ui.sp(context, 17f)
-        val heading = if (filtered) "没有匹配的书籍" else "书架还是空的"
+        val heading = when {
+            state.loading -> "正在加载书架…"
+            state.loadFailed -> "书架读取失败"
+            filtered -> "没有匹配的书籍"
+            else -> "书架还是空的"
+        }
         canvas.drawText(heading, cx - small.measureText(heading) / 2f, listTop + 34 * step, small)
         small.textSize = Ui.sp(context, 10.5f)
         small.color = colors[2]
-        val description = if (filtered) "点下方清除搜索" else "扫码传书，或从文件夹导入 .txt / .epub"
+        val description = when {
+            state.loading -> "正在读取本地书籍"
+            state.loadFailed -> "点下方重试，已保留上次有效数据"
+            filtered -> "点下方清除搜索"
+            else -> "扫码传书，或从文件夹导入 .txt / .epub"
+        }
         val shown = Ui.ellipsis(small, description, state.width - 32 * d)
         canvas.drawText(shown, cx - small.measureText(shown) / 2f, listTop + 54 * step, small)
     }
@@ -524,6 +570,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         ShelfMetrics.maxScroll(state.offsets, listTop, state.listBottom, state.height)
 
     private companion object {
+        const val DRAW_LOG_FRAMES = 120
         val TABS = intArrayOf(R.string.all_books, 0, R.string.bookmarks, R.string.statistics, R.string.settings, R.string.import_books)
     }
 }

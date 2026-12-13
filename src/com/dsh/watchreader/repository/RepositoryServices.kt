@@ -17,6 +17,7 @@ import com.dsh.watchreader.data.preferences.ReadingProgressStore
 import com.dsh.watchreader.data.preferences.ReadingSessionStore
 import com.dsh.watchreader.data.preferences.ReadingStatisticsStore
 import com.dsh.watchreader.data.preferences.ShelfDataStore
+import com.dsh.watchreader.data.preferences.ShelfMetadataStore
 import com.dsh.watchreader.data.preferences.WordCountDataStore
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.engine.ReadingEngine
@@ -33,8 +34,10 @@ internal class CatalogRepository(
     private val files: BookFileAccess,
     private val reading: ReadingStateStore,
     private val shelfData: ShelfDataStore,
+    private val metadata: ShelfMetadataStore,
     private val wordCounts: WordCountDataStore,
     private val bookmarks: BookmarkStore,
+    private val deletionCleanup: BookDeletionCleanup,
 ) : BookCatalog, BookSearchStore, TransferBookStore {
     override fun bookExists(name: String) = files.bookFile(name) != null
     override fun bookSize(name: String) = files.bookFile(name)?.let(files::size) ?: 0L
@@ -95,9 +98,65 @@ internal class CatalogRepository(
 
     override fun bookSeconds(name: String): Int = reading.bookSeconds(name)
 
-    override fun books() = files.bookFiles().map { file ->
-        val name = file.name
-        ShelfBook(name, shelfData.pinned(name), reading.progress(name), reading.bookSeconds(name))
+    override fun books(): List<ShelfBook> = readShelf(includeWordCounts = false).books
+
+    override fun shelfSnapshot(): ShelfReadSnapshot = readShelf(includeWordCounts = true)
+
+    /**
+     * 书架一次性读取：目录只扫描一次，置顶/进度/时长在一次读锁内批量取，
+     * 字数缓存也只取一次。逐本 `File.isFile` + 三套 Store 加锁会产生 O(书籍数)
+     * 的重复系统调用，尤其影响 500～1000 本时的重新进入。
+     */
+    private fun readShelf(includeWordCounts: Boolean): ShelfReadSnapshot {
+        val directoryStarted = System.nanoTime()
+        val bookFiles = files.bookFiles()
+        val directoryMs = elapsedMs(directoryStarted)
+        val names = ArrayList<String>(bookFiles.size)
+        for (file in bookFiles) names.add(file.name)
+
+        val metadataStarted = System.nanoTime()
+        val metadataSnapshot = metadata.read(names)
+        val books = ArrayList<ShelfBook>(bookFiles.size)
+        for (file in bookFiles) {
+            val name = file.name
+            val storedProgress = metadataSnapshot.progress[name]
+            books.add(
+                ShelfBook(
+                    name = name,
+                    pinned = name in metadataSnapshot.pinned,
+                    progress = if (storedProgress == null) {
+                        EMPTY_READING_PROGRESS
+                    } else {
+                        ReadingProgress(
+                            storedProgress.chapter,
+                            storedProgress.offset,
+                            storedProgress.percent,
+                            storedProgress.title,
+                            storedProgress.lastRead,
+                        )
+                    },
+                    seconds = metadataSnapshot.seconds[name] ?: 0,
+                ),
+            )
+        }
+        val metadataMs = elapsedMs(metadataStarted)
+
+        val wordStarted = System.nanoTime()
+        val rawCounts = if (includeWordCounts) wordCounts.readAll(names) else emptyMap()
+        val counts = if (includeWordCounts) HashMap<String, Long>(rawCounts.size) else HashMap()
+        if (includeWordCounts) {
+            for (file in bookFiles) {
+                val raw = rawCounts[file.name] ?: continue
+                WordCountRecord.parse(raw)?.completed(file)?.let { counts[file.name] = it }
+            }
+        }
+        return ShelfReadSnapshot(
+            books = books,
+            wordCounts = counts,
+            directoryMs = directoryMs,
+            metadataMs = metadataMs,
+            wordCountMs = elapsedMs(wordStarted),
+        )
     }
 
     override fun openBook(name: String) = ReadingEngine.open(files.bookFile(name) ?: throw FileNotFoundException(name))
@@ -109,17 +168,20 @@ internal class CatalogRepository(
 
     override fun setPinned(name: String, pinned: Boolean) = shelfData.setPinned(name, pinned)
 
+    override fun updatePinned(names: Collection<String>, pinned: Boolean): Boolean =
+        shelfData.updatePinned(names, pinned)
+
     override fun deleteBook(name: String): Boolean {
         val file = files.bookFile(name) ?: return false
+        // 文件删除失败时保留所有元数据；只有确认文件不存在后才清理进度/书签/合集。
         if (!files.delete(file)) return false
-        wordCounts.remove(name)
         onBookDeleted(name)
         return true
     }
 
     override fun onBookDeleted(name: String) {
-        bookmarks.clearBookmarks(name)
         reading.clearResume(name)
+        deletionCleanup.cleanup(name)
     }
 
     override fun booksDirectory() = files.bookDirectory()
@@ -143,6 +205,10 @@ internal class ReadingProgressRepository(
 
     override fun clearResume(name: String) {
         sessions.clearResume(name)
+    }
+
+    override fun clearProgress(name: String) {
+        progress.clear(name)
     }
 
     override fun progress(name: String): ReadingProgress {
@@ -176,8 +242,14 @@ internal class ReadingCollectionRepository(
     override fun collections(): List<ReadingCollection> = store.list()
     override fun collectionOf(book: String): ReadingCollection? = store.collectionOf(book)
     override fun assign(book: String, collection: String?): Boolean = store.assign(book, collection)
+    override fun removeFromCollections(books: Collection<String>): Boolean = store.removeFromCollections(books)
     override fun autoIgnored(): Set<String> = store.autoIgnored()
     override fun setAutoIgnored(book: String, ignored: Boolean) = store.setAutoIgnored(book, ignored)
+    override fun setAutoIgnored(books: Collection<String>, ignored: Boolean): Boolean =
+        store.setAutoIgnored(books, ignored)
+    override fun snapshot(): ShelfCollectionsSnapshot = store.snapshot().let {
+        ShelfCollectionsSnapshot(it.collections, it.autoIgnored)
+    }
 }
 
 internal class ReadingStatsRepository(private val store: com.dsh.watchreader.data.preferences.ReadingStatisticsStore) : ReadingStatisticsSource {
@@ -210,6 +282,10 @@ internal class ShelfPreferencesRepository(
         get() = shelf.order
         set(value) { shelf.order = value }
 }
+
+private val EMPTY_READING_PROGRESS = ReadingProgress(0, 0, 0, "", 0L)
+
+private fun elapsedMs(startedNanos: Long): Long = (System.nanoTime() - startedNanos) / 1_000_000L
 
 /**
  * wordcount 记录的两种格式：

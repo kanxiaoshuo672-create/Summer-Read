@@ -1,5 +1,50 @@
 # Changelog
 
+## 9.3.4 — 2026-12-13
+
+基于 9.3.3-shelf-performance 的架构与稳定性版本；书架缓存、可见区绘制、阅读引擎
+接口和备份格式保持不变。
+
+### 阅读器打开流程
+
+- `ReaderHostViewModel` 不再在 `OpenState.Ready` 发布前查询下一卷：当前书打开后
+  立即初始化 `ReadingViewModel` 并发布 Ready，下一卷查询改为独立后台任务。
+- 下一卷改为独立的 `nextBook: StateFlow<NextBook?>`；`ReaderView` 附着期间只更新
+  “下一本”按钮，晚到、失败或被取消的查询不会触发阅读器重建。
+- 打开任务与下一卷查询都带 generation 校验，快速切书时旧结果不能覆盖新书；
+  `closeBook()` 会同时取消查询并清空下一卷状态。
+- 下一卷查询改用 `ReadingCollectionSource.snapshot()`，一次读取 manual collections
+  和 auto-ignore，不再分别解码同一份 JSON。
+
+### 书架与合集批量事务
+
+- `BookCatalog.updatePinned(names, pinned)`：`ShelfDataStore.updatePinned()` 在同一个
+  事务内合并当前置顶集合，只改目标书，不会误取消其他置顶书籍。
+- `LibraryViewModel.updatePinned()` 整组置顶改为一次事务；失败时重新读取真实书架，
+  不再先提交本地快照。
+- `ReadingCollectionsStore.removeFromCollections()`：一次读取、解码、批量移除、
+  清理空合集、编码、提交；`setAutoIgnored(books, ignored)` 同样一次提交。
+- `LibraryViewModel.detach()` 的手动合集解散和自动合集解散都改为单次批量操作；
+  持久化失败时重新校验，成功后统一提交书架快照。
+
+### 资源生命周期与删除一致性
+
+- `BookLease.use()` 的释放与关闭等待改在 `NonCancellable` 区间执行：调用方取消后
+  仍会完成 close，且原始异常/取消信号不会被清理吞掉。
+- 书籍文件删除成功后统一清理进度位置键、书签、手动合集关系、自动合并豁免和
+  字数缓存；删除失败时不会提前清理元数据。传输端删除复用同一套清理。
+
+### 测试
+
+- 新增/扩展 `ReaderHostViewModelTest`、`LibraryViewModelTest`、
+  `ReadingCollectionsStoreTest`、`ShelfDataStoreTest`、`BookLeaseTest`、
+  `RepositoryServicesTest`、`BookDeletionCleanupTest`、`PreferenceStoresTest`。
+- 覆盖：当前书不等待下一卷、下一卷失败/晚到、快速切书、单次合集快照、整组置顶、
+  批量解散、空合集清理、重复/不存在成员、提交失败、CancellationException 下关闭、
+  延迟关闭、并发读取、删除元数据清理。
+- Host JVM 468 个测试通过（76 个测试类）；btcore 95 个测试通过。真机 466×466 验收未执行
+  （当前环境无 adb 设备），见 `docs/9.3.4-audit.md`。
+
 ## 9.3.3 — 2026-12-13
 
 基于 9.3.2 阅读引擎的手表端修复版本，阅读排版、编码、章节和搜索逻辑未改。

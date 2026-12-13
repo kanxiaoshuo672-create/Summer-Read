@@ -43,6 +43,7 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
     private val statusRect = RectF()
     private var unit = 0f
     private var lastPhase: BackupViewModel.Phase? = null
+    private var cacheInvalidated = false
 
     private val model = host.backupModel
     private val state get() = model.state.value
@@ -71,7 +72,12 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         val phase = state.phase
         if (phase != lastPhase) {
             lastPhase = phase
+            if (phase != BackupViewModel.Phase.DONE) cacheInvalidated = false
             requestLayout()
+        }
+        if (state.restored && !cacheInvalidated) {
+            host.libraryCache.invalidate()
+            cacheInvalidated = true
         }
         primary.visibility = if (busy || phase == BackupViewModel.Phase.IDLE) View.GONE else View.VISIBLE
         secondary.visibility = if (busy || !hasSecondary(phase)) View.GONE else View.VISIBLE

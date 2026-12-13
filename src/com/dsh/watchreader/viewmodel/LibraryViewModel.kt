@@ -4,6 +4,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
+import com.dsh.watchreader.data.preferences.ReadingCollection
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.ShelfPreferencesStore
 import com.dsh.watchreader.repository.ReadingCollectionSource
@@ -22,6 +24,8 @@ import java.util.Locale
 internal val ShelfBook.title: String
     get() = name.lastIndexOf('.').let { if (it > 0) name.substring(0, it) else name }
 
+private fun elapsedMs(startedNanos: Long): Long = (System.nanoTime() - startedNanos) / 1_000_000L
+
 internal fun List<ShelfBook>.matching(query: String): List<ShelfBook> {
     val normalized = query.trim { it <= ' ' }.lowercase(Locale.ROOT)
     return if (normalized.isEmpty()) this else filter { it.title.lowercase(Locale.ROOT).contains(normalized) }
@@ -33,6 +37,7 @@ internal class LibraryViewModel(
     private val stats: ReadingStatisticsSource,
     private val collections: ReadingCollectionSource,
     initiallyExpanded: Set<String> = emptySet(),
+    private val cache: LibrarySnapshotCache? = null,
 ) : ViewModel() {
     data class State(
         val all: List<ShelfBook> = emptyList(),
@@ -44,70 +49,164 @@ internal class LibraryViewModel(
         val wordCounts: Map<String, Long> = emptyMap(),
         val expanded: Set<String> = emptySet(),
         val collectionCount: Int = 0,
+        val collections: List<ReadingCollection> = emptyList(),
+        val autoIgnored: Set<String> = emptySet(),
+        /** 首次目录尚未读完；为 true 时不能显示“书架为空”。 */
+        val loading: Boolean = true,
+        val loadFailed: Boolean = false,
     )
 
+    private val cachedSnapshot = cache?.take()
+    private val initialExpanded = if (cachedSnapshot == null) {
+        initiallyExpanded.toSet()
+    } else {
+        validExpanded(cachedSnapshot.groups, initiallyExpanded)
+    }
     private val mutableState = MutableStateFlow(
-        State(query = shelf.shelfQuery, expanded = initiallyExpanded.toSet()),
+        cachedSnapshot?.let {
+            buildState(it, shelf.shelfQuery, initialExpanded, loading = false)
+        } ?: State(query = shelf.shelfQuery, expanded = initialExpanded, loading = true),
     )
     val state = mutableState.asStateFlow()
+
+    internal val cacheHit: Boolean = cachedSnapshot != null
+    private var everLoaded = cachedSnapshot != null
+    private var allNames: Set<String> = cachedSnapshot?.all?.map { it.name }?.toHashSet() ?: emptySet()
     private var wordCountJob: Job? = null
     private var refreshJob: Job? = null
+    private var refreshGeneration = 0L
+    private var lastRefreshStartedMs = 0L
 
-    private class Snapshot(
-        val all: List<ShelfBook>,
-        val cached: Map<String, Long>,
-        val totalSeconds: Int,
-        val groups: List<BookGroup>,
+    private data class LoadTimings(
+        val catalogMs: Long,
+        val directoryMs: Long,
+        val metadataMs: Long,
+        val wordCountMs: Long,
+        val orderMs: Long,
+        val groupMs: Long,
+        val totalMs: Long,
+    )
+
+    private data class LoadedShelf(
+        val snapshot: LibrarySnapshot,
+        val timings: LoadTimings,
     )
 
     /**
-     * 书架数据和字数缓存都走 IO 线程。
+     * 书架数据和字数缓存都走 IO 线程；有缓存时先把缓存状态交给 UI，再异步校验。
      *
-     * 合集分组也在这里完成：手动合集和自动合并的结果与统计页共用
-     * [BookGrouping]，书架只额外按自己的顺序组装行。
+     * [force] 用于蓝牙接收完成等明确的外部变更；普通 attach/onResume 会在短时间
+     * 内去重，避免首帧和 onResume 连续两次全量扫描。
      */
-    fun refresh() {
+    fun refresh(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && refreshJob?.isActive == true) return
+        if (!force && everLoaded && now - lastRefreshStartedMs < REFRESH_DEBOUNCE_MS) return
+        lastRefreshStartedMs = now
         refreshJob?.cancel()
+        wordCountJob?.cancel()
+        val generation = ++refreshGeneration
+        val current = mutableState.value
+        if (!everLoaded) {
+            mutableState.value = current.copy(loading = true, loadFailed = false)
+        }
         refreshJob = viewModelScope.launch {
-            val snapshot = withContext(Dispatchers.IO) {
-                val order = shelf.shelfOrder
-                val ranks = order.withIndex().associate { (rank, name) -> name to rank }
-                val all = catalog.books().sortedWith(compareByDescending<ShelfBook> { it.pinned }
-                    .thenBy { ranks[it.name] ?: Int.MAX_VALUE })
-                val present = all.mapTo(linkedSetOf()) { it.name }
-                val updatedOrder = order.filter { it in present } + present.filter { it !in ranks }
-                if (updatedOrder != order) shelf.shelfOrder = updatedOrder
-                val cached = all.mapNotNull { book ->
-                    catalog.cachedWordCount(book.name)?.let { book.name to it }
-                }.toMap()
-                Snapshot(
-                    all = all,
-                    cached = cached,
-                    totalSeconds = stats.totalSeconds(),
-                    groups = BookGrouping.group(all, collections.collections(), collections.autoIgnored()),
-                )
+            val started = System.nanoTime()
+            val loaded = try {
+                withContext(Dispatchers.IO) { loadSnapshot() }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w("ShelfPerf", "refresh failed ${AppLog.errorClass(error)}")
+                null
             }
-            if (!isActive) return@launch
-            val query = shelf.shelfQuery
-            val filtered = snapshot.all.matching(query)
-            val expanded = mutableState.value.expanded
-                .filterTo(LinkedHashSet()) { key -> snapshot.groups.any { it.key == key && it.foldable } }
-            mutableState.value = State(
-                all = snapshot.all,
-                books = filtered,
-                groups = snapshot.groups,
-                rows = if (query.isEmpty()) {
-                    ShelfRows.build(snapshot.groups, expanded)
-                } else {
-                    ShelfRows.flatten(filtered)
-                },
-                query = query,
-                totalSeconds = snapshot.totalSeconds,
-                wordCounts = snapshot.cached,
-                expanded = expanded,
-                collectionCount = snapshot.groups.count { it.foldable },
-            )
-            loadMissingWordCounts(snapshot.all, snapshot.cached.keys)
+            if (!isActive || generation != refreshGeneration) return@launch
+            if (loaded == null) {
+                failRefresh()
+                return@launch
+            }
+            publish(loaded, started)
+            loadMissingWordCounts(loaded.snapshot.all, loaded.snapshot.wordCounts.keys)
+        }
+    }
+
+    private fun loadSnapshot(): LoadedShelf {
+        val totalStarted = System.nanoTime()
+        val catalogStarted = System.nanoTime()
+        val data = catalog.shelfSnapshot()
+        val catalogMs = elapsedMs(catalogStarted)
+
+        val orderStarted = System.nanoTime()
+        val order = shelf.shelfOrder
+        val ranks = order.withIndex().associate { (rank, name) -> name to rank }
+        val all = sortBooks(data.books, ranks)
+        val present = all.mapTo(linkedSetOf()) { it.name }
+        val updatedOrder = order.filter { it in present } + present.filter { it !in ranks }
+        if (updatedOrder != order) shelf.shelfOrder = updatedOrder
+        val orderMs = elapsedMs(orderStarted)
+
+        val groupStarted = System.nanoTime()
+        val collectionSnapshot = collections.snapshot()
+        val groups = BookGrouping.group(all, collectionSnapshot.collections, collectionSnapshot.autoIgnored)
+        val totalSeconds = stats.totalSeconds()
+        val groupMs = elapsedMs(groupStarted)
+        return LoadedShelf(
+            snapshot = LibrarySnapshot(
+                all = all,
+                groups = groups,
+                wordCounts = data.wordCounts,
+                totalSeconds = totalSeconds,
+                collectionCount = groups.count { it.foldable },
+                collections = collectionSnapshot.collections,
+                autoIgnored = collectionSnapshot.autoIgnored,
+                loadedAtMs = System.currentTimeMillis(),
+            ),
+            timings = LoadTimings(
+                catalogMs = catalogMs,
+                directoryMs = data.directoryMs,
+                metadataMs = data.metadataMs,
+                wordCountMs = data.wordCountMs,
+                orderMs = orderMs,
+                groupMs = groupMs,
+                totalMs = elapsedMs(totalStarted),
+            ),
+        )
+    }
+
+    private fun publish(loaded: LoadedShelf, started: Long) {
+        val snapshot = loaded.snapshot
+        val current = mutableState.value
+        val query = shelf.shelfQuery
+        val expanded = validExpanded(snapshot.groups, current.expanded)
+        val rowsStarted = System.nanoTime()
+        val next = buildState(snapshot, query, expanded, loading = false)
+        val rowsMs = elapsedMs(rowsStarted)
+
+        everLoaded = true
+        allNames = snapshot.all.map { it.name }.toHashSet()
+        cache?.store(snapshot)
+        if (next != current) mutableState.value = next
+        val timings = loaded.timings
+        val cacheStats = cache?.stats()
+        val lookups = (cacheStats?.hits ?: 0) + (cacheStats?.misses ?: 0)
+        val hitRate = if (lookups == 0L) 0.0 else (cacheStats?.hits ?: 0).toDouble() / lookups
+        AppLog.d(
+            "ShelfPerf",
+            "source=refresh cache_hit=$cacheHit books=${snapshot.all.size} rows=${next.rows.size} " +
+                "dir_ms=${timings.directoryMs} metadata_ms=${timings.metadataMs} " +
+                "wordcount_ms=${timings.wordCountMs} group_ms=${timings.groupMs} " +
+                "rows_ms=$rowsMs catalog_ms=${timings.catalogMs} load_ms=${timings.totalMs} " +
+                "cache_hits=${cacheStats?.hits ?: 0} cache_misses=${cacheStats?.misses ?: 0} " +
+                "cache_hit_rate=$hitRate refresh_ms=${elapsedMs(started)}",
+        )
+    }
+
+    private fun failRefresh() {
+        val current = mutableState.value
+        if (!everLoaded) {
+            mutableState.value = current.copy(loading = false, loadFailed = true)
+        } else if (current.loading) {
+            mutableState.value = current.copy(loading = false)
         }
     }
 
@@ -117,39 +216,87 @@ internal class LibraryViewModel(
         val missing = books.filter { it.name !in known }
         if (missing.isEmpty()) return
         wordCountJob = viewModelScope.launch {
-            for (book in missing) {
-                val counted = try {
-                    withTimeoutOrNull(WORD_COUNT_TIMEOUT_MS) {
-                        runInterruptible(Dispatchers.IO) { catalog.countWords(book.name) }
+            val batch = HashMap<String, Long>(WORD_COUNT_BATCH)
+            try {
+                for (book in missing) {
+                    val counted = try {
+                        withTimeoutOrNull(WORD_COUNT_TIMEOUT_MS) {
+                            runInterruptible(Dispatchers.IO) { catalog.countWords(book.name) }
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        null
                     }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
+                    if (counted == null) continue
+                    batch[book.name] = counted
+                    if (batch.size >= WORD_COUNT_BATCH) flushWordCounts(batch)
                 }
-                val count = counted ?: continue
-                val current = mutableState.value
-                if (current.all.none { it.name == book.name }) continue
-                mutableState.value = current.copy(wordCounts = current.wordCounts + (book.name to count))
+            } finally {
+                if (isActive) flushWordCounts(batch)
             }
         }
     }
 
-    fun applyQuery(query: String) {
-        shelf.shelfQuery = query.trim { it <= ' ' }
-        refresh()
+    /** 批量合并字数更新，避免每算完一本就重建一次布局。 */
+    private fun flushWordCounts(batch: HashMap<String, Long>) {
+        if (batch.isEmpty()) return
+        val current = mutableState.value
+        val valid = HashMap<String, Long>(batch.size)
+        for ((name, count) in batch) {
+            if (name in allNames) valid[name] = count
+        }
+        batch.clear()
+        if (valid.isEmpty()) return
+        mutableState.value = current.copy(wordCounts = current.wordCounts + valid)
+        cache?.updateWordCounts(valid)
     }
 
-    fun togglePin(book: ShelfBook) {
-        catalog.setPinned(book.name, !book.pinned)
-        refresh()
+    fun applyQuery(query: String) {
+        val normalized = query.trim { it <= ' ' }
+        shelf.shelfQuery = normalized
+        val current = mutableState.value
+        if (!everLoaded) {
+            mutableState.value = current.copy(query = normalized)
+            return
+        }
+        mutableState.value = buildState(
+            snapshotOf(current),
+            normalized,
+            current.expanded,
+            current.loading,
+            current.loadFailed,
+        )
     }
+
+    fun togglePin(book: ShelfBook) = updatePinned(listOf(book.name), !book.pinned)
 
     /** 合集行整组置顶/取消；只要有一卷置顶，点一下就是整组取消。 */
-    fun togglePin(group: BookGroup) {
-        val pinned = !group.pinned
-        for (book in group.books) catalog.setPinned(book.name, pinned)
-        refresh()
+    fun togglePin(group: BookGroup) = updatePinned(group.books.map { it.name }, !group.pinned)
+
+    /**
+     * 整组置顶走一次批量事务；只有持久化确认成功后才提交本地快照和缓存。
+     * 失败时不做乐观回滚，而是重新读取真实书架，避免 UI 与磁盘长期不一致。
+     */
+    private fun updatePinned(names: List<String>, pinned: Boolean): Boolean {
+        if (names.isEmpty()) return true
+        val confirmed = catalog.updatePinned(names, pinned)
+        if (!confirmed) {
+            AppLog.w("Shelf", "batch pin failed, reloading true state")
+            refresh(force = true)
+            return false
+        }
+        if (!everLoaded) {
+            refresh(force = true)
+            return true
+        }
+        val current = mutableState.value
+        val changed = names.toHashSet()
+        val books = current.all.map { book ->
+            if (book.name in changed) book.copy(pinned = pinned) else book
+        }
+        commitLocal(books, current)
+        return true
     }
 
     fun toggleGroup(key: String) {
@@ -171,20 +318,141 @@ internal class LibraryViewModel(
      * 删除书本身仍走 [delete]。
      */
     fun detach(group: BookGroup): Boolean {
+        val names = group.books.mapTo(LinkedHashSet()) { it.name }
+        // 手动合集：一次读取/编码/提交；自动合并：一次批量写 auto-ignore。
         val ok = if (group.manual) {
-            group.books.fold(true) { result, book -> collections.assign(book.name, null) && result }
+            collections.removeFromCollections(names)
         } else {
-            for (book in group.books) collections.setAutoIgnored(book.name, true)
-            true
+            collections.setAutoIgnored(names, true)
         }
-        refresh()
-        return ok
+        if (!ok) {
+            AppLog.w("Shelf", "detach collection failed, reloading true state")
+            refresh(force = true)
+            return false
+        }
+        if (!everLoaded) {
+            refresh(force = true)
+            return true
+        }
+        val current = mutableState.value
+        val nextCollections = if (group.manual) {
+            current.collections.map { collection ->
+                collection.copy(books = collection.books.filterNot { it in names })
+            }.filter { it.books.isNotEmpty() }
+        } else {
+            current.collections
+        }
+        val nextIgnored = if (group.manual) current.autoIgnored else current.autoIgnored + names
+        commitLocal(current.all, current, nextCollections, nextIgnored)
+        return true
     }
 
-    fun delete(name: String): Boolean = catalog.deleteBook(name).also { refresh() }
+    fun delete(name: String): Boolean {
+        val deleted = catalog.deleteBook(name)
+        if (!deleted) {
+            refresh(force = true)
+            return false
+        }
+        if (!everLoaded) {
+            refresh(force = true)
+            return true
+        }
+        val current = mutableState.value
+        commitLocal(
+            current.all.filterNot { it.name == name },
+            current,
+            nextWordCounts = current.wordCounts - name,
+        )
+        return true
+    }
+
+    /** 局部重排/重建分组：置顶、删除、解散合集共用，不重新扫描书籍目录。 */
+    private fun commitLocal(
+        books: List<ShelfBook>,
+        base: State,
+        nextCollections: List<ReadingCollection> = base.collections,
+        nextIgnored: Set<String> = base.autoIgnored,
+        nextWordCounts: Map<String, Long> = base.wordCounts,
+    ) {
+        val order = shelf.shelfOrder
+        val ranks = order.withIndex().associate { (rank, name) -> name to rank }
+        val all = sortBooks(books, ranks)
+        val groups = BookGrouping.group(all, nextCollections, nextIgnored)
+        val snapshot = LibrarySnapshot(
+            all = all,
+            groups = groups,
+            wordCounts = nextWordCounts,
+            totalSeconds = base.totalSeconds,
+            collectionCount = groups.count { it.foldable },
+            collections = nextCollections,
+            autoIgnored = nextIgnored,
+            loadedAtMs = System.currentTimeMillis(),
+        )
+        everLoaded = true
+        allNames = all.map { it.name }.toHashSet()
+        cache?.store(snapshot)
+        val expanded = validExpanded(groups, base.expanded)
+        mutableState.value = buildState(snapshot, base.query, expanded, loading = false)
+    }
+
+    private fun buildState(
+        snapshot: LibrarySnapshot,
+        query: String,
+        expanded: Set<String>,
+        loading: Boolean,
+        loadFailed: Boolean = false,
+    ): State {
+        val filtered = snapshot.all.matching(query)
+        val validExpanded = validExpanded(snapshot.groups, expanded)
+        val rows = if (query.isEmpty()) {
+            ShelfRows.build(snapshot.groups, validExpanded)
+        } else {
+            ShelfRows.flatten(filtered)
+        }
+        return State(
+            all = snapshot.all,
+            books = filtered,
+            groups = snapshot.groups,
+            rows = rows,
+            query = query,
+            totalSeconds = snapshot.totalSeconds,
+            wordCounts = snapshot.wordCounts,
+            expanded = validExpanded,
+            collectionCount = snapshot.collectionCount,
+            collections = snapshot.collections,
+            autoIgnored = snapshot.autoIgnored,
+            loading = loading,
+            loadFailed = loadFailed,
+        )
+    }
+
+    private fun snapshotOf(current: State): LibrarySnapshot = LibrarySnapshot(
+        all = current.all,
+        groups = current.groups,
+        wordCounts = current.wordCounts,
+        totalSeconds = current.totalSeconds,
+        collectionCount = current.collectionCount,
+        collections = current.collections,
+        autoIgnored = current.autoIgnored,
+        loadedAtMs = 0L,
+    )
+
+    private fun sortBooks(books: List<ShelfBook>, ranks: Map<String, Int>): List<ShelfBook> =
+        books.sortedWith(
+            compareByDescending<ShelfBook> { it.pinned }
+                .thenBy { ranks[it.name] ?: Int.MAX_VALUE },
+        )
+
+    private fun validExpanded(groups: List<BookGroup>, expanded: Set<String>): LinkedHashSet<String> {
+        if (expanded.isEmpty()) return LinkedHashSet()
+        val foldable = groups.asSequence().filter { it.foldable }.map { it.key }.toHashSet()
+        return expanded.filterTo(LinkedHashSet()) { it in foldable }
+    }
 
     private companion object {
         const val WORD_COUNT_TIMEOUT_MS = 20_000L
+        const val WORD_COUNT_BATCH = 4
+        const val REFRESH_DEBOUNCE_MS = 500L
     }
 }
 
@@ -209,7 +477,7 @@ internal class BookDetailsViewModel(
 ) : ViewModel() {
     data class State(
         val epubTitle: String? = null,
-        val size: Long = 0L,
+        val size: Long = 0,
         val wordCount: Long? = null,
         val wordCountPending: Boolean = false,
         val seconds: Int = 0,

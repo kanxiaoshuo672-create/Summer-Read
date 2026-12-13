@@ -36,4 +36,28 @@ class ShelfMetricsTest {
         assertEquals(30, ShelfMetrics.clamp(30, offsets, 500f, 100f, 600))
         assertEquals(275, ShelfMetrics.clamp(999, offsets, 100f, 500f, 600))
     }
+
+    @Test fun visibleRangeFindsOnlyRowsCoveringViewport() {
+        val offsets = uniform(100, 50f)
+        assertEquals(0..3, ShelfMetrics.visibleRange(offsets, 0, 100f, 300f))
+        assertEquals(2..6, ShelfMetrics.visibleRange(offsets, 120, 100f, 300f))
+        assertEquals(97..99, ShelfMetrics.visibleRange(offsets, 4_880, 100f, 300f))
+    }
+
+    @Test fun visibleRangeHandlesEmptySingleRowAndBoundary() {
+        assertEquals(IntRange.EMPTY, ShelfMetrics.visibleRange(FloatArray(0), 0, 100f, 300f))
+        assertEquals(IntRange.EMPTY, ShelfMetrics.visibleRange(floatArrayOf(0f, 40f), 0, 300f, 100f))
+        assertEquals(0..0, ShelfMetrics.visibleRange(floatArrayOf(0f, 40f), 0, 100f, 300f))
+        // 行顶恰好等于列表底部时不参与绘制，避免多算一行。
+        assertEquals(0..1, ShelfMetrics.visibleRange(uniform(3, 100f), 0, 100f, 300f))
+        assertEquals(IntRange.EMPTY, ShelfMetrics.visibleRange(uniform(3, 100f), 300, 100f, 300f))
+    }
+
+    @Test fun visibleRangeHandlesMixedHeightsAndGroupRows() {
+        // 合集头 98 + 三个分卷 54，共 260；视口高 200。
+        val offsets = ShelfMetrics.offsets(floatArrayOf(98f, 54f, 54f, 54f))
+        assertEquals(0..2, ShelfMetrics.visibleRange(offsets, 0, 100f, 300f))
+        assertEquals(1..3, ShelfMetrics.visibleRange(offsets, 98, 100f, 300f))
+        assertEquals(IntRange.EMPTY, ShelfMetrics.visibleRange(offsets, 260, 100f, 300f))
+    }
 }

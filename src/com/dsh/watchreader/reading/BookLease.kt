@@ -8,9 +8,11 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
@@ -162,8 +164,21 @@ internal class BookLease(
         try {
             return withBook(block)
         } finally {
-            release()
-            awaitClosed()
+            // 调用方可能是被取消的阅读/搜索协程。普通 finally 里的 awaitClosed()
+            // 会立刻抛 CancellationException，导致 close 还没完成就返回；这里用
+            // NonCancellable 把释放和等待坚持做完，再让原始异常/取消继续传播。
+            withContext(NonCancellable) {
+                try {
+                    release()
+                    awaitClosed()
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    // NonCancellable 下不应出现；若底层调度器仍取消，保留取消信号。
+                    throw cancelled
+                } catch (error: Throwable) {
+                    // 清理异常不能覆盖 block 的原始异常，只能记录。
+                    AppLog.e(TAG, "cleanup after use failed label=$label ${AppLog.errorClass(error)}", error)
+                }
+            }
         }
     }
 

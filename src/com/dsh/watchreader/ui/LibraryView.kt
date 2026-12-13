@@ -20,8 +20,11 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.Toast
 import com.google.android.material.button.MaterialButton
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.ui.library.LibraryLayout
+import com.dsh.watchreader.ui.library.ShelfLayout
+import com.dsh.watchreader.ui.library.ShelfLayoutCache
 import com.dsh.watchreader.ui.library.ShelfMetrics
 import com.dsh.watchreader.viewmodel.LibraryViewModel
 import com.dsh.watchreader.viewmodel.ShelfRow
@@ -35,13 +38,22 @@ import com.dsh.watchreader.viewmodel.ShelfRows
  */
 internal open class LibraryView(host: ScreenHost) : Screen(host) {
     private val model = screenModel {
-        LibraryViewModel(host.catalog, host.shelf, host.stats, host.collections, host.libraryExpanded)
+        LibraryViewModel(
+            host.catalog,
+            host.shelf,
+            host.stats,
+            host.collections,
+            host.libraryExpanded,
+            host.libraryCache,
+        )
     }
     private val all get() = model.state.value.all
     private val rows get() = model.state.value.rows
     private val wordCounts get() = model.state.value.wordCounts
     private val searchQuery get() = model.state.value.query
     private val collectionCount get() = model.state.value.collectionCount
+    private val loading get() = model.state.value.loading
+    private val loadFailed get() = model.state.value.loadFailed
     private val renderer = LibraryRenderer(host.appContext)
     private val handler = Handler(Looper.getMainLooper())
     private val rowH get() = renderer.rowHeight
@@ -49,13 +61,14 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     private val listTop get() = renderer.listTop
     private var listBottom = 0f
     private var scroll = 0
-    private var cachedRows: List<ShelfRow>? = null
-    private var cachedOffsets = FloatArray(0)
+    private val layoutCache = ShelfLayoutCache()
     private var laidOutOffsets = FloatArray(0)
     private var laidOutKeys: List<String>? = null
     private var laidOutQuery: String? = null
     private var emptyButton: MaterialButton? = null
     private val emptyRect = RectF()
+    private var firstDrawStartedAt = 0L
+    private var firstContentDrawMs = 0L
 
     private var shelfDialog: Dialog? = null
     private var deleteArmed: String? = null
@@ -80,7 +93,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
                 if (row.child) return null
                 return renderer.actionBounds(
                     index, this@LibraryView.scroll, this@LibraryView.listBottom,
-                    this@LibraryView.width, this@LibraryView.height, offsetsOf(rows),
+                    this@LibraryView.width, this@LibraryView.height, layoutOf(rows).offsets,
                 )
             }
             override fun tabScroll() = renderer.tabScroll
@@ -137,17 +150,25 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
      */
     private fun renderShelf(state: LibraryViewModel.State) {
         val currentRows = state.rows
-        // 首屏还没读到目录时不要清掉恢复用的滚动锚点。
-        if (currentRows.isEmpty() && state.all.isEmpty()) {
+        // 首屏还没读到目录时不要清掉恢复用的滚动锚点，也不能显示“书架为空”。
+        if (currentRows.isEmpty() && state.all.isEmpty() && (state.loading || state.loadFailed)) {
             laidOutKeys = emptyList()
             laidOutQuery = state.query
             updateEmptyButton()
             invalidate()
             return
         }
-        val heights = FloatArray(currentRows.size) { if (currentRows[it].child) childH else rowH }
-        val offsets = ShelfMetrics.offsets(heights)
-        val keys = currentRows.map { it.key }
+        val buildsBefore = layoutCache.builds
+        val layout = layoutOf(currentRows)
+        if (layoutCache.builds != buildsBefore) {
+            AppLog.d(
+                "ShelfPerf",
+                "geometry_build_ms=${layoutCache.lastBuildMs} rows=${currentRows.size} " +
+                    "builds=${layoutCache.builds}",
+            )
+        }
+        val offsets = layout.offsets
+        val keys = layout.keys
         if (currentRows.isEmpty()) {
             scroll = 0
             host.libraryScroll = 0
@@ -155,16 +176,17 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             host.libraryAnchorFraction = 0f
         }
         val queryChanged = state.query != laidOutQuery
-        if (keys != laidOutKeys || queryChanged) {
+        val structureChanged = keys !== laidOutKeys && keys != laidOutKeys
+        if (structureChanged || queryChanged) {
             val previous = if (!queryChanged) topAnchor() else null
             scroll = when {
                 state.query.isNotEmpty() -> 0
                 previous != null -> {
                     val index = keys.indexOf(previous.first)
                     if (index >= 0) (offsets[index] + previous.second).roundToInt()
-                    else anchorScroll(currentRows, offsets, heights)
+                    else anchorScroll(currentRows, offsets, layout.heights)
                 }
-                else -> anchorScroll(currentRows, offsets, heights)
+                else -> anchorScroll(currentRows, offsets, layout.heights)
             }
             laidOutKeys = keys
             laidOutQuery = state.query
@@ -177,6 +199,8 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
         updateEmptyButton()
         invalidate()
     }
+
+    private fun layoutOf(current: List<ShelfRow>): ShelfLayout = layoutCache.layout(current, rowH, childH)
 
     /** 当前视口顶部那一行的 key 与行内偏移；旧行集合为空时返回 null。 */
     private fun topAnchor(): Pair<String, Int>? {
@@ -195,22 +219,30 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     }
 
     /** Called when a Bluetooth transfer finishes while the shelf is visible. */
-    internal fun refreshShelfNow() = model.refresh()
+    internal fun refreshShelfNow() = model.refresh(force = true)
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (firstDrawStartedAt == 0L) firstDrawStartedAt = System.nanoTime()
         model.refresh()
         renderState(model.state, ::renderShelf)
+    }
+
+    /** 从后台恢复时重新校验；刷新在后台完成，缓存书籍保持可见。 */
+    override fun onResume() {
+        super.onResume()
+        model.refresh()
     }
 
     protected override fun onSizeChanged(w: Int, h: Int, oldWidth: Int, oldHeight: Int) {
         super.onSizeChanged(w, h, oldWidth, oldHeight)
         listBottom = h - Ui.dp(context, 16f)
+        layoutCache.clear()
         clampScroll()
     }
 
     private fun updateEmptyButton() {
-        if (rows.isNotEmpty()) {
+        if (rows.isNotEmpty() || loading) {
             emptyButton?.visibility = View.GONE
             return
         }
@@ -250,16 +282,34 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
         button.layout(x0, y0, x1, y1)
     }
 
-    private fun emptyActionLabel(): String = if (searchQuery.isEmpty()) "导入书籍" else "清除搜索"
+    private fun emptyActionLabel(): String = when {
+        loadFailed -> "重试"
+        searchQuery.isEmpty() -> "导入书籍"
+        else -> "清除搜索"
+    }
 
     private fun activateEmptyAction() {
+        if (loading) return
+        if (loadFailed) {
+            model.refresh(force = true)
+            return
+        }
         if (searchQuery.isNotEmpty()) applySearch("")
         else host.setScreen(TransferHubView(host))
     }
 
     protected override fun onDraw(c: Canvas) {
+        val currentRows = rows
+        if (currentRows.isNotEmpty() && firstContentDrawMs == 0L) {
+            if (firstDrawStartedAt == 0L) firstDrawStartedAt = System.nanoTime()
+            firstContentDrawMs = (System.nanoTime() - firstDrawStartedAt) / 1_000_000L
+            AppLog.d(
+                "ShelfPerf",
+                "first_content_ms=$firstContentDrawMs cache_hit=${model.cacheHit} rows=${currentRows.size}",
+            )
+        }
         renderer.draw(c, LibraryRenderer.RenderState(
-            rows = rows,
+            rows = currentRows,
             allCount = all.size,
             collectionCount = collectionCount,
             query = searchQuery,
@@ -270,13 +320,15 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             listBottom = listBottom,
             width = width,
             height = height,
-            offsets = offsetsOf(rows),
+            offsets = layoutOf(currentRows).offsets,
             expanded = model.state.value.expanded,
+            loading = loading,
+            loadFailed = loadFailed,
         ))
     }
 
     private fun indexAt(y: Float): Int =
-        ShelfMetrics.indexAt(y, listTop, listBottom, offsetsOf(rows), scroll)
+        ShelfMetrics.indexAt(y, listTop, listBottom, layoutOf(rows).offsets, scroll)
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         if (touch.intercept(e.toLibraryTouch())) return true
@@ -366,20 +418,10 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     }
 
     private fun maxScroll(): Int =
-        ShelfMetrics.maxScroll(offsetsOf(rows), listTop, listBottom, height)
-
-    /** 行集合可能先于一次绘制更新，按当前 rows 现算，避免旧偏移量越界。 */
-    private fun offsetsOf(current: List<ShelfRow>): FloatArray {
-        if (current === cachedRows) return cachedOffsets
-        val heights = FloatArray(current.size) { if (current[it].child) childH else rowH }
-        return ShelfMetrics.offsets(heights).also {
-            cachedRows = current
-            cachedOffsets = it
-        }
-    }
+        ShelfMetrics.maxScroll(layoutOf(rows).offsets, listTop, listBottom, height)
 
     private fun clampScroll() {
-        val offsets = offsetsOf(rows)
+        val offsets = layoutOf(rows).offsets
         // 还没量出行时不要落盘锚点，否则首屏会把恢复位置清成 0。
         if (offsets.size < 2 || height <= 0 || listBottom <= listTop) return
         scroll = ShelfMetrics.clamp(scroll, offsets, listTop, listBottom, height)
@@ -387,7 +429,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     }
 
     private fun saveScrollAnchor() {
-        val offsets = offsetsOf(rows)
+        val offsets = layoutOf(rows).offsets
         if (rows.isEmpty() || offsets.size < 2) return
         host.libraryScroll = scroll
         if (scroll <= 0) {

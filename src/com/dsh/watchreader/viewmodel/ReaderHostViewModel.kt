@@ -17,8 +17,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** 合集里下一本未读分卷；与当前书籍的打开状态解耦，晚到只更新这个值。 */
+internal data class NextBook(val name: String, val title: String?)
 
 internal class ReaderHostViewModel(
     private val catalog: BookCatalog,
@@ -41,17 +45,27 @@ internal class ReaderHostViewModel(
             val book: Book,
             val reader: ReadingViewModel,
             val request: OpenRequest,
-            val next: String? = null,
-            val nextTitle: String? = null,
         ) : OpenState
         data class Failed(val message: String) : OpenState
     }
 
     private val mutableOpenState = MutableStateFlow<OpenState>(OpenState.Idle)
     val openState = mutableOpenState.asStateFlow()
+
+    /**
+     * 下一卷是独立状态：它可能在当前书 Ready 之后才查完，甚至查询失败。
+     * 阅读页只更新“下一本”按钮，不会因此重建阅读器或重新初始化 ViewModel。
+     */
+    private val mutableNextBook = MutableStateFlow<NextBook?>(null)
+    val nextBook = mutableNextBook.asStateFlow()
+
     private var opening: Job? = null
+    private var nextLookup: Job? = null
     private var session: ReaderModelStore? = null
     private var readerModel: ReadingViewModel? = null
+
+    /** 每次 open/close 递增；旧打开任务和旧下一卷查询都不能污染当前状态。 */
+    private var generation = 0L
 
     /**
      * 上一次书籍的关闭任务。切换书籍时新书籍必须等它完成再打开，
@@ -66,7 +80,9 @@ internal class ReaderHostViewModel(
     fun openBook(name: String, chapter: Int, offset: Int, auto: Boolean = false) {
         closeBook()
         val waitFor = previousClose
-        val loading = OpenState.Loading(OpenRequest(name, chapter, offset, auto))
+        val request = OpenRequest(name, chapter, offset, auto)
+        val loading = OpenState.Loading(request)
+        val requestGeneration = generation
         mutableOpenState.value = loading
         opening = viewModelScope.launch {
             var pending: Book? = null
@@ -74,22 +90,9 @@ internal class ReaderHostViewModel(
                 // 旧书关闭完成后再初始化新书；close 运行在进程级清理调度器上，
                 // 不会被本 ViewModel 的取消打断。
                 waitFor?.join()
-                val loaded = withContext(Dispatchers.IO) {
-                    val opened = catalog.openBook(name).also { pending = it }
-                    // 下一本只是锦上添花；合集元数据异常不能挡着打开当前书。
-                    val next = try {
-                        nextInCollection(name)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        AppLog.w(TAG, "next book lookup failed ${AppLog.errorClass(error)}")
-                        null
-                    }
-                    opened to next
-                }
-                if (mutableOpenState.value !== loading) return@launch
-                val book = loaded.first
-                val next = loaded.second
+                pending = withContext(Dispatchers.IO) { catalog.openBook(name) }
+                if (!isCurrent(requestGeneration, loading)) return@launch
+                val book = pending ?: return@launch
                 val owner = ReaderModelStore()
                 val reader = owner.model {
                     ReadingViewModel(reading, bookmarks, settings, book, chapter, offset, sessions.create(name))
@@ -97,13 +100,9 @@ internal class ReaderHostViewModel(
                 session = owner
                 readerModel = reader
                 pending = null
-                mutableOpenState.value = OpenState.Ready(
-                    book = book,
-                    reader = reader,
-                    request = loading.request,
-                    next = next,
-                    nextTitle = next?.let { SeriesTitle.baseTitle(it) },
-                )
+                // 当前书一就绪就发布；下一卷查询在下面单独启动，不占用 Ready 时延。
+                mutableOpenState.value = OpenState.Ready(book = book, reader = reader, request = request)
+                lookupNext(requestGeneration, name)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -124,15 +123,46 @@ internal class ReaderHostViewModel(
         }
     }
 
-    /** 打开书时顺带算出合集里的下一本未读分卷；没有合集线索就返回 null。 */
+    private fun isCurrent(requestGeneration: Long, loading: OpenState.Loading): Boolean =
+        requestGeneration == generation && mutableOpenState.value === loading
+
+    /**
+     * 在后台单独查下一卷，只更新 [nextBook]。
+     *
+     * 查询失败、取消或结果晚到都不会改变当前 [OpenState]；写入前同时校验
+     * generation 和当前 Ready 的书名，快速连续切书时旧结果会被直接丢弃。
+     */
+    private fun lookupNext(requestGeneration: Long, name: String) {
+        nextLookup?.cancel()
+        nextLookup = viewModelScope.launch(Dispatchers.IO) {
+            val next = try {
+                nextInCollection(name)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w(TAG, "next book lookup failed ${AppLog.errorClass(error)}")
+                null
+            }
+            if (!isActive) return@launch
+            withContext(Dispatchers.Main.immediate) {
+                if (requestGeneration != generation) return@withContext
+                val ready = mutableOpenState.value as? OpenState.Ready ?: return@withContext
+                if (ready.request.name != name) return@withContext
+                mutableNextBook.value = next?.let { NextBook(it, SeriesTitle.baseTitle(it)) }
+            }
+        }
+    }
+
+    /** 一次合集快照同时取合集与自动合并豁免，避免打开书时重复读同一份 JSON。 */
     private fun nextInCollection(name: String): String? {
         val books = catalog.books()
         if (books.isEmpty()) return null
+        val snapshot = collections.snapshot()
         return CollectionOrder.nextUnread(
             current = name,
             books = books,
-            collections = collections.collections(),
-            autoIgnored = collections.autoIgnored(),
+            collections = snapshot.collections,
+            autoIgnored = snapshot.autoIgnored,
         )
     }
 
@@ -143,8 +173,14 @@ internal class ReaderHostViewModel(
      * BookLease.release() 幂等，onCleared 里已经调用过也只会得到同一个 Job。
      */
     fun closeBook(): Job? {
+        // 先让所有旧任务失效，再取消打开/下一卷查询；旧任务即使已经从 IO 返回，
+        // 也会在发布状态前被 generation 检查拦下。
+        generation++
         opening?.cancel()
         opening = null
+        nextLookup?.cancel()
+        nextLookup = null
+        mutableNextBook.value = null
         val model = readerModel
         readerModel = null
         session?.clear()

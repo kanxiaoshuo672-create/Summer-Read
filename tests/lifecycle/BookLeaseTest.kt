@@ -6,8 +6,13 @@ import com.dsh.watchreader.Book
 import com.dsh.watchreader.Chapter
 import com.dsh.watchreader.diagnostics.AppLog
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -172,6 +177,114 @@ class BookLeaseTest {
         val count = lease.use { it.charCount() }
         assertEquals(0L, count)
         assertTrue("use must await close", book.closed.get())
+        assertEquals(1, book.closeCount.get())
+    }
+
+    @Test
+    fun useClosesTheBookWhenTheCallerIsCancelled() = runBlocking {
+        val book = FakeBook()
+        val lease = BookLease(book)
+        val entered = CompletableDeferred<Unit>()
+        val job = launch(Dispatchers.Default) {
+            lease.use {
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        withTimeout(5_000) { entered.await() }
+
+        job.cancelAndJoin()
+
+        withTimeout(5_000) { lease.awaitClosed() }
+        assertTrue("cancelled use must still close the book", book.closed.get())
+        assertEquals(1, book.closeCount.get())
+        assertTrue(lease.isReleased())
+    }
+
+    @Test
+    fun useWaitsForDelayedCloseEvenAfterCancellation() = runBlocking {
+        val book = FakeBook()
+        val closeStarted = CompletableDeferred<Unit>()
+        val allowClose = CompletableDeferred<Unit>()
+        val schedulerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val scheduler = object : BookCloseScheduler {
+            override fun schedule(block: suspend () -> Unit) = schedulerScope.launch {
+                closeStarted.complete(Unit)
+                allowClose.await()
+                block()
+            }
+        }
+        val lease = BookLease(book, scheduler)
+        val entered = CompletableDeferred<Unit>()
+        val job = launch(Dispatchers.Default) {
+            lease.use {
+                entered.complete(Unit)
+                awaitCancellation()
+            }
+        }
+        withTimeout(5_000) { entered.await() }
+
+        job.cancel()
+        withTimeout(5_000) { closeStarted.await() }
+        delay(150)
+        assertFalse("cancellation must not skip the close wait", job.isCompleted)
+        assertFalse(book.closed.get())
+
+        allowClose.complete(Unit)
+        withTimeout(5_000) { job.join() }
+        withTimeout(5_000) { lease.awaitClosed() }
+        assertTrue(book.closed.get())
+        assertEquals(1, book.closeCount.get())
+    }
+
+    @Test
+    fun usePreservesOriginalExceptionAndStillCloses() = runBlocking {
+        val book = FakeBook()
+        val lease = BookLease(book)
+        val boom = IOException("block failed")
+
+        val thrown = try {
+            lease.use<Unit> { throw boom }
+            null
+        } catch (error: IOException) {
+            error
+        }
+
+        assertSame(boom, thrown)
+        withTimeout(5_000) { lease.awaitClosed() }
+        assertTrue(book.closed.get())
+        assertEquals(1, book.closeCount.get())
+    }
+
+    @Test
+    fun concurrentReadersCannotOutliveCloseRequest() = runBlocking {
+        val book = FakeBook()
+        val lease = BookLease(book)
+        val entered = CountDownLatch(1)
+        val active = AtomicInteger()
+        val reads = List(4) {
+            launch(Dispatchers.Default) {
+                try {
+                    lease.withBook {
+                        active.incrementAndGet()
+                        entered.countDown()
+                        delay(80)
+                        active.decrementAndGet()
+                    }
+                } catch (_: IllegalStateException) {
+                    // release() 之后才拿到锁的读取会快速失败，属于预期。
+                }
+            }
+        }
+        assertTrue(entered.await(5, TimeUnit.SECONDS))
+        lease.release()
+        delay(20)
+        assertFalse("close must wait for the active reader", book.closed.get())
+
+        reads.joinAll()
+        withTimeout(5_000) { lease.awaitClosed() }
+        assertEquals(0, active.get())
+        assertTrue(book.closed.get())
         assertEquals(1, book.closeCount.get())
     }
 

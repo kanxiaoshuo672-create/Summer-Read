@@ -1,6 +1,7 @@
 package com.dsh.watchreader.data.preferences
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -50,6 +51,64 @@ class ReadingCollectionsStoreTest {
         assertEquals(setOf("b.epub"), store.autoIgnored())
         store.setAutoIgnored("b.epub", false)
         assertTrue(store.autoIgnored().isEmpty())
+    }
+
+    @Test
+    fun batchRemoveUsesOneCommitAndDropsEmptyCollections() {
+        store.assign("a.epub", "星海")
+        store.assign("b.epub", "星海")
+        store.assign("c.epub", "另一套")
+        val before = fake.commits
+
+        assertTrue(store.removeFromCollections(listOf("a.epub", "b.epub", "a.epub", "缺失.epub")))
+
+        assertEquals(1, fake.commits - before)
+        assertEquals(listOf("另一套"), store.list().map { it.name })
+        assertEquals(listOf("c.epub"), store.list().single().books)
+    }
+
+    @Test
+    fun batchRemoveLeavesDataUnchangedWhenCommitFails() {
+        store.assign("a.epub", "星海")
+        fake.failNextCommit = true
+
+        assertFalse(store.removeFromCollections(listOf("a.epub")))
+
+        assertEquals(listOf("a.epub"), store.list().single().books)
+    }
+
+    @Test
+    fun batchAutoIgnoreSetsEveryTargetInOneCommit() {
+        store.setAutoIgnored("old.epub", true)
+        val before = fake.commits
+
+        assertTrue(store.setAutoIgnored(listOf("a.epub", "b.epub", "a.epub", ""), true))
+
+        assertEquals(1, fake.commits - before)
+        assertEquals(setOf("old.epub", "a.epub", "b.epub"), store.autoIgnored())
+    }
+
+    @Test
+    fun batchAutoIgnoreFailureKeepsPreviousExemptions() {
+        store.setAutoIgnored("old.epub", true)
+        fake.failNextCommit = true
+
+        assertFalse(store.setAutoIgnored(listOf("a.epub", "b.epub"), true))
+
+        assertEquals(setOf("old.epub"), store.autoIgnored())
+    }
+
+    @Test
+    fun batchAutoIgnoreCanUnignoreAllTargetsInOneCommit() {
+        store.setAutoIgnored("a.epub", true)
+        store.setAutoIgnored("b.epub", true)
+        store.setAutoIgnored("c.epub", true)
+        val before = fake.commits
+
+        assertTrue(store.setAutoIgnored(listOf("a.epub", "b.epub"), false))
+
+        assertEquals(1, fake.commits - before)
+        assertEquals(setOf("c.epub"), store.autoIgnored())
     }
 
     @Test

@@ -26,8 +26,10 @@ import com.dsh.watchreader.Ui
 import com.dsh.watchreader.engine.ReaderChapterLayout
 import com.dsh.watchreader.ui.Haptics
 import com.dsh.watchreader.ui.M3eControls
+import com.dsh.watchreader.viewmodel.NextBook
 import com.dsh.watchreader.viewmodel.ReadingViewModel
 import com.google.android.material.button.MaterialButton
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.sign
 /**
@@ -42,13 +44,13 @@ internal class ReaderView(
     screenHost: ScreenHost,
     private val book: Book,
     private val model: ReadingViewModel,
-    private val nextBook: String?,
-    private val nextTitle: String?,
+    private val nextBooks: StateFlow<NextBook?>,
     autoStart: Boolean,
 ) : Screen(screenHost) {
-    /** 从书架打开：没有合集续读信息，也不自动开始滚屏。 */
-    constructor(host: ScreenHost, b: Book, viewModel: ReadingViewModel) :
-        this(host, b, viewModel, null, null, false)
+    /** 合集续读信息可能晚于当前书到达，也可能在阅读中被清空，因此保持可变。 */
+    private var nextBook: String? = nextBooks.value?.name
+    private var nextTitle: String? = nextBooks.value?.title
+
     // ------------------------------------------------------------------ 绘制资源
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -192,6 +194,24 @@ internal class ReaderView(
         addView(nextButton, FrameLayout.LayoutParams(0, 0))
         reloadPrefs()
         model.beginReading()
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        // 附着窗口期间跟随宿主的下一卷状态；更新只影响“下一本”按钮。
+        renderState(nextBooks) { applyNextBook(it) }
+    }
+
+    private fun applyNextBook(next: NextBook?) {
+        if (nextBook == next?.name && nextTitle == next?.title) return
+        nextBook = next?.name
+        nextTitle = next?.title
+        // 下一卷变化时取消旧倒计时，避免倒计时归零后打开一本已经过期的书。
+        cancelNextCountdown()
+        nextShown = false
+        nextLabelShown = null
+        if (next == null && nextButton.visibility != View.GONE) nextButton.visibility = View.GONE
+        invalidate()
     }
 
     private fun reloadPrefs() {

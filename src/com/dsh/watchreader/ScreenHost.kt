@@ -18,6 +18,7 @@ import com.dsh.watchreader.viewmodel.BookBookmarkViewModel
 import com.dsh.watchreader.viewmodel.BookDetailsViewModel
 import com.dsh.watchreader.viewmodel.BookmarksViewModel
 import com.dsh.watchreader.viewmodel.ImportViewModel
+import com.dsh.watchreader.viewmodel.LibrarySnapshotCache
 import com.dsh.watchreader.viewmodel.LibraryViewModel
 import com.dsh.watchreader.viewmodel.ReadingStatsViewModel
 import com.dsh.watchreader.viewmodel.SettingsViewModel
@@ -43,6 +44,7 @@ internal interface ScreenHost {
     val stats: ReadingStatisticsSource
     val imports: BookImportStore
     val backup: ReadingBackupStore
+    val libraryCache: LibrarySnapshotCache
 
     val backupModel: BackupViewModel
     val importModel: ImportViewModel

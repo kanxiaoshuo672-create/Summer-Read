@@ -69,9 +69,22 @@ internal object ReadingCollectionsCodec {
  * 存储在一个 JSON 键里，读改写走同一个 [PreferenceAccess] 事务锁；与阅读时长、
  * 进度共享 reader 文件，备份恢复时也按同一个键替换。
  */
+internal data class ReadingCollectionsSnapshot(
+    val collections: List<ReadingCollection>,
+    val autoIgnored: Set<String>,
+)
+
 internal class ReadingCollectionsStore(private val access: PreferenceAccess) {
     fun list(): List<ReadingCollection> = access.read {
         ReadingCollectionsCodec.decode(it.getString(ReadingPreferenceKeys.COLLECTIONS, null))
+    }
+
+    /** 合集与自动合并豁免同在一个 reader 文件，一次读锁取齐。 */
+    fun snapshot(): ReadingCollectionsSnapshot = access.read { prefs ->
+        ReadingCollectionsSnapshot(
+            collections = ReadingCollectionsCodec.decode(prefs.getString(ReadingPreferenceKeys.COLLECTIONS, null)),
+            autoIgnored = decodeNames(prefs.getString(ReadingPreferenceKeys.AUTO_IGNORE, null)),
+        )
     }
 
     fun collectionOf(book: String): ReadingCollection? =
@@ -103,6 +116,26 @@ internal class ReadingCollectionsStore(private val access: PreferenceAccess) {
         }
     }
 
+    /**
+     * 批量移出合集：一次读取、一次解码、一次编码、一次提交。
+     *
+     * 目标书会从所有手动合集里移除，空合集同时清理；重复成员或不存在的成员是
+     * 无害的 no-op。返回真实 commit 结果，false 时调用方不能提交本地快照。
+     */
+    fun removeFromCollections(books: Collection<String>): Boolean {
+        val targets = books.filterTo(HashSet()) { it.isNotBlank() }
+        if (targets.isEmpty()) return true
+        return access.transaction { prefs, editor ->
+            val current = ReadingCollectionsCodec.decode(prefs.getString(ReadingPreferenceKeys.COLLECTIONS, null))
+            val next = current
+                .map { collection -> collection.copy(books = collection.books.filterNot { it in targets }) }
+                .filter { it.books.isNotEmpty() }
+            if (next != current) {
+                editor.putString(ReadingPreferenceKeys.COLLECTIONS, ReadingCollectionsCodec.encode(next))
+            }
+        }
+    }
+
     fun autoIgnored(): Set<String> = access.read { prefs ->
         decodeNames(prefs.getString(ReadingPreferenceKeys.AUTO_IGNORE, null))
     }
@@ -121,6 +154,25 @@ internal class ReadingCollectionsStore(private val access: PreferenceAccess) {
         access.transaction { prefs, editor ->
             val current = decodeNames(prefs.getString(ReadingPreferenceKeys.AUTO_IGNORE, null))
             val next = if (ignored) current + book else current - book
+            if (next.isEmpty()) {
+                editor.remove(ReadingPreferenceKeys.AUTO_IGNORE)
+            } else {
+                editor.putString(ReadingPreferenceKeys.AUTO_IGNORE, encodeNames(next))
+            }
+        }
+    }
+
+    /**
+     * 批量设置自动合并豁免：所有目标书得到同一状态，且只 commit 一次。
+     * 返回真实 commit 结果；失败时原数据不变，由调用方重新读取。
+     */
+    fun setAutoIgnored(books: Collection<String>, ignored: Boolean): Boolean {
+        val targets = books.asSequence().filter { it.isNotBlank() }.distinct().toList()
+        if (targets.isEmpty()) return true
+        return access.transaction { prefs, editor ->
+            val current = decodeNames(prefs.getString(ReadingPreferenceKeys.AUTO_IGNORE, null))
+            val next = if (ignored) current + targets else current - targets.toSet()
+            if (next == current) return@transaction
             if (next.isEmpty()) {
                 editor.remove(ReadingPreferenceKeys.AUTO_IGNORE)
             } else {

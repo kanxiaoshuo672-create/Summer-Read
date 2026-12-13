@@ -118,8 +118,9 @@ internal class AppNavigator(
             }
             is OpenState.Ready -> {
                 if (readerView != null) return
+                // 下一卷是独立状态流：ReaderView 附着期间更新按钮，不重建阅读器。
                 val reader = ReaderView(
-                    activity, state.book, state.reader, state.next, state.nextTitle, state.request.auto,
+                    activity, state.book, state.reader, hostModel.nextBook, state.request.auto,
                 )
                 readerView = reader
                 val saved = stateManager.pendingSnapshot()

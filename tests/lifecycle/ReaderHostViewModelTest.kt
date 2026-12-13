@@ -22,6 +22,7 @@ import com.dsh.watchreader.repository.ShelfBook
 import com.dsh.watchreader.repository.ReadingSessionFactory
 import com.dsh.watchreader.repository.ReadingSettings
 import com.dsh.watchreader.repository.ReadingStateStore
+import com.dsh.watchreader.repository.ShelfCollectionsSnapshot
 import com.dsh.watchreader.viewmodel.ReaderHostViewModel.OpenState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -30,11 +31,15 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * 书籍切换顺序测试：新书必须等旧书的 BookLease 关闭完成后再打开，
@@ -93,13 +98,86 @@ class ReaderHostViewModelTest {
     }
 
     @Test
-    fun readyCarriesTheNextUnreadVolumeOfAManualCollection() = runBlocking {
+    fun nextUnreadVolumeArrivesAsIndependentState() = runBlocking {
         catalog.shelf = listOf(shelfBook("a.txt", 100), shelfBook("b.txt", 0), shelfBook("c.txt", 0))
         collections.list = listOf(ReadingCollection("系列", listOf("a.txt", "b.txt", "c.txt")))
         host.openBook("a.txt", -1, 0)
+        awaitReady("a.txt")
+        val next = awaitNext("b.txt")
+        assertEquals("b", next.title)
+    }
+
+    @Test
+    fun currentBookBecomesReadyWithoutWaitingForNextLookup() = runBlocking {
+        catalog.shelf = listOf(shelfBook("a.txt", 100), shelfBook("b.txt", 0))
+        collections.list = listOf(ReadingCollection("系列", listOf("a.txt", "b.txt")))
+        catalog.blockBooks = CountDownLatch(1)
+        try {
+            host.openBook("a.txt", -1, 0)
+            awaitReady("a.txt")
+            assertTrue("next lookup should have started", catalog.booksEntered.await(5, TimeUnit.SECONDS))
+            assertTrue(host.openState.value is OpenState.Ready)
+            assertNull("next must not be ready yet", host.nextBook.value)
+        } finally {
+            catalog.blockBooks?.countDown()
+        }
+        assertEquals("b.txt", awaitNext("b.txt").name)
+    }
+
+    @Test
+    fun nextStateUpdateKeepsReadyAndReaderInstanceUnchanged() = runBlocking {
+        catalog.shelf = listOf(shelfBook("a.txt", 100), shelfBook("b.txt", 0))
+        collections.list = listOf(ReadingCollection("系列", listOf("a.txt", "b.txt")))
+        host.openBook("a.txt", -1, 0)
         val ready = awaitReady("a.txt")
-        assertEquals("b.txt", ready.next)
-        assertEquals("b", ready.nextTitle)
+        val reader = ready.reader
+
+        awaitNext("b.txt")
+
+        val current = host.openState.value
+        assertSame("next lookup must not republish Ready", ready, current)
+        assertSame(reader, (current as OpenState.Ready).reader)
+    }
+
+    @Test
+    fun nextLookupFailureDoesNotAffectCurrentBook() = runBlocking {
+        catalog.failBooks = true
+        host.openBook("a.txt", -1, 0)
+        awaitReady("a.txt")
+        delay(150)
+        assertTrue(host.openState.value is OpenState.Ready)
+        assertNull(host.nextBook.value)
+    }
+
+    @Test
+    fun nextLookupReadsCollectionsInOneSnapshot() = runBlocking {
+        catalog.shelf = listOf(shelfBook("a.txt", 100), shelfBook("b.txt", 0))
+        collections.list = listOf(ReadingCollection("系列", listOf("a.txt", "b.txt")))
+        host.openBook("a.txt", -1, 0)
+        awaitReady("a.txt")
+        awaitNext("b.txt")
+        assertEquals(1, collections.snapshotCalls)
+        assertEquals(0, collections.collectionsCalls)
+    }
+
+    @Test
+    fun lateNextResultFromPreviousBookCannotOverwriteNewBook() = runBlocking {
+        catalog.shelf = listOf(shelfBook("a.txt", 100), shelfBook("b.txt", 0), shelfBook("c.txt", 0))
+        collections.list = listOf(ReadingCollection("系列", listOf("a.txt", "b.txt", "c.txt")))
+        val slowLookup = CountDownLatch(1)
+        catalog.blockBooks = slowLookup
+        host.openBook("a.txt", -1, 0)
+        awaitReady("a.txt")
+        assertTrue(catalog.booksEntered.await(5, TimeUnit.SECONDS))
+
+        // 让 B 的查询立即返回，然后释放 A 被卡住的旧查询。
+        catalog.blockBooks = null
+        host.openBook("b.txt", -1, 0)
+        awaitReady("b.txt")
+        assertEquals("c.txt", awaitNext("c.txt").name)
+        slowLookup.countDown()
+        delay(200)
+        assertEquals("c.txt", host.nextBook.value?.name)
     }
 
     @Test
@@ -119,6 +197,17 @@ class ReaderHostViewModelTest {
                 val state = host.openState.value
                 if (state is ReaderHostViewModel.OpenState.Ready && state.request.name == name) return@withTimeout state
                 if (state is ReaderHostViewModel.OpenState.Failed) throw AssertionError(state.message)
+                delay(5)
+            }
+            @Suppress("UNREACHABLE_CODE")
+            error("unreachable")
+        }
+
+    private suspend fun awaitNext(name: String): NextBook =
+        withTimeout(5_000) {
+            while (true) {
+                val next = host.nextBook.value
+                if (next?.name == name) return@withTimeout next
                 delay(5)
             }
             @Suppress("UNREACHABLE_CODE")
@@ -152,11 +241,23 @@ class ReaderHostViewModelTest {
 
     private inner class FakeCatalog : BookCatalog {
         var shelf: List<ShelfBook> = emptyList()
+        var failBooks = false
+        @Volatile
+        var blockBooks: CountDownLatch? = null
+        val booksEntered = CountDownLatch(1)
         val booksClosed = Collections.synchronizedMap(mutableMapOf<String, Boolean>())
         override fun bookExists(name: String) = true
         override fun bookSize(name: String) = 0L
         override fun epubTitle(name: String): String? = null
-        override fun books(): List<ShelfBook> = shelf
+        override fun books(): List<ShelfBook> {
+            if (failBooks) throw IllegalStateException("collection unavailable")
+            val gate = blockBooks
+            if (gate != null) {
+                booksEntered.countDown()
+                gate.await(5, TimeUnit.SECONDS)
+            }
+            return shelf
+        }
         override fun setPinned(name: String, pinned: Boolean) = Unit
         override fun deleteBook(name: String) = false
         override fun openBook(name: String): Book {
@@ -173,12 +274,21 @@ class ReaderHostViewModelTest {
     private class FakeCollections : ReadingCollectionSource {
         var list: List<ReadingCollection> = emptyList()
         var ignored: Set<String> = emptySet()
-        override fun collections(): List<ReadingCollection> = list
+        var snapshotCalls = 0
+        var collectionsCalls = 0
+        override fun collections(): List<ReadingCollection> {
+            collectionsCalls++
+            return list
+        }
         override fun collectionOf(book: String): ReadingCollection? =
             list.firstOrNull { book in it.books }
         override fun assign(book: String, collection: String?): Boolean = true
         override fun autoIgnored(): Set<String> = ignored
         override fun setAutoIgnored(book: String, ignored: Boolean) = Unit
+        override fun snapshot(): ShelfCollectionsSnapshot {
+            snapshotCalls++
+            return ShelfCollectionsSnapshot(list, ignored)
+        }
     }
 
     private class FakeReading : ReadingStateStore {

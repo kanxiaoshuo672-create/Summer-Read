@@ -80,6 +80,25 @@ class PreferenceStoresTest {
     }
 
     @Test
+    fun clearProgressRemovesOnlyThatBooksLocationKeys() {
+        stores.progress.save("a.txt", 3, 120, 45, "第三章", nowMs = 500L)
+        stores.progress.save("keep.txt", 2, 30, 20, "第二章", nowMs = 600L)
+        fake.values[ReadingPreferenceKeys.LEGACY_OFFSET_PREFIX + "a.txt"] = 99
+
+        assertTrue(stores.progress.clear("a.txt"))
+
+        val cleared = stores.progress.read("a.txt")
+        assertEquals(0, cleared.chapter)
+        assertEquals(0, cleared.offset)
+        assertEquals(0, cleared.percent)
+        assertEquals("", cleared.title)
+        assertEquals(0L, cleared.lastRead)
+        assertFalse(fake.values.containsKey(ReadingPreferenceKeys.LEGACY_OFFSET_PREFIX + "a.txt"))
+        assertEquals(2, stores.progress.read("keep.txt").chapter)
+        assertEquals("第二章", stores.progress.read("keep.txt").title)
+    }
+
+    @Test
     fun statisticsWriteTotalBookAndDaysTogether() {
         val zone = ZoneId.of("Asia/Shanghai")
         val start = ZonedDateTime.of(2026, 12, 9, 23, 59, 30, 0, zone).toInstant().toEpochMilli()

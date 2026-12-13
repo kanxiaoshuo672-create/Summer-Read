@@ -14,6 +14,7 @@ import com.dsh.watchreader.data.preferences.ReaderStores
 import com.dsh.watchreader.reading.ReadingSessionRecovery
 import com.dsh.watchreader.repository.ReaderRepository
 import com.dsh.watchreader.repository.SettingsRepository
+import com.dsh.watchreader.viewmodel.LibrarySnapshotCache
 
 /**
  * 唯一的进程级依赖装配入口。
@@ -47,6 +48,9 @@ internal class AppCompositionRoot(context: Context) {
     val bookFiles: BookFileAccess get() = files
     val backup: ReadingBackupStore = backupManager
     val settings: SettingsRepository get() = SettingsRepository.get(app)
+
+    /** 进程级书架快照；页面和页面 ViewModel 销毁后仍保留，供下次首屏使用。 */
+    val libraryCache = LibrarySnapshotCache()
 
     /** 供 MainActivity 在首帧前提示；null 表示没有遗留事务。 */
     val startupRecovery: RestoreRecoveryResult? = recovery.recoverPendingRestore()

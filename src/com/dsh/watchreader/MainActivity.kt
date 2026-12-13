@@ -76,6 +76,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     override val stats get() = repository.stats
     override val imports get() = repository.imports
     override val backup get() = composition.backup
+    override val libraryCache get() = composition.libraryCache
     private val hostModel by lazy {
         model {
             ReaderHostViewModel(
@@ -87,7 +88,14 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     override val importModel by lazy { model { ImportViewModel(repository.imports) } }
     override val backupModel by lazy { model { BackupViewModel(composition.backup) } }
     override fun libraryModel() = model {
-        LibraryViewModel(repository.catalog, repository.shelf, repository.stats, repository.collections, libraryExpanded)
+        LibraryViewModel(
+            repository.catalog,
+            repository.shelf,
+            repository.stats,
+            repository.collections,
+            libraryExpanded,
+            composition.libraryCache,
+        )
     }
     override fun bookmarksModel() = model { BookmarksViewModel(repository.catalog, repository.bookmarks) }
     override fun bookBookmarksModel(name: String) = model { BookBookmarkViewModel(repository.bookmarks, name) }

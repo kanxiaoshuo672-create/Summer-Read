@@ -18,6 +18,54 @@ internal object ShelfMetrics {
         return result
     }
 
+    /**
+     * 当前视口实际覆盖的行范围（闭区间）。
+     *
+     * 行 top = listTop - scroll + offsets[index]，因此换算到内容坐标后只需找：
+     * - 第一行满足 `offsets[index + 1] > scroll`；
+     * - 最后一行满足 `offsets[index] < scroll + (listBottom - listTop)`。
+     *
+     * 两次二分，避免绘制时从第 0 行扫描到 1000 行。空列表、越界滚动、零高行和
+     * 恰好贴在裁剪边界上的行都返回安全的空范围。
+     */
+    fun visibleRange(
+        offsets: FloatArray,
+        scroll: Int,
+        listTop: Float,
+        listBottom: Float,
+    ): IntRange {
+        val count = offsets.size - 1
+        if (count <= 0 || listBottom <= listTop) return IntRange.EMPTY
+        val total = offsets[count]
+        val contentTop = scroll.coerceAtLeast(0).toFloat()
+        if (total <= contentTop) return IntRange.EMPTY
+        val contentBottom = contentTop + (listBottom - listTop)
+        val first = firstRowEndingAfter(offsets, count, contentTop)
+        val lastExclusive = firstRowStartingAtOrAfter(offsets, count, contentBottom)
+        if (first >= lastExclusive) return IntRange.EMPTY
+        return first..(lastExclusive - 1)
+    }
+
+    private fun firstRowEndingAfter(offsets: FloatArray, count: Int, contentTop: Float): Int {
+        var low = 0
+        var high = count - 1
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (offsets[middle + 1] <= contentTop) low = middle + 1 else high = middle
+        }
+        return low
+    }
+
+    private fun firstRowStartingAtOrAfter(offsets: FloatArray, count: Int, contentBottom: Float): Int {
+        var low = 0
+        var high = count
+        while (low < high) {
+            val middle = (low + high) ushr 1
+            if (offsets[middle] < contentBottom) low = middle + 1 else high = middle
+        }
+        return low
+    }
+
     fun indexAt(
         y: Float,
         listTop: Float,

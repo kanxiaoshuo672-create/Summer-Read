@@ -8,14 +8,56 @@ import com.dsh.watchreader.data.preferences.DayBookReading
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.reading.ReaderSessionCoordinator
 
+/** 一次书架读取的批量结果；字数缓存和耗时只用于书架，不改变单本接口语义。 */
+internal data class ShelfReadSnapshot(
+    val books: List<ShelfBook>,
+    val wordCounts: Map<String, Long>,
+    val directoryMs: Long = 0L,
+    val metadataMs: Long = 0L,
+    val wordCountMs: Long = 0L,
+)
+
 internal interface BookCatalog {
     fun bookExists(name: String): Boolean
     fun bookSize(name: String): Long
     fun epubTitle(name: String): String?
     fun books(): List<ShelfBook>
     fun setPinned(name: String, pinned: Boolean)
+
+    /**
+     * 批量修改指定书籍的置顶状态，其他置顶书籍保持不变。
+     *
+     * 默认实现只为测试替身保留：生产实现必须在一次事务中合并当前置顶集合，
+     * 返回真实持久化结果。默认实现无法得知 [setPinned] 是否真正落盘，因此
+     * 只用于单本书/替身场景。
+     */
+    fun updatePinned(names: Collection<String>, pinned: Boolean): Boolean {
+        var confirmed = true
+        for (name in names) {
+            try {
+                setPinned(name, pinned)
+            } catch (_: Exception) {
+                confirmed = false
+            }
+        }
+        return confirmed
+    }
+
     fun deleteBook(name: String): Boolean
     fun openBook(name: String): Book
+
+    /**
+     * 一次扫描目录并批量读取置顶/进度/时长/字数缓存。
+     *
+     * 默认实现只为测试替身保留兼容；生产实现必须避免逐本重新查找文件。
+     */
+    fun shelfSnapshot(): ShelfReadSnapshot {
+        val all = books()
+        return ShelfReadSnapshot(
+            books = all,
+            wordCounts = all.mapNotNull { book -> cachedWordCount(book.name)?.let { book.name to it } }.toMap(),
+        )
+    }
 
     /** 已缓存的字数；文件大小或修改时间变化后视为失效。 */
     fun cachedWordCount(name: String): Long?
@@ -30,13 +72,43 @@ internal interface BookCatalog {
     fun bookSeconds(name: String): Int
 }
 
+internal data class ShelfCollectionsSnapshot(
+    val collections: List<ReadingCollection>,
+    val autoIgnored: Set<String>,
+)
+
 /** 手动合集 + 自动合并豁免；只做元数据读写，不碰书籍文件。 */
 internal interface ReadingCollectionSource {
     fun collections(): List<ReadingCollection>
     fun collectionOf(book: String): ReadingCollection?
     fun assign(book: String, collection: String?): Boolean
+
+    /**
+     * 批量移出合集：生产实现必须一次读取、一次编码、一次提交。
+     * 默认实现只用于测试替身，逐本调用旧接口。
+     */
+    fun removeFromCollections(books: Collection<String>): Boolean {
+        var confirmed = true
+        for (book in books) {
+            if (!assign(book, null)) confirmed = false
+        }
+        return confirmed
+    }
+
     fun autoIgnored(): Set<String>
     fun setAutoIgnored(book: String, ignored: Boolean)
+
+    /**
+     * 批量设置自动合并豁免；生产实现必须一次读取、一次提交。
+     * 默认实现只用于测试替身，逐本调用旧接口。
+     */
+    fun setAutoIgnored(books: Collection<String>, ignored: Boolean): Boolean {
+        for (book in books) setAutoIgnored(book, ignored)
+        return true
+    }
+
+    /** 合集和自动合并豁免在同一个 JSON/文件中，生产实现应一次读出。 */
+    fun snapshot(): ShelfCollectionsSnapshot = ShelfCollectionsSnapshot(collections(), autoIgnored())
 }
 
 internal interface ShelfPreferencesStore {
@@ -55,6 +127,11 @@ internal interface ReaderSettings {
 internal interface ReadingStateStore {
     fun resumeBook(): String?
     fun clearResume(name: String)
+
+    /** 书籍删除后清理位置键；默认实现只清续读标记，测试替身可保持兼容。 */
+    fun clearProgress(name: String) {
+        clearResume(name)
+    }
     fun progress(name: String): ReadingProgress
     fun saveProgress(name: String, chapter: Int, offset: Int, percent: Int, title: String?, durable: Boolean = true): Boolean
     fun bookSeconds(name: String): Int

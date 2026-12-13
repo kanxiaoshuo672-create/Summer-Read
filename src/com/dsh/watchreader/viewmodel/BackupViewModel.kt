@@ -46,6 +46,8 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
         val restorePreview: FullRestorePreview? = null,
         val progress: BackupProgress? = null,
         val legacy: Boolean = false,
+        /** 恢复已成功写入，书架缓存必须整体失效。 */
+        val restored: Boolean = false,
     )
 
     private val mutableState = MutableStateFlow(State())
@@ -315,6 +317,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
                         phase = Phase.DONE,
                         message = result.message,
                         details = restoreResultLines(result),
+                        restored = true,
                     )
                 } else {
                     State(
@@ -442,6 +445,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
                             if (result.legacy) "已替换全部阅读时长，阅读进度保持不变"
                             else "本机阅读进度和统计数据已整体替换",
                         ),
+                        restored = true,
                     )
                 } else {
                     State(

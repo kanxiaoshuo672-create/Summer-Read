@@ -69,6 +69,19 @@ internal class ReadingProgressStore(private val access: PreferenceAccess) {
         if (title != null) editor.putString(ReadingPreferenceKeys.TITLE_PREFIX + book, title)
     }
 
+    /**
+     * 删除一本书的全部位置键；用于书籍删除后避免重新导入同名文件继承旧进度。
+     * 只清阅读位置，不碰书签、时长、置顶、合集和设置。
+     */
+    fun clear(book: String): Boolean = access.transaction { _, editor ->
+        editor.remove(ReadingPreferenceKeys.CHAPTER_PREFIX + book)
+        editor.remove(ReadingPreferenceKeys.OFFSET_PREFIX + book)
+        editor.remove(ReadingPreferenceKeys.PERCENT_PREFIX + book)
+        editor.remove(ReadingPreferenceKeys.TITLE_PREFIX + book)
+        editor.remove(ReadingPreferenceKeys.LAST_READ_PREFIX + book)
+        editor.remove(ReadingPreferenceKeys.LEGACY_OFFSET_PREFIX + book)
+    }
+
     /** 旧版只写百分比/章节标题的调用仍保留兼容。 */
     fun setPercent(book: String, percent: Int) =
         access.apply { it.putInt(ReadingPreferenceKeys.PERCENT_PREFIX + book, percent) }
