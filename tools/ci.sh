@@ -41,7 +41,7 @@ echo "== style / complexity check =="
 python3 tools/check-style.py
 
 echo "== host unit tests =="
-"$GRADLE" :btcore:testDebugUnitTest testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
+"$GRADLE" :btcore:testDebugUnitTest :phone:compileDebugKotlin testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
 
 echo "== instrumented smoke APK =="
 "$GRADLE" assembleStandardDebugAndroidTest "${GRADLE_ARGS[@]}"
