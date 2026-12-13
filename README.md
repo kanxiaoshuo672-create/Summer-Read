@@ -3,7 +3,8 @@
 在 466×466 圆屏手表上读 TXT / EPUB 的原生阅读器，面向 Wear OS 和 ColorOS 手表。
 使用 Kotlin 和 Java，M3E 界面接入 Google Material Components，运行无需 Google Play 服务。
 
-当前版本：**9.3.2**。阅读引擎的坐标规范、编码/章节/搜索优化与性能数据见
+当前版本：**9.3.3**（基于 9.3.2 阅读引擎的界面与蓝牙修复版）。
+阅读引擎的坐标规范、编码/章节/搜索优化与性能数据见
 [docs/9.3.2-architecture.md](docs/9.3.2-architecture.md) 和
 [docs/9.3.2-engine-report.md](docs/9.3.2-engine-report.md)。
 
