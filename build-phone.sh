@@ -20,6 +20,8 @@ if [[ -n $sdk ]]; then export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"; fi
 gradle=(./gradlew)
 if [[ -n ${DSH_GRADLE:-} ]]; then gradle=("$DSH_GRADLE"); fi
 if [[ -n ${DSH_AAPT2:-} ]]; then gradle+=("-Pandroid.aapt2FromMavenOverride=$DSH_AAPT2"); fi
+gradle_args=()
+if [[ ${DSH_GRADLE_OFFLINE:-0} == 1 ]]; then gradle_args+=(--offline); fi
 
 ks=${DSH_KEYSTORE:-$PWD/signing/release.jks}
 pass_file=${DSH_SIGNING_PASS_FILE:-$PWD/signing/release.pass}
@@ -30,7 +32,7 @@ if [[ -z ${DSH_STOREPASS:-} ]]; then
 fi
 export DSH_STOREPASS DSH_KEYPASS=${DSH_KEYPASS:-$DSH_STOREPASS}
 
-"${gradle[@]}" ":phone:assembleRelease"
+"${gradle[@]}" ":phone:assembleRelease" "${gradle_args[@]}"
 
 signer=${DSH_APKSIGNER:-}
 if [[ -z $signer && -n $sdk && -x $sdk/build-tools/35.0.0/apksigner ]]; then

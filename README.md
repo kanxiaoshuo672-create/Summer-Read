@@ -60,7 +60,7 @@
 
 正式包从 [Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 下载。
 只发布 R8 裁剪后的最小构建（约 1.6 MB）。Summer Link 手机端是单独 APK
-（`summerlink-1.2.apk`）；手表端阅读不要求手机端常驻。
+（`summerlink-1.3.apk`）；手表端阅读不要求手机端常驻。
 
 ## 验证
 
