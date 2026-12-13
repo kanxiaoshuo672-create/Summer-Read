@@ -163,7 +163,7 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
                 Item.Create -> ""
             }
             val detail = when (entry) {
-                Item.Detach -> if (autoCount > 1) "按书名合并" else "单独计时"
+                Item.Detach -> if (autoCount > 1) "按卷号合并" else "单独计时"
                 is Item.Group -> "${entry.count} 本"
                 Item.Auto -> if (autoIgnored) "关闭" else if (autoCount > 1) "开启 · $autoCount 卷" else "开启"
                 Item.Create -> ""

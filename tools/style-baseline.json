@@ -1,7 +1,5 @@
 {
-  "files": {
-    "src/com/dsh/watchreader/ui/reader/ReaderView.kt": 919
-  },
-  "functions": {},
-  "notes": "ReaderView.kt 在 9.3.3 已为 899 行（阈值 900）；9.3.4 新增下一卷独立状态与附着期收集后为 919 行。记录精确值而不是放宽阈值；后续拆分“下一本”按钮控制器时应回落到 900 以内。其余文件/函数无超标。"
+ "files": {},
+ "functions": {},
+ "notes": "9.3.6 把合集续读的「下一本」按钮/倒计时拆分到 ReaderNextPrompt，ReaderView.kt 回落到 896 行，基线清空；其余文件与函数均未超标。"
 }

@@ -59,6 +59,13 @@ internal class ReaderHostViewModel(
     private val mutableNextBook = MutableStateFlow<NextBook?>(null)
     val nextBook = mutableNextBook.asStateFlow()
 
+    /**
+     * 下一卷是否已经查完（查到或确认没有）。阅读器据此决定「读到末尾」时是
+     * 等查询结果，还是直接提示已经是最后一章。
+     */
+    private val mutableNextResolved = MutableStateFlow(false)
+    val nextResolved = mutableNextResolved.asStateFlow()
+
     private var opening: Job? = null
     private var nextLookup: Job? = null
     private var session: ReaderModelStore? = null
@@ -79,6 +86,7 @@ internal class ReaderHostViewModel(
 
     fun openBook(name: String, chapter: Int, offset: Int, auto: Boolean = false) {
         closeBook()
+        mutableNextResolved.value = false
         val waitFor = previousClose
         val request = OpenRequest(name, chapter, offset, auto)
         val loading = OpenState.Loading(request)
@@ -149,6 +157,7 @@ internal class ReaderHostViewModel(
                 val ready = mutableOpenState.value as? OpenState.Ready ?: return@withContext
                 if (ready.request.name != name) return@withContext
                 mutableNextBook.value = next?.let { NextBook(it, SeriesTitle.baseTitle(it)) }
+                mutableNextResolved.value = true
             }
         }
     }
@@ -181,6 +190,7 @@ internal class ReaderHostViewModel(
         nextLookup?.cancel()
         nextLookup = null
         mutableNextBook.value = null
+        mutableNextResolved.value = false
         val model = readerModel
         readerModel = null
         session?.clear()

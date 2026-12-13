@@ -112,10 +112,13 @@ class ReadingStatsGroupsTest {
     }
 
     @Test
-    fun identicalTitlesWithoutVolumeMarkerAreNotMerged() {
+    fun identicalTitlesWithDifferentFormatsFormOneRow() {
+        // 9.3.7 改了规则：同名书（书.epub + 书.txt）现在归成一行合集。
         val rows = StatsGroups.build(listOf(book("书.epub", 1), book("书.txt", 2)), emptyList(), emptySet())
-        assertEquals(2, rows.size)
-        assertTrue(rows.none { it.isGroup })
+        val row = rows.single()
+        assertTrue(row.isGroup)
+        assertEquals("书", row.title)
+        assertEquals(2, row.books.size)
     }
 
     @Test

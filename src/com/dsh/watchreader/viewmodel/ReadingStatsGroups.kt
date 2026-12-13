@@ -34,8 +34,9 @@ internal object StatsGroups {
             StatsRow(
                 key = group.key,
                 title = group.title,
-                // 统计页的分卷固定按文件名排，和书架顺序解耦。
-                books = if (group.foldable) group.books.sortedBy { it.name } else group.books,
+                // 合集内已按卷号排好（1、2、3…10），统计页直接沿用，
+                // 保证分卷列表和「下一本」的顺序一致。
+                books = group.books,
                 auto = group.auto,
                 manual = group.manual,
                 percent = group.percent,

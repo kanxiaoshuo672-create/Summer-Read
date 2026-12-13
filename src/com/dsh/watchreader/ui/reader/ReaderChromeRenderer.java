@@ -28,6 +28,8 @@ final class ReaderChromeRenderer {
     private final PathMeasure arcMeasure = new PathMeasure();
     private final TextPaint arcPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF pillRect = new RectF();
+    private final Paint nextBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint nextPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final Paint.FontMetrics fontMetrics = new Paint.FontMetrics();
     private final SimpleDateFormat clock = new SimpleDateFormat("HH:mm", Locale.US);
 
@@ -64,6 +66,8 @@ final class ReaderChromeRenderer {
     ReaderChromeRenderer(Context act) {
         this.act = act;
         arcPaint.setTypeface(Ui.TITLE_FACE);
+        nextPaint.setTypeface(Ui.LABEL_FACE);
+        nextPaint.setTextAlign(Paint.Align.CENTER);
         try {
             arcPaint.setLetterSpacing(0.08f);
         } catch (Exception ignored) {
@@ -172,6 +176,30 @@ final class ReaderChromeRenderer {
                 pillCenterY + pillTextSize * 0.35f, small);
         if (progress < 1f) canvas.restore();
         small.setTextSize(10.5f * unit);
+    }
+
+    /**
+     * 合集续读的「下一本」按钮：画在画布上，不再用 MaterialButton 子 View。
+     *
+     * 子 View + 手动 layout 一旦遇到 requestLayout（setText/切可见性）就会被父布局
+     * 按 0×0 重新摆放，表现是闪烁而且点不到；画布版几何只由 ReaderView 计算，
+     * 按下态用 primary 反色，点击区域和绘制区域完全一致。
+     */
+    void drawNext(Canvas canvas, int[] colors, RectF rect, String label, boolean pressed,
+                  float textPx, float unit) {
+        if (rect.isEmpty() || label.isEmpty()) return;
+        nextPaint.setTextSize(textPx);
+        float maxText = rect.width() - 24f * unit;
+        String text = label;
+        if (maxText > 0 && nextPaint.measureText(text) > maxText) {
+            text = Ui.ellipsis(nextPaint, text, maxText);
+        }
+        nextBg.setColor(pressed ? colors[Ui.C_PRIMARY] : colors[Ui.C_PRIMARY_CONTAINER]);
+        nextPaint.setColor(pressed ? colors[Ui.C_ON_PRIMARY] : colors[Ui.C_ON_PRIMARY_CONTAINER]);
+        float radius = rect.height() / 2f;
+        canvas.drawRoundRect(rect, radius, radius, nextBg);
+        float baseline = rect.centerY() - (nextPaint.ascent() + nextPaint.descent()) / 2f;
+        canvas.drawText(text, rect.centerX(), baseline, nextPaint);
     }
 
     private void buildPill(boolean auto, int speed, int width, int height, int padBottom,

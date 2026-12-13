@@ -4,18 +4,14 @@ import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.text.TextPaint
-import android.text.TextUtils
-import android.util.TypedValue
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.View
-import android.widget.FrameLayout
 import android.widget.OverScroller
 import android.widget.Toast
 import com.dsh.watchreader.Block
@@ -25,10 +21,8 @@ import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.engine.ReaderChapterLayout
 import com.dsh.watchreader.ui.Haptics
-import com.dsh.watchreader.ui.M3eControls
 import com.dsh.watchreader.viewmodel.NextBook
 import com.dsh.watchreader.viewmodel.ReadingViewModel
-import com.google.android.material.button.MaterialButton
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.math.sign
@@ -45,11 +39,14 @@ internal class ReaderView(
     private val book: Book,
     private val model: ReadingViewModel,
     private val nextBooks: StateFlow<NextBook?>,
+    private val nextResolvedState: StateFlow<Boolean>,
     autoStart: Boolean,
 ) : Screen(screenHost) {
     /** 合集续读信息可能晚于当前书到达，也可能在阅读中被清空，因此保持可变。 */
     private var nextBook: String? = nextBooks.value?.name
     private var nextTitle: String? = nextBooks.value?.title
+    /** 后台查询是否已结束：false 时读到末尾要先等结果，不能直接说“最后一章”。 */
+    private var nextLookupDone = nextResolvedState.value
 
     // ------------------------------------------------------------------ 绘制资源
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -89,20 +86,27 @@ internal class ReaderView(
 
     // ------------------------------------------------------------------ 自动滚动与合集续读
     private var autoOnReturn = false
-    private var nextCountdown = -1
     private var crownRemainder = 0f
     private var crownBoundaryRemainder = 0f
     private var lastCrownSpeedAdjust = 0L
     private var lastRotarySave = 0L
     private var nextShown: Boolean = false
-    private var nextLabelShown: String? = null
-    private var nextLayoutW = -1
-    private var nextLayoutH = -1
-    private var nextLayoutPad = -1
+    /** 「下一本」按钮的绘制/点击区域；空矩形表示当前不显示。 */
+    private val nextRect = RectF()
+    private var nextText: String? = null
+    private var nextDown = false
+    private var nextTextPx = 0f
 
-    private val nextButton: MaterialButton = M3eControls.button(
-        screenHost, "下一本", View.OnClickListener { openNext(false) },
-    )
+    /** 合集续读：按钮文案、3 秒倒计时和末尾等下一卷的短暂等待都在这里。 */
+    private val nextPrompt = ReaderNextPrompt(uiHandler, object : ReaderNextPrompt.Host {
+        override fun hasNext(): Boolean = nextBook != null
+        override fun isNextResolved(): Boolean = nextLookupDone
+        override fun openNext(auto: Boolean) = this@ReaderView.openNext(auto)
+        override fun refreshReader() = invalidate()
+        override fun reportNoNext() {
+            Toast.makeText(context, "已经到最后一章了", Toast.LENGTH_SHORT).show()
+        }
+    })
 
     private val autoScrollHost: ReaderAutoScroll.Host = object : ReaderAutoScroll.Host {
         override fun isAuto(): Boolean = model.current.auto
@@ -150,29 +154,11 @@ internal class ReaderView(
         }
 
         override fun onReachedEnd() {
-            if (nextBook != null) {
-                promptNext(true)
-            } else {
-                Toast.makeText(context, "已经是合集最后一本了", Toast.LENGTH_SHORT).show()
-            }
+            nextPrompt.prompt(true)
         }
     }
 
     private val autoScroll = ReaderAutoScroll(uiHandler, autoScrollHost)
-
-    /** 合集续读的 3 秒倒计时：每次 tick 刷新按钮文案，归零时打开下一本。 */
-    private val nextCountdownTick = object : Runnable {
-        override fun run() {
-            if (nextBook == null) return
-            if (nextCountdown <= 1) {
-                openNext(true)
-                return
-            }
-            nextCountdown--
-            invalidate()
-            uiHandler.postDelayed(this, 1000)
-        }
-    }
 
     private var fadeAnim: ValueAnimator? = null
 
@@ -180,18 +166,6 @@ internal class ReaderView(
         small.typeface = Ui.LABEL_FACE
         // 合集自动续读：先把自动滚动状态置上，applyLayout 会接着 scheduleAuto。
         if (autoStart) model.setAuto(true)
-        nextButton.setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(context, 12f))
-        nextButton.setAllCaps(false)
-        nextButton.setSingleLine(true)
-        nextButton.setEllipsize(TextUtils.TruncateAt.END)
-        nextButton.setGravity(Gravity.CENTER)
-        nextButton.setMinHeight(0)
-        nextButton.setMinWidth(0)
-        nextButton.setInsetTop(0)
-        nextButton.setInsetBottom(0)
-        nextButton.setPadding(0, 0, 0, 0)
-        nextButton.visibility = View.GONE
-        addView(nextButton, FrameLayout.LayoutParams(0, 0))
         reloadPrefs()
         model.beginReading()
     }
@@ -200,17 +174,18 @@ internal class ReaderView(
         super.onAttachedToWindow()
         // 附着窗口期间跟随宿主的下一卷状态；更新只影响“下一本”按钮。
         renderState(nextBooks) { applyNextBook(it) }
+        renderState(nextResolvedState) { nextLookupDone = it }
     }
 
     private fun applyNextBook(next: NextBook?) {
         if (nextBook == next?.name && nextTitle == next?.title) return
         nextBook = next?.name
         nextTitle = next?.title
-        // 下一卷变化时取消旧倒计时，避免倒计时归零后打开一本已经过期的书。
-        cancelNextCountdown()
+        // 下一卷变化时取消旧倒计时，避免倒计时归零后打开一本已经过期的书；
+        // 刚在末章末尾等过的，这里会接着开始 3 秒倒计时。
+        nextPrompt.acceptNext()
         nextShown = false
-        nextLabelShown = null
-        if (next == null && nextButton.visibility != View.GONE) nextButton.visibility = View.GONE
+        nextDown = false
         invalidate()
     }
 
@@ -224,6 +199,7 @@ internal class ReaderView(
         cleanText = preferences.cleanText
         pureReading = preferences.pureReading
         unit = Ui.unit(context)
+        nextTextPx = Ui.sp(context, 12f)
     }
 
     private fun metrics(w: Int, h: Int) {
@@ -492,69 +468,43 @@ internal class ReaderView(
     private fun nextChapter() {
         if (chapterIndex() + 1 < book.chapterCount()) {
             goToChapter(chapterIndex() + 1, 0)
-        } else if (nextBook != null) {
-            promptNext(false)
         } else {
-            Toast.makeText(context, "已经到最后一章了", Toast.LENGTH_SHORT).show()
+            // 末章再往后翻：进入合集续读，手动翻页进来不继承自动滚屏。
+            Haptics.tick(context)
+            nextPrompt.prompt(false)
         }
-    }
-
-    /** 自动滚屏停在末章末尾时进入 3 秒倒计时；手动翻到末尾只亮按钮、不自动切。 */
-    private fun promptNext(autoAdvance: Boolean) {
-        if (nextBook == null) return
-        cancelNextCountdown()
-        Haptics.tick(context)
-        if (autoAdvance) {
-            nextCountdown = 3
-            uiHandler.postDelayed(nextCountdownTick, 1000)
-        }
-        invalidate()
-    }
-
-    private fun cancelNextCountdown() {
-        uiHandler.removeCallbacks(nextCountdownTick)
-        nextCountdown = -1
     }
 
     private fun openNext(auto: Boolean) {
         val target = nextBook ?: return
-        cancelNextCountdown()
+        nextPrompt.cancel()
         stopAuto()
         Haptics.tick(context)
         host.openBookAt(target, -1, 0, auto)
     }
 
     private fun nextLabel(): String {
-        val title = nextTitle
-        val suffix = if (title.isNullOrEmpty()) "" else " · 《" + title + "》"
-        return if (nextCountdown > 0) "$nextCountdown 秒后$suffix" else "下一本$suffix"
+        val suffix = nextTitle?.takeIf { it.isNotEmpty() }?.let { " · 《$it》" } ?: ""
+        val remaining = nextPrompt.remaining
+        return if (remaining > 0) "$remaining 秒后$suffix" else "下一本$suffix"
     }
 
     /**
-     * 末章末尾显示 M3E 填充按钮；宽度按圆屏弦长收敛，位置在自动滚屏胶囊上方。
+     * 末章末尾的「下一本」：几何和文案在这里算好，交给 [drawNextButton] 画到画布上。
      *
-     * 这里在 onDraw 里被调用，只有显示状态/文案/尺寸真的变化时才重新 measure+layout，
-     * 滚动帧不再每帧给子 View 做一次布局。
+     * 9.3.7 之前它是 MaterialButton 子 View + 手动 `layout()`：`setText` 或切可见性
+     * 会触发 `requestLayout`，父布局按 `0×0` 的 LayoutParams 重新摆放它，于是按钮
+     * 一边闪一边点不到（点按落到底下的翻页手势上）。
      */
     private fun updateNextButton() {
         val show = nextBook != null && chapterLayout != null && atBookEnd()
-        val label = if (show) nextLabel() else null
-        if (show == nextShown && sameLabel(label) && width == nextLayoutW &&
-            height == nextLayoutH && padBottom == nextLayoutPad
-        ) {
-            return
-        }
         nextShown = show
-        nextLabelShown = label
-        nextLayoutW = width
-        nextLayoutH = height
-        nextLayoutPad = padBottom
         if (!show) {
-            if (nextButton.visibility != View.GONE) nextButton.visibility = View.GONE
+            nextRect.setEmpty()
+            nextText = null
+            nextDown = false
             return
         }
-        if (label != null && !label.contentEquals(nextButton.text)) nextButton.text = label
-        if (nextButton.visibility != View.VISIBLE) nextButton.visibility = View.VISIBLE
         val d = unit
         val buttonHeight = 40 * d
         val bottom = height - padBottom - 8 * d
@@ -562,16 +512,14 @@ internal class ReaderView(
         val inset = Ui.roundScreenInset(width.toFloat(), height.toFloat(), (top + bottom) / 2f, 10 * d)
         val left = Math.round(inset)
         val right = Math.round(width - inset)
-        if (right <= left) return
-        nextButton.measure(
-            View.MeasureSpec.makeMeasureSpec(right - left, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(Math.round(buttonHeight), View.MeasureSpec.EXACTLY),
-        )
-        nextButton.layout(left, Math.round(top), right, Math.round(bottom))
+        if (right <= left) {
+            nextRect.setEmpty()
+            nextText = null
+            return
+        }
+        nextRect.set(left.toFloat(), top, right.toFloat(), bottom)
+        nextText = nextLabel()
     }
-
-    private fun sameLabel(label: String?): Boolean =
-        if (label == null) nextLabelShown == null else label == nextLabelShown
 
     private fun prevChapter() {
         if (chapterIndex() > 0) {
@@ -607,13 +555,36 @@ internal class ReaderView(
             model.autoSpeed(), width, height, padBottom, small, panelPaint,
         )
         updateNextButton()
+        chrome.drawNext(canvas, colors, nextRect, nextText.orEmpty(), nextDown, nextTextPx, d)
     }
 
     private fun scrollTo(y: Float) {
         if (state.scrollTo(y)) invalidate()
     }
 
-    override fun onTouchEvent(event: MotionEvent): Boolean = inputController.dispatch(event)
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        val onButton = nextShown && nextRect.contains(event.x, event.y)
+        if (action == MotionEvent.ACTION_DOWN && onButton) {
+            nextDown = true
+            nextPrompt.cancel()
+            invalidate()
+            return true
+        }
+        if (nextDown) {
+            // 按下之后不管手指滑到哪里都由按钮接管，避免误触发翻页/拖动。
+            if (action == MotionEvent.ACTION_UP && onButton) {
+                nextDown = false
+                Haptics.click(context)
+                openNext(false)
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                nextDown = false
+            }
+            invalidate()
+            return true
+        }
+        return inputController.dispatch(event)
+    }
 
     // ------------------------------------------------------------------ 供同包 Java 协作类调用（ReaderInputController / ReaderCanvasRenderer）
     fun readerContext(): Context = context
@@ -637,12 +608,12 @@ internal class ReaderView(
 
     fun inputDragStarted() {
         removeLongPress()
-        cancelNextCountdown()
+        nextPrompt.cancel()
         if (model.current.auto) stopAuto()
     }
 
     fun inputDown(event: MotionEvent) {
-        cancelNextCountdown()
+        nextPrompt.cancel()
         autoAtDown = model.current.auto
         pillDown = inPill(event.x, event.y)
         val action = Runnable {
@@ -860,7 +831,7 @@ internal class ReaderView(
     }
 
     internal fun leaveToLibrary() {
-        cancelNextCountdown()
+        nextPrompt.cancel()
         stopAuto()
         saveNow()
         model.endSession()
@@ -880,7 +851,7 @@ internal class ReaderView(
     }
 
     override fun onPause() {
-        cancelNextCountdown()
+        nextPrompt.cancel()
         cancelInput()
         stopAuto()
         saveNow()
@@ -896,7 +867,7 @@ internal class ReaderView(
     }
 
     protected override fun onDetachedFromWindow() {
-        cancelNextCountdown()
+        nextPrompt.cancel()
         cancelInput()
         stopAuto()
         saveNow()

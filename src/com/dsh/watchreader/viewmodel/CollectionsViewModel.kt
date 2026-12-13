@@ -6,6 +6,7 @@ import com.dsh.watchreader.data.SeriesTitle
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.ReadingCollectionSource
+import com.dsh.watchreader.repository.ShelfBook
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -32,9 +33,7 @@ internal class CollectionsViewModel(
 
     fun refresh() {
         val all = catalog.books()
-        val key = SeriesTitle.key(book)
-        val bucket = all.filter { SeriesTitle.key(it.name) == key }
-        val autoCount = if (bucket.size > 1 && bucket.any { SeriesTitle.of(it.name).stripped }) bucket.size else 0
+        val autoCount = autoGroup(all)?.books?.size ?: 0
         val groups = collections.collections()
             .map { group -> group.copy(books = group.books.filter { name -> all.any { it.name == name } }) }
             .filter { it.books.isNotEmpty() }
@@ -66,12 +65,18 @@ internal class CollectionsViewModel(
         return ok
     }
 
-    private fun autoSiblings(): List<String> {
-        val key = SeriesTitle.key(book)
-        val bucket = catalog.books().filter { SeriesTitle.key(it.name) == key }
-        if (bucket.size <= 1 || bucket.none { SeriesTitle.of(it.name).stripped }) return emptyList()
-        return bucket.map { it.name }
+    /**
+     * 自动合集判定只留一份：[BookGrouping] 决定谁算一个系列（卷号或同名），
+     * 这里直接拿它的结果，避免和书架/统计页出现两套规则。
+     */
+    private fun autoGroup(books: List<ShelfBook>): BookGroup? {
+        val snapshot = collections.snapshot()
+        return BookGrouping.group(books, snapshot.collections, snapshot.autoIgnored)
+            .firstOrNull { it.auto && it.books.any { member -> member.name == book } }
     }
+
+    private fun autoSiblings(): List<String> =
+        autoGroup(catalog.books())?.books?.map { it.name } ?: emptyList()
 
     fun setAutoIgnored(ignored: Boolean) {
         collections.setAutoIgnored(book, ignored)

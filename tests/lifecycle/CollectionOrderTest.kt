@@ -32,6 +32,14 @@ class CollectionOrderTest {
     }
 
     @Test
+    fun nextVolumeFollowsNumberNotShelfOrder() {
+        val books = listOf(book("星海 03.epub"), book("星海 01.epub"), book("星海 02.epub"))
+        assertEquals("星海 02.epub", CollectionOrder.nextUnread("星海 01.epub", books, emptyList(), emptySet()))
+        assertEquals("星海 03.epub", CollectionOrder.nextUnread("星海 02.epub", books, emptyList(), emptySet()))
+        assertNull(CollectionOrder.nextUnread("星海 03.epub", books, emptyList(), emptySet()))
+    }
+
+    @Test
     fun lastReadableVolumeHasNoNext() {
         val books = listOf(book("A"), book("B", 100), book("C", 100))
         val collections = listOf(ReadingCollection("系列", listOf("A", "B", "C")))

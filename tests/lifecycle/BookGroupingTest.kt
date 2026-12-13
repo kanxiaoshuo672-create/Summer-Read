@@ -32,7 +32,7 @@ class BookGroupingTest {
     }
 
     @Test
-    fun autoMergesVolumeSuffixesAndKeepsOrder() {
+    fun autoMergesVolumeSuffixesInVolumeOrder() {
         val groups = BookGrouping.group(
             listOf(book("星海 02.epub"), book("别的.epub"), book("星海 01.epub")),
             emptyList(),
@@ -40,8 +40,34 @@ class BookGroupingTest {
         )
         assertEquals(listOf("a:星海", "b:别的.epub"), groups.map { it.key })
         assertEquals("星海", groups.first().title)
-        assertEquals(listOf("星海 02.epub", "星海 01.epub"), groups.first().books.map { it.name })
+        assertEquals(listOf("星海 01.epub", "星海 02.epub"), groups.first().books.map { it.name })
         assertTrue(groups.first().auto)
+    }
+
+    @Test
+    fun collectionFollowsVolumeNumberNotShelfOrder() {
+        val groups = BookGrouping.group(
+            listOf(book("星海.10.epub"), book("星海.2.epub"), book("星海.1.epub")),
+            emptyList(),
+            emptySet(),
+        )
+        assertEquals(
+            listOf("星海.1.epub", "星海.2.epub", "星海.10.epub"),
+            groups.single().books.map { it.name },
+        )
+    }
+
+    @Test
+    fun manualCollectionAlsoFollowsVolumeNumber() {
+        val groups = BookGrouping.group(
+            listOf(book("A.epub"), book("星海 03.epub"), book("星海 01.epub")),
+            listOf(ReadingCollection("系列", listOf("星海 03.epub", "星海 01.epub", "A.epub"))),
+            emptySet(),
+        )
+        assertEquals(
+            listOf("A.epub", "星海 01.epub", "星海 03.epub"),
+            groups.first().books.map { it.name },
+        )
     }
 
     @Test
@@ -86,6 +112,81 @@ class BookGroupingTest {
         val group = groups.single()
         assertTrue(group.manual)
         assertFalse(group.foldable)
+    }
+
+    @Test
+    fun autoMergesWiderVolumeNotations() {
+        val groups = BookGrouping.group(
+            listOf(book("星海 卷01.epub"), book("星海 卷02.epub"), book("星海 上册.epub")),
+            emptyList(),
+            emptySet(),
+        )
+        assertEquals(listOf("a:星海"), groups.map { it.key })
+        assertEquals(3, groups.single().books.size)
+        assertEquals("星海", groups.single().title)
+        assertTrue(groups.single().auto)
+    }
+
+    @Test
+    fun volumeWordsInBracketsAndSymbolsMerge() {
+        val groups = BookGrouping.group(
+            listOf(book("星海（一）.epub"), book("星海 ②.epub"), book("星海 Book 3.epub")),
+            emptyList(),
+            emptySet(),
+        )
+        assertEquals(listOf("a:星海"), groups.map { it.key })
+        assertEquals(3, groups.single().books.size)
+    }
+
+    @Test
+    fun tagVariantsAreNotVolumes() {
+        // 只是标签不同、名字被清成一样：不算分卷，也不自动并成合集。
+        val groups = BookGrouping.group(
+            listOf(book("书【精校】.epub"), book("书.epub")),
+            emptyList(),
+            emptySet(),
+        )
+        assertEquals(listOf("b:书【精校】.epub", "b:书.epub"), groups.map { it.key })
+        assertTrue(groups.none { it.foldable })
+    }
+
+    @Test
+    fun sameNameDifferentFormatsFormOneCollection() {
+        // 同名不同格式：书.epub 与 书.txt 归成一个合集，而不是两行一样的书。
+        val groups = BookGrouping.group(
+            listOf(book("书.epub"), book("书.txt")),
+            emptyList(),
+            emptySet(),
+        )
+        assertEquals(listOf("a:书"), groups.map { it.key })
+        assertEquals("书", groups.single().title)
+        assertEquals(listOf("书.epub", "书.txt"), groups.single().books.map { it.name })
+        assertTrue(groups.single().auto)
+    }
+
+    @Test
+    fun sameNameAndVolumeFormOneCollection() {
+        val groups = BookGrouping.group(
+            listOf(book("书 01.epub"), book("书 01.txt"), book("书 02.epub")),
+            emptyList(),
+            emptySet(),
+        )
+        assertEquals(listOf("a:书"), groups.map { it.key })
+        assertEquals(
+            listOf("书 01.epub", "书 01.txt", "书 02.epub"),
+            groups.single().books.map { it.name },
+        )
+    }
+
+    @Test
+    fun duplicateCopyMarkerStaysSingle() {
+        val groups = BookGrouping.group(
+            listOf(book("书 01.epub"), book("书 01（副本）.epub"), book("书 02.epub")),
+            emptyList(),
+            emptySet(),
+        )
+        assertEquals(listOf("a:书", "b:书 01（副本）.epub"), groups.map { it.key })
+        assertEquals(listOf("书 01.epub", "书 02.epub"), groups.first().books.map { it.name })
     }
 
     @Test

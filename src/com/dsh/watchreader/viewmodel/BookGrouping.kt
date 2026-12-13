@@ -50,8 +50,15 @@ internal data class BookGroup(
  * 书架与统计页共用的分组规则，纯函数。
  *
  * 手动合集优先，跨合集重复的书归第一个合集；其余按 [SeriesTitle] 的系列名自动
- * 合并，导入器产生的重复副本（`书名-1.epub`、`书名 (1).epub`）保持单本。
- * 返回顺序按组内第一本书在输入里的位置，书架可以直接照此排列。
+ * 合并，导入器产生的重复副本（`书名-1.epub`、`书名 (1).epub`、`书名（副本）.epub`）
+ * 保持单本。自动合并只认两种证据：一本以上真的剥到卷号
+ * （[SeriesTitle.Candidate.volume]），或者至少两本书共用同一个文件名、只是格式
+ * 不同（`书.epub` + `书.txt`）。只是标签/作者后缀不同、文件名本身不一样的书
+ * 不会被并成合集。
+ *
+ * 合集内部按卷号从小到大排（`xxxx.1.epub` → `xxxx.2.epub` → … → `xxxx.10.epub`），
+ * 没有卷号的书保持书架原顺序、排在前面；书架展开、统计页和「下一本」都用这个顺序。
+ * 组与组之间仍按组内第一本书在输入里的位置返回，书架可以直接照此排列。
  */
 internal object BookGrouping {
     fun group(
@@ -60,18 +67,18 @@ internal object BookGrouping {
         autoIgnored: Set<String>,
     ): List<BookGroup> {
         if (books.isEmpty()) return emptyList()
-        val byName = books.associateBy { it.name }
-        val position = books.withIndex().associate { (index, book) -> book.name to index }
+        val candidates = HashMap<String, SeriesTitle.Candidate>(books.size)
+        for (book in books) candidates[book.name] = SeriesTitle.of(book.name)
+        val order = compareBy<ShelfBook> { candidates.getValue(it.name).index ?: 0 }
         val groupOf = HashMap<String, BookGroup>(books.size)
         val usedKeys = HashSet<String>(collections.size)
 
         for (collection in collections) {
             val key = "c:" + collection.name.lowercase(Locale.ROOT)
             if (!usedKeys.add(key)) continue
-            // 成员顺序跟书架一致，展开后的分卷不会被合集里的归入顺序打乱。
+            // 合集内按卷号排；没有卷号的书按书架顺序稳定排在前面。
             val names = collection.books.toHashSet()
-            val members = books.filter { it.name in names && it.name !in groupOf }
-                .sortedBy { position[it.name] ?: Int.MAX_VALUE }
+            val members = books.filter { it.name in names && it.name !in groupOf }.sortedWith(order)
             if (members.isEmpty()) continue
             val group = BookGroup(key, collection.name, members, auto = false, manual = true)
             for (book in members) groupOf[book.name] = group
@@ -81,18 +88,30 @@ internal object BookGrouping {
         for (book in books) {
             if (book.name in groupOf) continue
             if (book.name in autoIgnored) continue
-            buckets.getOrPut(SeriesTitle.key(book.name)) { mutableListOf() }.add(book)
+            buckets.getOrPut(SeriesTitle.keyOf(candidates.getValue(book.name))) { mutableListOf() }
+                .add(book)
         }
         for ((key, members) in buckets) {
-            val bases = members.mapTo(HashSet()) { SeriesTitle.baseTitle(it.name) }
+            if (members.size < 2) continue
+            val bases = members.mapTo(HashSet(members.size)) { SeriesTitle.baseTitle(it.name) }
             val duplicates = members.filter { book ->
                 SeriesTitle.duplicateBase(book.name)?.let { it in bases } == true
             }.toSet()
-            val volumes = members.filterNot { it in duplicates }
-            if (volumes.size <= 1 || volumes.none { SeriesTitle.of(it.name).stripped }) continue
-            val title = volumes.firstOrNull { SeriesTitle.of(it.name).stripped }
-                ?.let { SeriesTitle.of(it.name).title }
-                ?: key
+            val volumes = members.filterNot { it in duplicates }.sortedWith(order)
+            if (volumes.size <= 1) continue
+            // 两种才算自动合集：
+            // 1) 名字里真的带着卷号（分卷系列）；
+            // 2) 至少两本共用同一个文件名，只是扩展名/格式不同（同名书）。
+            // 只有「【精校】」「(epub)」这类标签不同、文件名本身不一样的书不算，
+            // 避免把同一本书的不同版本并成一个“卷”。
+            val marked = volumes.firstOrNull { candidates.getValue(it.name).volume }
+            val sameName = bases.size < members.size
+            if (marked == null && !sameName) continue
+            val title = if (marked != null) {
+                candidates.getValue(marked.name).title
+            } else {
+                candidates.getValue(volumes.first().name).title
+            }
             val group = BookGroup("a:$key", title, volumes, auto = true, manual = false)
             for (book in volumes) groupOf[book.name] = group
         }
