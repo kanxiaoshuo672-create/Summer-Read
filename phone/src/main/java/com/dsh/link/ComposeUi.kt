@@ -3,6 +3,7 @@
 package com.dsh.link
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +45,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -91,10 +93,38 @@ private val SummerDark = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD5),
 )
 
+/** 户外强光下的浅色青绿方案；与 SummerDark 共用同一语义色槽。 */
+private val SummerLight = lightColorScheme(
+    primary = Color(0xFF00695C),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFA7F2E4),
+    onPrimaryContainer = Color(0xFF00201B),
+    secondary = Color(0xFF4A635D),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFCCE8E0),
+    onSecondaryContainer = Color(0xFF06201B),
+    tertiary = Color(0xFF6B5C3E),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFF4E2C8),
+    onTertiaryContainer = Color(0xFF241A04),
+    background = Color(0xFFF7FAF8),
+    onBackground = Color(0xFF171D1B),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF171D1B),
+    surfaceVariant = Color(0xFFDCE5E1),
+    onSurfaceVariant = Color(0xFF3F4946),
+    outline = Color(0xFF6F7975),
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
+)
+
 @Composable
 fun SummerLinkTheme(content: @Composable () -> Unit) {
+    // 跟随系统深浅色：户外强光下自动切到高对比浅色方案。
     MaterialExpressiveTheme(
-        colorScheme = SummerDark,
+        colorScheme = if (isSystemInDarkTheme()) SummerDark else SummerLight,
         content = content,
     )
 }
@@ -288,7 +318,6 @@ private fun DevicesPage(activity: MainActivity) {
     val state = activity.uiState
     val devices = activity.devicesState
     val permissionsTick = activity.permissionsTick
-    var message by remember { mutableStateOf("") }
     val missing = remember(permissionsTick, state.adapterEnabled) {
         BtPermissions.missingForScan(activity)
     }
@@ -367,26 +396,6 @@ private fun DevicesPage(activity: MainActivity) {
             }
         }
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(
-                    value = message,
-                    onValueChange = { message = it },
-                    modifier = Modifier.weight(1f),
-                    singleLine = true,
-                    placeholder = { Text("给手表发一条测试消息") },
-                    shape = RoundedCornerShape(16.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Button(
-                    onClick = {
-                        val text = message.trim()
-                        if (text.isNotEmpty() && activity.sendMessage(text)) message = ""
-                    },
-                    enabled = state.phase == ConnectionPhase.CONNECTED,
-                ) { Text("发送") }
-            }
-        }
-        item {
             Text(
                 "设备",
                 style = MaterialTheme.typography.titleSmall,
@@ -451,13 +460,29 @@ private fun DeviceCard(activity: MainActivity, state: BtEngine.EngineState, devi
     }
 }
 
+private enum class TransferFilter(val label: String) {
+    ALL("全部"),
+    ACTIVE("进行中"),
+    COMPLETED("已完成"),
+    FAILED("失败"),
+}
+
 @Composable
 private fun TransfersPage(activity: MainActivity) {
     val tasks = activity.tasksState
-    val active = tasks.count {
-        it.state == TaskState.TRANSFERRING || it.state == TaskState.WAITING_ACCEPT
-    }
+    var filter by remember { mutableStateOf(TransferFilter.ALL) }
+    var showCompleted by remember { mutableStateOf(true) }
+    val active = tasks.count { !it.state.terminal }
     val done = tasks.count { it.state == TaskState.COMPLETED }
+    val failed = tasks.filter { it.state == TaskState.FAILED }
+    val visible = tasks.filter { task ->
+        when (filter) {
+            TransferFilter.ALL -> showCompleted || task.state != TaskState.COMPLETED
+            TransferFilter.ACTIVE -> !task.state.terminal
+            TransferFilter.COMPLETED -> task.state == TaskState.COMPLETED
+            TransferFilter.FAILED -> task.state == TaskState.FAILED
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -467,29 +492,66 @@ private fun TransfersPage(activity: MainActivity) {
         item {
             Text(
                 if (tasks.isEmpty()) "还没有传输任务"
-                else "进行中 $active · 已完成 $done · 共 ${tasks.size}",
+                else "进行中 $active · 已完成 $done · 失败 ${failed.size} · 共 ${tasks.size}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (tasks.isEmpty()) {
+        if (tasks.isNotEmpty()) {
+            item {
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    TransferFilter.entries.forEachIndexed { index, option ->
+                        SegmentedButton(
+                            selected = filter == option,
+                            onClick = { filter = option },
+                            shape = SegmentedButtonDefaults.itemShape(index, TransferFilter.entries.size),
+                        ) {
+                            Text(option.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (filter == TransferFilter.ALL) {
+                        TextButton(onClick = { showCompleted = !showCompleted }) {
+                            Text(if (showCompleted) "收起已完成" else "展开已完成")
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    if (failed.isNotEmpty()) {
+                        FilledTonalButton(
+                            onClick = { failed.forEach { activity.retryTask(it.id) } },
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                        ) { Text("重试全部失败 (${failed.size})") }
+                    }
+                }
+            }
+        }
+        if (visible.isEmpty()) {
             item {
                 Column(Modifier.padding(vertical = 20.dp)) {
                     Text(
-                        "还没有任务。可以从文件、文件夹、下载目录、剪贴板导入，或在其他应用里分享给 Summer Link。",
+                        if (tasks.isEmpty()) {
+                            "还没有任务。可以从文件、文件夹、下载目录、剪贴板导入，或在其他应用里分享给 Summer Link。"
+                        } else {
+                            "当前筛选没有任务。"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedButton(
-                        onClick = activity::showImportDialog,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(16.dp),
-                    ) { Text("导入书籍") }
+                    if (tasks.isEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = activity::showImportDialog,
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(16.dp),
+                        ) { Text("导入书籍") }
+                    }
                 }
             }
         } else {
-            items(tasks, key = { it.id }) { task ->
+            items(visible, key = { it.id }) { task ->
                 TaskCard(activity, task)
             }
         }
@@ -585,6 +647,7 @@ private fun SettingsPage(activity: MainActivity) {
     val state = activity.uiState
     val permissionsTick = activity.permissionsTick
     var name by remember(state.localName) { mutableStateOf(state.localName) }
+    var testMessage by remember { mutableStateOf("") }
     val missing = remember(permissionsTick) {
         BtPermissions.missingForScan(activity) + BtPermissions.missingForNotifications(activity)
     }
@@ -683,6 +746,35 @@ private fun SettingsPage(activity: MainActivity) {
                 )
             }
         }
+        item {
+            SettingsCard("诊断与维护") {
+                Text(
+                    "连接手表后可发送一条测试消息，确认通知与文本通道正常。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = testMessage,
+                        onValueChange = { testMessage = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        placeholder = { Text("给手表发一条测试消息") },
+                        shape = RoundedCornerShape(16.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            val text = testMessage.trim()
+                            if (text.isNotEmpty() && activity.sendMessage(text)) testMessage = ""
+                        },
+                        enabled = state.phase == ConnectionPhase.CONNECTED,
+                    ) { Text("发送") }
+                }
+            }
+        }
+
     }
 }
 
