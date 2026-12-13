@@ -10,6 +10,7 @@ import com.dsh.watchreader.data.preferences.readingFontName
 import com.dsh.watchreader.repository.ReadingSettings
 import com.dsh.watchreader.ui.settings.SettingsCardPage
 import com.dsh.watchreader.ui.settings.SettingsCardSpec
+import com.dsh.watchreader.ui.settings.SettingsCardText
 import github.summer_moon.dsh.R
 
 /**
@@ -150,12 +151,13 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         appVersion: String,
     ): Pair<String, String> = when (type) {
         SettingsCardSpec.T_THEME -> context.getString(R.string.theme) to Ui.themeName(current.theme)
-        SettingsCardSpec.T_TAP -> "点按翻页" to "上下半屏翻页"
-        SettingsCardSpec.T_CLEAN -> "排版净化" to "缩进与空行"
+        SettingsCardSpec.T_TAP, SettingsCardSpec.T_CLEAN, SettingsCardSpec.T_PURE_READING,
+        SettingsCardSpec.T_CROWN_REVERSE ->
+            SettingsCardText.toggleTitle(type) to
+                SettingsCardText.toggleSubtitle(type, current.crownDirectionReversed)
         SettingsCardSpec.T_HAPTIC -> context.getString(R.string.haptic_feedback) to "轻触反馈"
         SettingsCardSpec.T_HAPTIC_STRENGTH -> context.getString(R.string.haptic_strength) to "${current.hapticStrength}%"
         SettingsCardSpec.T_CROWN -> context.getString(R.string.crown_sensitivity) to "${current.crownSensitivity}%"
-        SettingsCardSpec.T_CROWN_REVERSE -> "反转表冠方向" to if (current.crownDirectionReversed) "已开启" else "已关闭"
         SettingsCardSpec.T_TOUCH -> context.getString(R.string.touch_sensitivity) to "${current.touchSensitivity}%"
         SettingsCardSpec.T_FONT -> context.getString(R.string.font) to readingFontName(current.fontFace)
         SettingsCardSpec.T_SIZE -> context.getString(R.string.font_size) to "${current.fontSize} pt"

@@ -6,7 +6,7 @@ import com.dsh.srbt.link.ConnectionPhase
 import com.dsh.srbt.model.TransferTask
 import com.dsh.watchreader.viewmodel.model
 import com.dsh.watchreader.imports.placeTransferButton
-import android.app.AlertDialog
+import android.app.Dialog
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -17,7 +17,6 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.imports.TransferHubView
 import com.dsh.watchreader.Ui
-import com.dsh.watchreader.ui.M3eControls
 import com.dsh.watchreader.imports.transferButton
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,7 +37,7 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
     private val textRect = RectF()
     private val backRect = RectF()
     private var unit = 0f
-    private var offerDialog: AlertDialog? = null
+    private var offerDialog: Dialog? = null
     private var autoListenAsked = false
     private val appVersion: String = try {
         host.appVersion()
@@ -217,13 +216,9 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
 
     private fun showOffer(task: TransferTask) {
         if (host.currentScreen !== this || offerDialog?.isShowing == true) return
-        offerDialog = AlertDialog.Builder(M3eControls.context(host))
-            .setTitle("接收文件")
-            .setMessage("${task.fileName}\n${BtUtil.formatBytes(task.size)} · 来自 ${task.peerName.ifBlank { "手机" }}")
-            .setPositiveButton("接收") { _, _ -> engine.acceptOffer(task.id) }
-            .setNegativeButton("拒绝") { _, _ -> engine.rejectOffer(task.id) }
-            .setOnDismissListener { offerDialog = null }
-            .show()
+        val dialog = BtDialogs.offer(host, engine, task)
+        dialog.setOnDismissListener { offerDialog = null }
+        offerDialog = dialog
     }
 
     private fun statusLine(state: BtEngine.EngineState): String = when {

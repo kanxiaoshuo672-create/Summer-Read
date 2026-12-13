@@ -17,6 +17,7 @@ import com.dsh.watchreader.ui.settings.SettingsCardBuilder
 import com.dsh.watchreader.ui.settings.SettingsCardLayout
 import com.dsh.watchreader.ui.settings.SettingsCardPage
 import com.dsh.watchreader.ui.settings.SettingsCardSpec
+import com.dsh.watchreader.ui.settings.SettingsCardText
 import com.dsh.watchreader.viewmodel.SettingsViewModel.Step
 import com.dsh.watchreader.viewmodel.SettingsViewModel.Toggle
 import github.summer_moon.dsh.R
@@ -161,12 +162,10 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
                     }
                 }
                 isToggle(type) -> {
-                    val label = when (type) {
-                        T_TAP -> "点按翻页"
-                        T_CLEAN -> "排版净化"
-                        T_PURE_READING -> "纯净阅读"
-                        T_HAPTIC -> context.getString(R.string.haptic_feedback)
-                        else -> "反转表冠方向"
+                    val label = if (type == T_HAPTIC) {
+                        context.getString(R.string.haptic_feedback)
+                    } else {
+                        SettingsCardText.toggleTitle(type)
                     }
                     val y = if (spec.stackedSwitch) spec.bounds.top + 82 * d else spec.bounds.centerY
                     // 与阅读菜单共用同一套开关几何（52×44，右侧 14 留白）。

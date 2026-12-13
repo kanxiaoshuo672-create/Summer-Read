@@ -5,7 +5,7 @@ import com.dsh.srbt.model.TaskDirection
 import com.dsh.srbt.model.TaskState
 import com.dsh.srbt.model.TransferTask
 import com.dsh.watchreader.imports.placeTransferButton
-import android.app.AlertDialog
+import android.app.Dialog
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -17,7 +17,6 @@ import com.dsh.srbt.BtEngine
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
-import com.dsh.watchreader.ui.M3eControls
 import com.dsh.watchreader.imports.transferButton
 import kotlin.math.abs
 
@@ -36,7 +35,7 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
     private var rowHeight = 0f
     private var scroll = 0f
     private var rows: List<TransferTask> = emptyList()
-    private var offerDialog: AlertDialog? = null
+    private var offerDialog: Dialog? = null
 
     private var downY = 0f
     private var scrollStart = 0f
@@ -250,23 +249,14 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
 
     private fun cancel(task: TransferTask) {
         if (task.state.terminal) return
-        AlertDialog.Builder(M3eControls.context(host))
-            .setTitle("取消传输")
-            .setMessage(task.fileName)
-            .setPositiveButton("取消任务") { _, _ -> engine.cancelTask(task.id) }
-            .setNegativeButton("继续", null)
-            .show()
+        BtDialogs.cancel(host, engine, task)
     }
 
     private fun showOffer(task: TransferTask) {
         if (host.currentScreen !== this || offerDialog?.isShowing == true) return
-        offerDialog = AlertDialog.Builder(M3eControls.context(host))
-            .setTitle("接收文件")
-            .setMessage("${task.fileName}\n${BtUtil.formatBytes(task.size)} · 来自 ${task.peerName.ifBlank { "手机" }}")
-            .setPositiveButton("接收") { _, _ -> engine.acceptOffer(task.id) }
-            .setNegativeButton("拒绝") { _, _ -> engine.rejectOffer(task.id) }
-            .setOnDismissListener { offerDialog = null }
-            .show()
+        val dialog = BtDialogs.offer(host, engine, task)
+        dialog.setOnDismissListener { offerDialog = null }
+        offerDialog = dialog
     }
 
     private fun stateLabel(task: TransferTask): String = when (task.state) {

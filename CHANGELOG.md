@@ -40,13 +40,22 @@
 - 图片采样用 Long 计算并拒绝非法尺寸，避免超大图片/尺寸溢出；图片缓存与
   关闭路径加同步保护。
 
+### 蓝牙弹窗与设置页
+
+- 手表端「接收文件」「连接/配对设备」「取消传输」统一改用 `M3eDialogs`：
+  全屏 surfaceContainerHigh 容器、居中标题与说明、底部整宽胶囊按钮（主操作填充、
+  次操作文字），取消任务用 error 语义色；页面不再各自拼 `AlertDialog`。
+- 接收弹窗的拒绝与返回键都会回绝对方请求，避免弹窗关掉后任务一直停在等待确认。
+- 设置页「纯净阅读」补齐标题和说明；开关文案集中到 `SettingsCardText`，绘制层与
+  控件层共用一份，修复只有开关、没有文字的空白设置项。
+
 ### 测试
 
 - 新增 `ReaderPositionTest`、`TxtEncodingTest`、`BookSearchTest`、
-  `EpubCompatibilityTest`、`ReadingPerformanceTest`；扩展 CSS、样式级联、
-  ReadingEngine、设备冒烟测试。
-- Host JVM 404 + 93 个测试通过；9.3.2 真机/模拟器验证尚未执行，见
-  `docs/9.3.2-known-issues.md`。
+  `EpubCompatibilityTest`、`ReadingPerformanceTest`、`SettingsCardTextTest`；扩展
+  CSS、样式级联、ReadingEngine、设备冒烟测试。
+- Host JVM 417 个测试通过（`testStandardDebugUnitTest`），btcore 95 个测试通过；
+  9.3.2 真机/模拟器验证尚未执行，见 `docs/9.3.2-known-issues.md`。
 
 ## 9.3.1 — 2026-12-13
 
