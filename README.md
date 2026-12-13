@@ -3,7 +3,7 @@
 在 466×466 圆屏手表上读 TXT / EPUB 的原生阅读器，面向 Wear OS 和 ColorOS 手表。
 使用 Kotlin 和 Java，M3E 界面接入 Google Material Components，运行无需 Google Play 服务。
 
-当前版本：**9.3.4**（打开流程、批量事务、资源生命周期与数据一致性优化版）。
+当前版本：**9.3.5**（四页新手引导、圆屏适配与引导状态安全优化版）。
 阅读引擎的坐标规范、编码/章节/搜索优化与性能数据见
 [docs/9.3.2-architecture.md](docs/9.3.2-architecture.md) 和
 [docs/9.3.2-engine-report.md](docs/9.3.2-engine-report.md)。
@@ -24,6 +24,7 @@
 - 字数：书架、详情和阅读菜单显示全书字数
 - 导入/传书：文件夹递归、多选文件；手机网页上传；Summer Link 蓝牙传书
 - 备份：全量 / 单项 ZIP，含书籍文件、时长、书签、进度、设置；恢复有事务日志和回滚
+- 引导：四页 Canvas 新手引导，每页两张卡片，覆盖导入、阅读手势、排版与数据管理
 - 外观：M3E、5 套主题、应用内 DPI、震动强度；手机端为 Compose Material 3
 
 完整变更见 [CHANGELOG.md](CHANGELOG.md)。
@@ -65,7 +66,9 @@
 ## 验证
 
 - 9.3.2 功能已在 OPPO Watch X2 手表上通过测试。
-- CI：404 个应用 Host 测试 + 93 个 btcore 测试通过；Release / R8 / 签名 APK 构建通过。
+- Host：476 个应用测试 + 95 个 btcore 测试通过；Release / R8 / 签名 APK 构建通过。
+- 9.3.5 的四页引导、圆屏边界和分页/滚动状态由 Host 测试覆盖；真机圆屏与表冠验收
+  未执行（当前环境无 adb 设备），详见 [docs/9.3.5-onboarding.md](docs/9.3.5-onboarding.md)。
 - 自动化环境没有连接设备；仪器冒烟测试 `DeviceSmokeRunner` 已提供，需在手表上执行：
   `./gradlew assembleStandardDebugAndroidTest`，再通过 `am instrument` 运行。
 - 阅读引擎的编码、章节、EPUB 兼容性、进度、搜索与 Host 性能数据见

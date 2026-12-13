@@ -268,7 +268,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
             }
             T_BACK -> onDone.run()
             T_BACKUP -> host.setScreen(BackupView(host, Runnable { recreate() }))
-            T_GUIDE -> host.setScreen(OnboardingView(host, Runnable { recreate() }))
+            T_GUIDE -> host.setScreen(OnboardingView(host, Runnable { recreate() }, revisit = true))
             T_ABOUT -> openRepository()
         }
     }

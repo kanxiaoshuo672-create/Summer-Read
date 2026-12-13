@@ -158,7 +158,12 @@ internal class AppNavigator(
             is BtTransferView -> ScreenSnapshot("bt")
             is ImportView -> ScreenSnapshot("import")
             is UploadView -> ScreenSnapshot("upload")
-            is OnboardingView -> if (hostModel.onboardingDone()) ScreenSnapshot("guide") else null
+            is OnboardingView -> when {
+                // 设置页重新查看时只恢复设置页，不把“重新查看”当成首次启动状态。
+                page.revisit -> ScreenSnapshot("settings")
+                hostModel.onboardingDone() -> ScreenSnapshot("guide")
+                else -> null
+            }
             else -> null
         }
         if (snapshot == null && (page is MainActivity.LoadingView || page == null)) {
@@ -231,7 +236,7 @@ internal class AppNavigator(
             )
             "settings" -> settingsPage()
             "backup" -> BackupView(activity, Runnable { setScreen(settingsPage()) })
-            "guide" -> OnboardingView(activity, Runnable { setScreen(settingsPage()) })
+            "guide" -> OnboardingView(activity, Runnable { setScreen(settingsPage()) }, revisit = true)
             "transfer" -> TransferHubView(activity)
             "bt" -> BtTransferView(activity)
             "import" -> ImportView(activity, TransferHubView(activity))

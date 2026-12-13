@@ -1,9 +1,5 @@
 package com.dsh.watchreader.ui
 
-import kotlin.math.roundToInt
-import com.dsh.watchreader.Screen
-import com.dsh.watchreader.ScreenHost
-import com.dsh.watchreader.Ui
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
@@ -19,23 +15,59 @@ import android.view.ViewConfiguration
 import android.view.View.MeasureSpec
 import android.widget.FrameLayout
 import com.google.android.material.button.MaterialButton
+import com.dsh.watchreader.Screen
+import com.dsh.watchreader.ScreenHost
+import com.dsh.watchreader.Ui
 import github.summer_moon.dsh.R
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
 
-/** Two-page guide. The content scrolls independently of the page actions. */
-internal open class OnboardingView(host: ScreenHost, private val done: Runnable?) : Screen(host) {
+/**
+ * 四页新手引导：自定义 Canvas 绘制，保留左右滑动切页、上下滑动/表冠滚动和
+ * 独立的底部操作区。
+ *
+ * 页面文案、几何和分页状态在 [OnboardingModel]；这里只负责布局、绘制和触摸。
+ * 首次启动与设置页重新查看的完成状态由外部回调区分，本类不读写引导完成字段。
+ */
+internal open class OnboardingView(
+    host: ScreenHost,
+    private val done: Runnable?,
+    internal val revisit: Boolean = false,
+) : Screen(host) {
+    private val d = Ui.unit(context)
+    private val slop = ViewConfiguration.get(context).scaledTouchSlop
+    private val pages = OnboardingContent.pages
+    private val pager = OnboardingPager(pages.size)
+
     private val shape = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val title = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val actionLabel = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val label = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val body = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Ui.TITLE_FACE
+        textAlign = Paint.Align.CENTER
+    }
+    private val subtitle = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Ui.LABEL_FACE
+        textAlign = Paint.Align.CENTER
+    }
+    private val actionLabel = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.LABEL_FACE }
+    private val cardTitle = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.LABEL_FACE }
+    private val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
+    private val note = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val panel = RectF()
     private val next = RectF()
     private val skip = RectF()
-    private val choices = arrayOf(RectF(), RectF())
-    private val slop = ViewConfiguration.get(context).scaledTouchSlop
-    private val d = Ui.unit(context)
-    private var page = 0
+    private val cardBounds = Array(OnboardingContent.maxCards) { RectF() }
+    private val cardTitles = arrayOfNulls<StaticLayout>(OnboardingContent.maxCards)
+    private val cardBodies = arrayOfNulls<StaticLayout>(OnboardingContent.maxCards)
+
+    private var frame: OnboardingFrame? = null
+    private var titleText = ""
+    private var subtitleText = ""
+    private var noteLayout: StaticLayout? = null
+    private var noteY = 0f
+    private var maxScroll = 0f
+    private var cardCount = 0
     private var active = false
     private var dragged = false
     private var vertical = false
@@ -43,40 +75,57 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
     private var downX = 0f
     private var downY = 0f
     private var downScroll = 0f
-    private var scroll = 0f
-    private var maxScroll = 0f
-    private var radius = 0f
-    private var intro: StaticLayout? = null
-    private var note: StaticLayout? = null
-    private val names = arrayOfNulls<StaticLayout>(choices.size)
-    private val descriptions = arrayOfNulls<StaticLayout>(choices.size)
-    private var introY = 0f
-    private var noteY = 0f
+
+    private val page get() = pages[pager.page]
+    private val scroll get() = pager.scroll
+
     private val nextButton = createAction(nextText(), ::advance)
     private val skipButton = createAction(context.getString(R.string.skip), ::finish)
 
     init {
-        title.typeface = Ui.TITLE_FACE
-        title.textSize = 20 * d
-        actionLabel.typeface = Ui.LABEL_FACE
-        label.typeface = Ui.LABEL_FACE
-        label.textSize = 12 * d
-        body.typeface = Ui.BODY_FACE
-        body.textSize = 11 * d
+        title.textSize = 19 * d
+        subtitle.textSize = 10.5f * d
+        actionLabel.textSize = 12 * d
+        cardTitle.textSize = 12 * d
+        body.textSize = 10.5f * d
+        note.textSize = 10 * d
     }
 
-    private fun nextText(): String = context.getString(if (page == HEADINGS.lastIndex) R.string.start_reading else R.string.next_page)
+    private fun nextText(): String = context.getString(
+        if (pager.page == pages.lastIndex) R.string.start_reading else R.string.next_page,
+    )
 
     private fun fitLabel(paint: TextPaint, text: String, preferred: Float, maxWidth: Float, maxHeight: Float) {
         paint.textSize = preferred
-        val fit = Math.min(maxWidth / paint.measureText(text), maxHeight / (paint.descent() - paint.ascent()))
+        if (text.isEmpty() || maxWidth <= 0f || maxHeight <= 0f) return
+        val widthFit = maxWidth / max(1f, paint.measureText(text))
+        val heightFit = maxHeight / max(1f, paint.descent() - paint.ascent())
+        val fit = min(widthFit, heightFit)
         if (fit < 1f) paint.textSize = preferred * fit
     }
 
-    private fun wrap(text: String, paint: TextPaint, width: Float): StaticLayout =
-        StaticLayout.Builder.obtain(text, 0, text.length, paint, Math.max(1, width.toInt()))
-            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+    /**
+     * 各页共用同一个标题/副标题字号：按最长的一页取缩放比例，避免翻页时字号跳动。
+     * 只在尺寸变化时测量，onDraw 不参与。
+     */
+    private fun fitShared(paint: TextPaint, preferred: Float, maxWidth: Float, maxHeight: Float, titles: Boolean) {
+        paint.textSize = preferred
+        if (maxWidth <= 0f || maxHeight <= 0f) return
+        var fit = min(1f, maxHeight / max(1f, paint.descent() - paint.ascent()))
+        for (item in pages) {
+            val text = context.getString(if (titles) item.titleRes else item.subtitleRes)
+            if (text.isNotEmpty()) fit = min(fit, maxWidth / max(1f, paint.measureText(text)))
+        }
+        if (fit < 1f) paint.textSize = preferred * fit
+    }
+
+    private fun wrap(text: String, paint: TextPaint, width: Float, align: Layout.Alignment): StaticLayout =
+        StaticLayout.Builder.obtain(text, 0, text.length, paint, max(1, width.toInt()))
+            .setAlignment(align)
             .setIncludePad(false)
+            .setLineSpacing(0f, 1.05f)
+            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .build()
 
     protected override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -84,49 +133,48 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
         layoutPage()
     }
 
+    /**
+     * 只在尺寸或页码变化时执行。onDraw 不创建 StaticLayout/Paint，
+     * 也不重新测量文字。
+     */
     private fun layoutPage() {
         if (width == 0 || height == 0) return
-        val cx = width / 2f
-        val cy = height / 2f
-        radius = Ui.roundScreenRadius(width.toFloat(), height.toFloat())
-        // Each corner lies inside the circle: .84² + .49² < 1 and .60² + .76² < 1.
-        panel.set(cx - .84f * radius, cy - .49f * radius, cx + .84f * radius, cy + .38f * radius)
-        val outer = .60f * radius
-        val top = cy + .44f * radius
-        val bottom = cy + .76f * radius
-        skip.set(cx - outer, top, cx - outer * .26f, bottom)
-        next.set(skip.right + .04f * radius, top, cx + outer, bottom)
-        // The title band ends at ±.80 radii vertically, leaving a 1.20-radius chord.
-        fitLabel(title, context.getString(HEADINGS[page]), 20 * d, 1.16f * radius, .28f * radius)
-        val inset = 6 * d
-        val left = panel.left + inset
-        val width = panel.right - inset - left
-        val introduction = wrap(context.getString(INTRO[page]), label, width)
-        intro = introduction
-        introY = panel.top + inset
-        var y = introY + introduction.height + 3 * d
-        val (first, second) = when (page) {
-            0 -> arrayOf("手机传书", "文件夹导入") to arrayOf("扫码上传 TXT / EPUB", "选择手表本地文件")
-            else -> arrayOf("轻点屏幕", "长按正文") to arrayOf("翻页", "目录 / 设置")
+        val f = OnboardingGeometry.frameFor(width.toFloat(), height.toFloat())
+        frame = f
+        panel.set(f.panel.left, f.panel.top, f.panel.right, f.panel.bottom)
+        skip.set(f.skip.left, f.skip.top, f.skip.right, f.skip.bottom)
+        next.set(f.next.left, f.next.top, f.next.right, f.next.bottom)
+
+        titleText = context.getString(page.titleRes)
+        subtitleText = context.getString(page.subtitleRes)
+        fitShared(title, 19 * d, f.titleMaxWidth, f.titleMaxHeight, titles = true)
+        fitShared(subtitle, 10.5f * d, f.subtitleMaxWidth, f.subtitleMaxHeight, titles = false)
+
+        val inset = 4 * d
+        val cardPad = 5 * d
+        val verticalPad = 4 * d
+        val cardGap = 5 * d
+        val noteGap = 4 * d
+        val cardWidth = max(1f, f.panel.width - 2 * inset)
+        val textWidth = max(1f, cardWidth - 2 * cardPad)
+        var y = f.panel.top + inset
+        cardCount = page.cards.size
+        for (i in 0 until cardCount) {
+            val card = page.cards[i]
+            val heading = wrap(context.getString(card.titleRes), cardTitle, textWidth, Layout.Alignment.ALIGN_NORMAL)
+            val description = wrap(context.getString(card.bodyRes), body, textWidth, Layout.Alignment.ALIGN_NORMAL)
+            cardTitles[i] = heading
+            cardBodies[i] = description
+            val textHeight = (heading.height + description.height).toFloat()
+            val height = textHeight + 2 * verticalPad
+            cardBounds[i].set(f.panel.left + inset, y, f.panel.left + inset + cardWidth, y + height)
+            y += height + cardGap
         }
-        val columns = width >= 124 * d
-        val itemWidth = if (columns) (width - 4 * d) / 2 else width
-        var rowBottom = y
-        for (i in choices.indices) {
-            val x = if (columns) left + i * (itemWidth + 4 * d) else left
-            val name = wrap(first[i], label, itemWidth - 10 * d)
-            val description = wrap(second[i], body, itemWidth - 10 * d)
-            names[i] = name
-            descriptions[i] = description
-            val height = name.height + description.height + 8 * d
-            choices[i].set(x, y, x + itemWidth, y + height)
-            rowBottom = Math.max(rowBottom, y + height)
-            if (!columns) y = rowBottom + 3 * d
-        }
-        noteY = rowBottom + 4 * d
-        note = if (page == HEADINGS.lastIndex) wrap("滑动或转表冠滚动 · 设置调字体", body, width) else null
-        maxScroll = Math.max(0f, noteY + (note?.height ?: 0) + inset - panel.bottom)
-        scroll = Math.min(scroll, maxScroll)
+        noteY = y - cardGap + noteGap
+        val explanation = wrap(context.getString(page.noteRes), note, cardWidth, Layout.Alignment.ALIGN_CENTER)
+        noteLayout = explanation
+        maxScroll = max(0f, noteY + explanation.height + inset - f.panel.bottom)
+        pager.clampScroll(maxScroll)
         updateActions()
         invalidate()
     }
@@ -138,22 +186,33 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
             includeFontPadding = false
             setSingleLine()
             setPadding(0, 0, 0, 0)
+            minimumHeight = 0
+            minWidth = 0
             this@OnboardingView.addView(this, FrameLayout.LayoutParams(0, 0))
         }
 
     private fun updateActions() {
         val palette = Ui.palette(context)
         styleAction(nextButton, nextText(), next, palette[Ui.C_PRIMARY], palette[Ui.C_ON_PRIMARY])
-        styleAction(skipButton, context.getString(R.string.skip), skip, Color.TRANSPARENT, palette[Ui.C_ON_SURFACE_VARIANT])
+        styleAction(
+            skipButton,
+            context.getString(R.string.skip),
+            skip,
+            Color.TRANSPARENT,
+            palette[Ui.C_ON_SURFACE_VARIANT],
+        )
     }
 
     private fun styleAction(button: MaterialButton, text: String, bounds: RectF, background: Int, foreground: Int) {
         button.text = text
+        button.typeface = Ui.LABEL_FACE
         button.backgroundTintList = ColorStateList.valueOf(background)
         button.setTextColor(foreground)
         button.rippleColor = ColorStateList.valueOf(Ui.withAlpha(foreground, 40))
-        fitLabel(actionLabel, text, 12 * d, bounds.width() * .88f, bounds.height() * .48f)
+        button.cornerRadius = max(0, (bounds.height() / 2f).roundToInt())
+        fitLabel(actionLabel, text, 12 * d, bounds.width() * .88f, bounds.height() * .46f)
         button.setTextSize(TypedValue.COMPLEX_UNIT_PX, actionLabel.textSize)
+        button.isEnabled = !finished
     }
 
     protected override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
@@ -169,7 +228,7 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
         val bottom = bounds.bottom.roundToInt()
         button.measure(
             MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY)
+            MeasureSpec.makeMeasureSpec(bottom - top, MeasureSpec.EXACTLY),
         )
         button.layout(left, top, right, bottom)
     }
@@ -181,49 +240,60 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
         c.restore()
     }
 
-    private fun centered(c: Canvas, text: String, paint: TextPaint, cx: Float, cy: Float) {
-        c.drawText(text, cx - paint.measureText(text) / 2f, cy - (paint.ascent() + paint.descent()) / 2f, paint)
+    private fun centered(c: Canvas, text: String, paint: TextPaint, cx: Float, centerY: Float) {
+        c.drawText(text, cx, centerY - (paint.ascent() + paint.descent()) / 2f, paint)
     }
 
     protected override fun onDraw(c: Canvas) {
-        val t = Ui.palette(context)
-        c.drawColor(t[Ui.C_BG])
-        val introduction = intro ?: return
-        val cx = width / 2f
-        val cy = height / 2f
-        title.color = t[Ui.C_ON_SURFACE]
-        centered(c, context.getString(HEADINGS[page]), title, cx, cy - .66f * radius)
-        shape.color = t[Ui.C_SURFACE]
-        c.drawRoundRect(panel, 12 * d, 12 * d, shape)
+        val colors = Ui.palette(context)
+        c.drawColor(colors[Ui.C_BG])
+        val f = frame ?: return
+        val cx = f.width / 2f
+
+        title.color = colors[Ui.C_ON_SURFACE]
+        centered(c, titleText, title, cx, f.titleCenterY)
+        subtitle.color = colors[Ui.C_ON_SURFACE_VARIANT]
+        centered(c, subtitleText, subtitle, cx, f.subtitleCenterY)
+
+        // 外层不再画容器/描边，只保留不可见的裁剪区；卡片直接浮在页面背景上。
         c.save()
         c.clipRect(panel)
         c.translate(0f, -scroll)
-        label.color = t[Ui.C_ON_SURFACE]
-        textBlock(c, introduction, panel.left + 6 * d, introY)
-        shape.color = t[Ui.C_SECONDARY_CONTAINER]
-        label.color = t[Ui.C_ON_SECONDARY_CONTAINER]
-        body.color = t[Ui.C_ON_SECONDARY_CONTAINER]
-        for (i in choices.indices) {
-            val r = choices[i]
-            c.drawRoundRect(r, 12 * d, 12 * d, shape)
-            val name = names[i]!!
-            textBlock(c, name, r.left + 5 * d, r.top + 4 * d)
-            textBlock(c, descriptions[i]!!, r.left + 5 * d, r.top + 4 * d + name.height)
+        val inset = 4 * d
+        val cardPad = 5 * d
+        val cardTextColor = colors[Ui.C_ON_SECONDARY_CONTAINER]
+        for (i in 0 until cardCount) {
+            val bounds = cardBounds[i]
+            shape.color = colors[Ui.C_SECONDARY_CONTAINER]
+            c.drawRoundRect(bounds, 12 * d, 12 * d, shape)
+            val heading = cardTitles[i] ?: continue
+            val description = cardBodies[i] ?: continue
+            val textHeight = (heading.height + description.height).toFloat()
+            val textTop = bounds.top + (bounds.height() - textHeight) / 2f
+            val textLeft = bounds.left + cardPad
+            cardTitle.color = cardTextColor
+            textBlock(c, heading, textLeft, textTop)
+            body.color = cardTextColor
+            textBlock(c, description, textLeft, textTop + heading.height)
         }
-        body.color = t[Ui.C_ON_SURFACE_VARIANT]
-        note?.let { textBlock(c, it, panel.left + 6 * d, noteY) }
+        noteLayout?.let {
+            note.color = colors[Ui.C_ON_SURFACE_VARIANT]
+            textBlock(c, it, panel.left + inset, noteY)
+        }
         c.restore()
-        if (maxScroll > 0) {
-            val thumb = panel.height() * panel.height() / (panel.height() + maxScroll)
+
+        if (maxScroll > 0f) {
+            val thumb = max(8 * d, panel.height() * panel.height() / (panel.height() + maxScroll))
             val y = panel.top + (panel.height() - thumb) * scroll / maxScroll
-            shape.color = t[Ui.C_OUTLINE]
-            c.drawRoundRect(panel.right - 2 * d, y, panel.right, y + thumb, d, d, shape)
+            shape.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 170)
+            c.drawRoundRect(panel.right - 2.5f * d, y, panel.right - .5f * d, y + thumb, d, d, shape)
         }
-        val progressY = cy + .85f * radius
-        for (i in HEADINGS.indices) {
-            shape.color = t[if (i == page) Ui.C_PRIMARY else Ui.C_OUTLINE]
-            val x = cx + (i - HEADINGS.lastIndex / 2f) * 8 * d
-            c.drawCircle(x, progressY, (if (i == page) 3 else 2) * d, shape)
+
+        for (i in pages.indices) {
+            val selected = i == pager.page
+            shape.color = colors[if (selected) Ui.C_PRIMARY else Ui.C_OUTLINE]
+            val x = cx + (i - pages.lastIndex / 2f) * 9 * d
+            c.drawCircle(x, f.progressY, (if (selected) 3 else 2) * d, shape)
         }
     }
 
@@ -245,7 +315,7 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
     private fun move(x: Float, y: Float) {
         val dx = x - downX
         val dy = y - downY
-        if (!dragged && Math.max(abs(dx), abs(dy)) > slop) {
+        if (!dragged && max(abs(dx), abs(dy)) > slop) {
             dragged = true
             vertical = abs(dy) >= abs(dx)
         }
@@ -253,14 +323,13 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
     }
 
     private fun setScroll(value: Float) {
-        scroll = Math.max(0f, Math.min(maxScroll, value))
-        invalidate()
+        if (pager.setScroll(value, maxScroll)) invalidate()
     }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> if (actionAt(e.x, e.y) != null) beginGesture(e.x, e.y)
-            MotionEvent.ACTION_MOVE -> if (active && Math.max(abs(e.x - downX), abs(e.y - downY)) > slop) {
+            MotionEvent.ACTION_MOVE -> if (active && max(abs(e.x - downX), abs(e.y - downY)) > slop) {
                 move(e.x, e.y)
                 return true
             }
@@ -270,7 +339,7 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
             }
             MotionEvent.ACTION_UP -> if (active) {
                 val outsideAction = actionAt(e.x, e.y) !== actionAt(downX, downY)
-                val beyondSlop = Math.max(abs(e.x - downX), abs(e.y - downY)) > slop
+                val beyondSlop = max(abs(e.x - downX), abs(e.y - downY)) > slop
                 if (outsideAction || beyondSlop) {
                     onTouchEvent(e)
                     return true
@@ -293,16 +362,20 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
                 active = false
                 move(x, y)
                 val dx = x - downX
-                if (dragged && !vertical && abs(dx) > Math.max(2f * slop, .22f * radius) && abs(dx) > abs(y - downY) * 1.4f) {
-                    changePage(page + if (dx < 0) 1 else -1)
+                if (dragged && !vertical && abs(dx) > max(2f * slop, .22f * pagerRadius()) &&
+                    abs(dx) > abs(y - downY) * 1.4f
+                ) {
+                    changePage(pager.page + if (dx < 0) 1 else -1)
                 }
             }
         }
         return true
     }
 
+    private fun pagerRadius(): Float = frame?.radius ?: 0f
+
     override fun handleRotary(e: MotionEvent): Boolean {
-        if (e.action != MotionEvent.ACTION_SCROLL || maxScroll <= 0) return false
+        if (e.action != MotionEvent.ACTION_SCROLL || maxScroll <= 0f) return false
         var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
@@ -312,29 +385,32 @@ internal open class OnboardingView(host: ScreenHost, private val done: Runnable?
     }
 
     private fun advance() {
-        if (page == HEADINGS.lastIndex) finish() else changePage(page + 1)
+        if (finished) return
+        if (pager.page == pages.lastIndex) finish() else changePage(pager.page + 1)
     }
 
     private fun changePage(index: Int) {
-        if (index !in HEADINGS.indices) return
-        page = index
-        scroll = 0f
-        layoutPage()
+        if (pager.goTo(index)) layoutPage()
     }
 
     private fun finish() {
         if (finished) return
         finished = true
+        nextButton.isEnabled = false
+        skipButton.isEnabled = false
         done?.run()
     }
 
     override fun onBack(): Boolean {
-        if (page > 0) changePage(page - 1) else finish()
+        if (finished) return true
+        if (pager.page > 0) {
+            changePage(pager.page - 1)
+        } else {
+            finish()
+        }
         return true
     }
 
-    private companion object {
-        val HEADINGS = intArrayOf(R.string.guide_import, R.string.guide_read)
-        val INTRO = intArrayOf(R.string.guide_shelf, R.string.guide_gestures)
-    }
+    /** 左右滑动由引导页自己处理，避免圆屏边缘返回手势抢先退出引导。 */
+    override fun swipeBackEnabled(): Boolean = false
 }
