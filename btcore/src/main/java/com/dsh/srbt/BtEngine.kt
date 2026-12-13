@@ -36,9 +36,31 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * Process-wide Bluetooth facade used by both UI layers. It owns discovery, the multi-channel
- * link manager and the file transfer manager; UI code only calls these methods and observes
- * [Listener] callbacks on a background thread.
+ * 进程级蓝牙门面：发现、链路管理、文件传输的唯一所有者。
+ *
+ * ## 状态机
+ * ```
+ * IDLE ──startListening()──► LISTENING ──peer connect──► CONNECTING ──► HANDSHAKING ──► CONNECTED
+ *   ▲                              │                                                   │
+ *   └──────── stopListening()/disconnect() ◄───────────────────────────────────────────┘
+ * ```
+ * - 连接阶段由 [LinkManager] 推进；[EngineState.phase] 是只读快照，UI 不应自行推断。
+ * - 连接断开后只有在存在未完成任务且用户没有手动断开时才自动重连（最多
+ *   [BtConstants.RECONNECT_ATTEMPTS] 次），手动断开/蓝牙关闭会取消重连。
+ * - 扫描与连接互斥：连接建立前会停止扫描；BLE 广播匹配到 pending 地址时才自动连接。
+ *
+ * ## 通道回退
+ * 对端按 [LinkChannel.rank] 从高到低尝试（L2CAP → RFCOMM → BLE GATT），
+ * 只有上层通道打开失败才降级；已经建立的连接不会被新通道静默替换，
+ * 除非没有进行中的文件传输（[LinkManager.Host.canReplaceActive]）。
+ * 每条通道的安全等级见 [PeerConnection.security]，旧版明文连接不允许自动续传。
+ *
+ * ## 线程模型
+ * - [LinkManager]/[FileTransferManager] 的回调运行在各自 IO/调度线程；
+ *   [Listener] 通知是同步的，可能来自任意后台线程，UI 必须自行切主线程。
+ * - [scheduler] 是单线程守护调度器，承载扫描超时与重连退避；不要在回调里阻塞它。
+ * - [state]/[prefs] 的共享字段用 `@Volatile` 或 [synchronized] 保护；监听器集合
+ *   由 [ListenerRegistry] 负责线程安全。
  */
 class BtEngine private constructor(context: Context) {
     interface Listener {
@@ -91,148 +113,14 @@ class BtEngine private constructor(context: Context) {
     @Volatile private var pendingBleName: String? = null
     @Volatile private var pendingAutoConnect = false
 
-    private val fileManager: FileTransferManager = FileTransferManager(appContext, identity, store, object : FileTransferManager.Listener {
-        override fun onOffer(task: TransferTask) {
-            pendingOffers[task.id] = task
-            notifyListeners { it.onOffer(task) }
-            notifyTasks()
-        }
-
-        override fun onTaskChanged(task: TransferTask) {
-            notifyTasks()
-            connections.setTransferActive(fileManager.hasActiveTransfer())
-        }
-
-        override fun onTransferCompleted(task: TransferTask) {
-            notifyTasks()
-            notifyListeners { it.onNotice("已接收《${task.savedName ?: task.fileName}》") }
-        }
-
-        override fun onNotice(message: String) {
-            notifyListeners { it.onNotice(message) }
-        }
-
-        override fun publish(task: TransferTask, temp: File): FileTransferManager.PublishResult =
-            publishCallback?.invoke(task, temp) ?: FileTransferManager.PublishResult(false, reason = "未配置保存位置")
-    })
+    private val transferCallbacks = TransferCallbacks()
+    private val fileManager: FileTransferManager = FileTransferManager(appContext, identity, store, transferCallbacks)
 
     /** Set by the host app to move a verified temp file into its library. */
     @Volatile var publishCallback: ((TransferTask, File) -> FileTransferManager.PublishResult)? = null
 
-    private val connections: LinkManager = LinkManager(appContext, identity, object : LinkManager.Host {
-        override fun onPhase(phase: ConnectionPhase, peer: BtPeer?) {
-            updateState {
-                it.copy(
-                    phase = phase,
-                    peer = if (phase == ConnectionPhase.CONNECTED) peer ?: it.peer else null,
-                    listening = connections.isListening,
-                    channels = if (connections.isListening) connections.describeChannels() else "",
-                )
-            }
-        }
-
-        override fun onFrame(connection: PeerConnection, frame: Frame) {
-            when (frame.type) {
-                MessageType.TEXT -> {
-                    val text = try {
-                        Messages.parseText(frame.payload)
-                    } catch (_: BtProtocolException) {
-                        return
-                    }
-                    synchronized(lastMessages) {
-                        lastMessages.addFirst(text)
-                        while (lastMessages.size > 30) lastMessages.removeLast()
-                    }
-                    notifyListeners { it.onTextMessage(text, connection.peer) }
-                }
-                MessageType.ERROR -> {
-                    notifyListeners { it.onNotice("对方报告错误：${Messages.parseError(frame.payload)}") }
-                }
-                MessageType.HELLO, MessageType.HELLO_ACK, MessageType.PING, MessageType.PONG -> Unit
-                else -> fileManager.onFrame(frame)
-            }
-        }
-
-        override fun onConnected(connection: PeerConnection) {
-            manualDisconnect = false
-            reconnectAttempts = 0
-            connections.setReconnecting(false)
-            reconnectFuture?.cancel(false)
-            reconnectFuture = null
-            lastPeerAddress = connection.peer.address
-            prefs.edit().putString("lastPeerAddress", connection.peer.address).apply()
-            fileManager.bind(connection)
-            updateState {
-                it.copy(
-                    phase = ConnectionPhase.CONNECTED,
-                    peer = connection.peer,
-                    listening = connections.isListening,
-                    lastError = null,
-                    channel = connection.channel.label,
-                    security = connection.security.label,
-                    channels = if (connections.isListening) connections.describeChannels() else it.channels,
-                )
-            }
-            notifyListeners {
-                it.onNotice(
-                    "已通过 ${connection.channel.label} 连接 ${connection.peer.name}（${connection.security.label}）",
-                )
-            }
-            fileManager.resumeQueuedSends()
-            if (!connection.encrypted && fileManager.hasPendingSends()) {
-                // 明文连接不自动续传：这属于用户没有授权过的降级。
-                notifyListeners { it.onNotice("当前是旧版未加密连接，未自动续传；需要时请手动继续发送") }
-            }
-        }
-
-        override fun onDisconnected(reason: String) {
-            fileManager.unbind()
-            updateState {
-                it.copy(
-                    phase = if (connections.isListening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE,
-                    peer = null,
-                    channel = null,
-                    security = null,
-                )
-            }
-            notifyListeners { it.onNotice(reason) }
-            scheduleReconnect()
-        }
-
-        override fun onError(message: String) {
-            updateState { it.copy(lastError = message, channel = null) }
-            notifyListeners { it.onNotice(message) }
-            if (connections.current == null) scheduleReconnect()
-        }
-
-        override fun onProgress(message: String) {
-            // Progress belongs in the status card, not in a toast for every channel.
-            updateState { it.copy(lastError = message) }
-        }
-
-        override fun canReplaceActive(): Boolean = !fileManager.hasActiveTransfer()
-
-        override fun onBleDevice(device: BtDeviceInfo) {
-            discovered[device.address] = device
-            notifyDevices()
-            val pending = pendingBleAddress
-            if (pending != null &&
-                (device.address.equals(pending, ignoreCase = true) ||
-                    device.name?.equals(pendingBleName ?: "", ignoreCase = true) == true)
-            ) {
-                pendingBleAddress = null
-                pendingBleName = null
-                connections.stopScan()
-                updateState { it.copy(scanning = false) }
-                if (pendingAutoConnect) {
-                    connections.connect(device)
-                } else {
-                    notice(describeText(device))
-                }
-                pendingAutoConnect = false
-            }
-        }
-    })
+    private val linkHost = LinkHost()
+    private val connections: LinkManager = LinkManager(appContext, identity, linkHost)
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -690,6 +578,154 @@ class BtEngine private constructor(context: Context) {
         fileManager.shutdown()
         connections.shutdown()
     }
+
+    /**
+     * FileTransferManager → BtEngine 的适配器：把任务/报价/通知转成引擎监听事件，
+     * 并保持“进行中的传输不允许被新连接替换”这一状态约束。
+     */
+    private inner class TransferCallbacks : FileTransferManager.Listener {
+        override fun onOffer(task: TransferTask) {
+            pendingOffers[task.id] = task
+            notifyListeners { it.onOffer(task) }
+            notifyTasks()
+        }
+
+        override fun onTaskChanged(task: TransferTask) {
+            notifyTasks()
+            connections.setTransferActive(fileManager.hasActiveTransfer())
+        }
+
+        override fun onTransferCompleted(task: TransferTask) {
+            notifyTasks()
+            notifyListeners { it.onNotice("已接收《${task.savedName ?: task.fileName}》") }
+        }
+
+        override fun onNotice(message: String) {
+            notifyListeners { it.onNotice(message) }
+        }
+
+        override fun publish(task: TransferTask, temp: File): FileTransferManager.PublishResult =
+            publishCallback?.invoke(task, temp) ?: FileTransferManager.PublishResult(false, reason = "未配置保存位置")
+        }
+
+    /**
+     * LinkManager → BtEngine 的适配器：连接阶段、数据帧、重连与 BLE 发现都只在
+     * 这里改变引擎状态，避免 BtEngine 直接实现底层回调接口。
+     */
+    private inner class LinkHost : LinkManager.Host {
+        override fun onPhase(phase: ConnectionPhase, peer: BtPeer?) {
+            updateState {
+                it.copy(
+                    phase = phase,
+                    peer = if (phase == ConnectionPhase.CONNECTED) peer ?: it.peer else null,
+                    listening = connections.isListening,
+                    channels = if (connections.isListening) connections.describeChannels() else "",
+                )
+            }
+        }
+
+        override fun onFrame(connection: PeerConnection, frame: Frame) {
+            when (frame.type) {
+                MessageType.TEXT -> {
+                    val text = try {
+                        Messages.parseText(frame.payload)
+                    } catch (_: BtProtocolException) {
+                        return
+                    }
+                    synchronized(lastMessages) {
+                        lastMessages.addFirst(text)
+                        while (lastMessages.size > 30) lastMessages.removeLast()
+                    }
+                    notifyListeners { it.onTextMessage(text, connection.peer) }
+                }
+                MessageType.ERROR -> {
+                    notifyListeners { it.onNotice("对方报告错误：${Messages.parseError(frame.payload)}") }
+                }
+                MessageType.HELLO, MessageType.HELLO_ACK, MessageType.PING, MessageType.PONG -> Unit
+                else -> fileManager.onFrame(frame)
+            }
+        }
+
+        override fun onConnected(connection: PeerConnection) {
+            manualDisconnect = false
+            reconnectAttempts = 0
+            connections.setReconnecting(false)
+            reconnectFuture?.cancel(false)
+            reconnectFuture = null
+            lastPeerAddress = connection.peer.address
+            prefs.edit().putString("lastPeerAddress", connection.peer.address).apply()
+            fileManager.bind(connection)
+            updateState {
+                it.copy(
+                    phase = ConnectionPhase.CONNECTED,
+                    peer = connection.peer,
+                    listening = connections.isListening,
+                    lastError = null,
+                    channel = connection.channel.label,
+                    security = connection.security.label,
+                    channels = if (connections.isListening) connections.describeChannels() else it.channels,
+                )
+            }
+            notifyListeners {
+                it.onNotice(
+                    "已通过 ${connection.channel.label} 连接 ${connection.peer.name}（${connection.security.label}）",
+                )
+            }
+            fileManager.resumeQueuedSends()
+            if (!connection.encrypted && fileManager.hasPendingSends()) {
+                // 明文连接不自动续传：这属于用户没有授权过的降级。
+                notifyListeners { it.onNotice("当前是旧版未加密连接，未自动续传；需要时请手动继续发送") }
+            }
+        }
+
+        override fun onDisconnected(reason: String) {
+            fileManager.unbind()
+            updateState {
+                it.copy(
+                    phase = if (connections.isListening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE,
+                    peer = null,
+                    channel = null,
+                    security = null,
+                )
+            }
+            notifyListeners { it.onNotice(reason) }
+            scheduleReconnect()
+        }
+
+        override fun onError(message: String) {
+            updateState { it.copy(lastError = message, channel = null) }
+            notifyListeners { it.onNotice(message) }
+            if (connections.current == null) scheduleReconnect()
+        }
+
+        override fun onProgress(message: String) {
+            // Progress belongs in the status card, not in a toast for every channel.
+            updateState { it.copy(lastError = message) }
+        }
+
+        override fun canReplaceActive(): Boolean = !fileManager.hasActiveTransfer()
+
+        override fun onBleDevice(device: BtDeviceInfo) {
+            discovered[device.address] = device
+            notifyDevices()
+            val pending = pendingBleAddress
+            if (pending != null &&
+                (device.address.equals(pending, ignoreCase = true) ||
+                    device.name?.equals(pendingBleName ?: "", ignoreCase = true) == true)
+            ) {
+                pendingBleAddress = null
+                pendingBleName = null
+                connections.stopScan()
+                updateState { it.copy(scanning = false) }
+                if (pendingAutoConnect) {
+                    connections.connect(device)
+                } else {
+                    notice(describeText(device))
+                }
+                pendingAutoConnect = false
+            }
+        }
+        }
 
     companion object {
         @Volatile private var instance: BtEngine? = null
