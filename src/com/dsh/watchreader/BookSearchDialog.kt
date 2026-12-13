@@ -34,14 +34,13 @@ import kotlin.math.roundToInt
 internal class BookSearchDialog private constructor(
     private val host: ScreenHost,
     private val reader: ReaderView,
-    private val source: Book,
 ) {
     private val colors = Ui.palette(host.appContext)
     private val d = Ui.unit(host.appContext)
     private val controlsContext = M3eControls.context(host)
     private val dialog = Dialog(host.appContext, android.R.style.Theme_DeviceDefault_NoActionBar)
     private val owner = ReaderModelStore()
-    private val model = owner.model { BookSearchViewModel(host.search, source.file().name) }
+    private val model = owner.model { BookSearchViewModel(reader.readingModel()) }
     private val render = LifecycleScope("book-search")
     private val closed = AtomicBoolean(false)
     private val input: TextInputEditText
@@ -220,8 +219,8 @@ internal class BookSearchDialog private constructor(
 
     companion object {
         @JvmStatic
-        internal fun show(host: ScreenHost, reader: ReaderView, book: Book) {
-            val search = BookSearchDialog(host, reader, book)
+        internal fun show(host: ScreenHost, reader: ReaderView) {
+            val search = BookSearchDialog(host, reader)
             try {
                 host.showBookSearch(search.dialog)
                 search.dialog.window?.setLayout(MATCH_PARENT, MATCH_PARENT)

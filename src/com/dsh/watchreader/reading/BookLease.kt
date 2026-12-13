@@ -151,6 +151,22 @@ internal class BookLease(
         return job
     }
 
+    /**
+     * 一次性使用：读取完成后立即请求关闭，并等待 close 真正完成。
+     *
+     * 搜索、字数统计、标题读取等“打开‑读完‑关闭”路径必须走这里，不能直接
+     * `Book.close()`：读取与关闭共享同一把锁，close 会等读取退出，避免句柄被
+     * 提前释放。取消/异常仍会先关书再向外传播。
+     */
+    suspend fun <T> use(block: suspend (Book) -> T): T {
+        try {
+            return withBook(block)
+        } finally {
+            release()
+            awaitClosed()
+        }
+    }
+
     /** 测试和调试用：等待 close 真正执行完毕。 */
     suspend fun awaitClosed() {
         closed.await()

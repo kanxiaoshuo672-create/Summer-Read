@@ -6,7 +6,6 @@ import com.dsh.watchreader.backup.ReadingBackupStore
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.BookImportStore
 import com.dsh.watchreader.repository.BookmarkStore
-import com.dsh.watchreader.repository.BookSearchStore
 import com.dsh.watchreader.repository.ShelfPreferencesStore
 import com.dsh.watchreader.repository.ReaderSettings
 import com.dsh.watchreader.repository.ReadingCollectionSource
@@ -16,7 +15,6 @@ import com.dsh.watchreader.repository.TransferBookStore
 import com.dsh.watchreader.viewmodel.BackupViewModel
 import com.dsh.watchreader.viewmodel.BookBookmarkViewModel
 import com.dsh.watchreader.viewmodel.BookDetailsViewModel
-import com.dsh.watchreader.viewmodel.BookSearchViewModel
 import com.dsh.watchreader.viewmodel.BookmarksViewModel
 import com.dsh.watchreader.viewmodel.ImportViewModel
 import com.dsh.watchreader.viewmodel.LibraryViewModel
@@ -36,7 +34,6 @@ internal interface ScreenHost {
     val currentScreen: Screen?
 
     val catalog: BookCatalog
-    val search: BookSearchStore
     val shelf: ShelfPreferencesStore
     val books: TransferBookStore
     val reading: ReadingStateStore
@@ -53,7 +50,6 @@ internal interface ScreenHost {
     fun bookBookmarksModel(name: String): BookBookmarkViewModel
     fun statsModel(): ReadingStatsViewModel
     fun bookDetailsModel(name: String): BookDetailsViewModel
-    fun bookSearchModel(name: String): BookSearchViewModel
     fun settingsModel(): SettingsViewModel
 
     // ---------------------------------------------------------------- 导航

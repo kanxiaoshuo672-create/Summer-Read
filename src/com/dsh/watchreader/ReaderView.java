@@ -170,6 +170,9 @@ public class ReaderView extends Screen {
 
     public int chapterIndex() { return model.getCurrent().getChapter(); }
 
+    /** 同包 UI（搜索、菜单字数）通过该访问器复用阅读页的 BookLease。 */
+    ReadingViewModel readingModel() { return model; }
+
     /** 阅读菜单用：跳到上一章/下一章并留在阅读页。 */
     void menuPrevChapter() { prevChapter(); }
 

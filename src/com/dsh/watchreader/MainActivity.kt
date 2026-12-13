@@ -36,7 +36,6 @@ import com.dsh.watchreader.viewmodel.BookmarksViewModel
 import com.dsh.watchreader.viewmodel.BookBookmarkViewModel
 import com.dsh.watchreader.viewmodel.ReadingStatsViewModel
 import com.dsh.watchreader.viewmodel.BookDetailsViewModel
-import com.dsh.watchreader.viewmodel.BookSearchViewModel
 import com.dsh.watchreader.viewmodel.ImportViewModel
 import com.dsh.watchreader.viewmodel.ReaderHostViewModel
 import com.dsh.watchreader.viewmodel.ReaderHostViewModel.OpenState
@@ -63,7 +62,6 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     override val appContext: Context get() = this
     override val currentScreen: Screen? get() = screen
     override val catalog get() = repository.catalog
-    override val search get() = repository.catalog
     override val shelf get() = repository.shelf
     override val books get() = repository.catalog
     override val reading get() = repository.reading
@@ -91,7 +89,6 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     override fun bookDetailsModel(name: String) = model {
         BookDetailsViewModel(repository.catalog, repository.collections, name)
     }
-    override fun bookSearchModel(name: String) = model { BookSearchViewModel(repository.catalog, name) }
     override fun settingsModel() = model { SettingsViewModel(SettingsRepository.get(this)) }
     /**
      * Activity 级 UI 作用域：只承载 openState 收集这类主线程任务，onDestroy 统一取消。

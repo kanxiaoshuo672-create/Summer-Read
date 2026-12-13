@@ -18,8 +18,10 @@ import com.dsh.watchreader.data.preferences.ShelfDataStore
 import com.dsh.watchreader.data.preferences.WordCountDataStore
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.engine.ReadingEngine
+import com.dsh.watchreader.reading.BookLease
 import com.dsh.watchreader.EpubBook
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.IOException
@@ -41,15 +43,13 @@ internal class CatalogRepository(
     }
 
     override fun countWords(name: String): Long? = try {
-        val book = openBook(name)
-        try {
+        // 一次性打开版权：读取与关闭都经过 BookLease.use，close 会等字数统计退出锁。
+        withOneShotBook(openBook(name)) { book ->
             if (book is EpubBook) {
                 countEpubWords(book)
             } else {
                 book.charCount().also { cacheWordCount(name, it) }
             }
-        } finally {
-            book.close()
         }
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -86,14 +86,10 @@ internal class CatalogRepository(
         wordCounts.write(name, "${file.length()}|${file.lastModified()}|$count")
     }
 
-    override fun epubTitle(name: String): String? {
-        val book = openBook(name)
-        return try {
+    override fun epubTitle(name: String): String? =
+        withOneShotBook(openBook(name)) { book ->
             book.title().trim { it <= ' ' }.takeIf { it.isNotEmpty() }
-        } finally {
-            book.close()
         }
-    }
 
     override fun bookSeconds(name: String): Int = reading.bookSeconds(name)
 
@@ -104,14 +100,10 @@ internal class CatalogRepository(
 
     override fun openBook(name: String) = ReadingEngine.open(files.bookFile(name) ?: throw FileNotFoundException(name))
 
-    override fun searchBook(name: String, query: String): List<BookSearch.Result> {
-        val book = openBook(name)
-        return try {
+    override fun searchBook(name: String, query: String): List<BookSearch.Result> =
+        withOneShotBook(openBook(name)) { book ->
             BookSearch.search(book, query) { Thread.currentThread().isInterrupted }
-        } finally {
-            book.close()
         }
-    }
 
     override fun setPinned(name: String, pinned: Boolean) = shelfData.setPinned(name, pinned)
 
@@ -264,3 +256,10 @@ private class WordCountRecord(
 /** 每算完这么多章把断点写一次；中断最多丢这个数量的进度。 */
 private const val WORD_COUNT_SAVE_CHAPTERS = 8
 
+
+/**
+ * 一次性书籍读取：所有权交给 BookLease，读取结束（含取消/异常）后释放并等待
+ * close 完成，调用方不能再自行 close。
+ */
+private fun <T> withOneShotBook(book: com.dsh.watchreader.Book, block: (com.dsh.watchreader.Book) -> T): T =
+    runBlocking { BookLease(book).use { block(it) } }

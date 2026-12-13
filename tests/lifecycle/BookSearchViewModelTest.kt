@@ -1,7 +1,6 @@
 package com.dsh.watchreader.viewmodel
 
 import com.dsh.watchreader.BookSearch
-import com.dsh.watchreader.repository.BookSearchStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
@@ -19,9 +18,9 @@ class BookSearchViewModelTest {
 
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private class FakeStore(var fail: Boolean = false) : BookSearchStore {
+    private class FakeSource(var fail: Boolean = false) : BookSearchSource {
         var calls = 0
-        override fun searchBook(name: String, query: String): List<BookSearch.Result> {
+        override suspend fun searchBook(query: String, cancelled: BookSearch.Cancelled): List<BookSearch.Result> {
             calls++
             if (fail) throw IllegalStateException("broken index")
             return listOf(BookSearch.Result(1, 2, query.length, "标题", "片段"))
@@ -30,7 +29,7 @@ class BookSearchViewModelTest {
 
     @Test
     fun initialAndEmptyQueryStatesAreStable() {
-        val model = BookSearchViewModel(FakeStore(), "a.txt")
+        val model = BookSearchViewModel(FakeSource())
         assertEquals("输入关键词，搜索当前书籍", model.state.value.message)
         model.search("   ", debounce = false)
         assertEquals(emptyList<BookSearch.Result>(), model.state.value.results)
@@ -38,8 +37,8 @@ class BookSearchViewModelTest {
 
     @Test
     fun searchPublishesResultsAndMessage() = runBlocking {
-        val store = FakeStore()
-        val model = BookSearchViewModel(store, "a.txt")
+        val store = FakeSource()
+        val model = BookSearchViewModel(store)
         model.search("夏天", debounce = false)
         val deadline = System.currentTimeMillis() + 5_000
         while (model.state.value.results.isEmpty() && System.currentTimeMillis() < deadline) Thread.sleep(5)
@@ -50,7 +49,7 @@ class BookSearchViewModelTest {
 
     @Test
     fun failureIsRepresentedInStateInsteadOfThrowing() = runBlocking {
-        val model = BookSearchViewModel(FakeStore(fail = true), "a.txt")
+        val model = BookSearchViewModel(FakeSource(fail = true))
         model.search("夏天", debounce = false)
         val deadline = System.currentTimeMillis() + 5_000
         while (model.state.value.message == "正在搜索…" && System.currentTimeMillis() < deadline) Thread.sleep(5)
@@ -60,8 +59,8 @@ class BookSearchViewModelTest {
 
     @Test
     fun clearingQueryCancelsPendingSearch() {
-        val store = FakeStore()
-        val model = BookSearchViewModel(store, "a.txt")
+        val store = FakeSource()
+        val model = BookSearchViewModel(store)
         model.search("夏天", debounce = true)
         model.search("", debounce = false)
         assertEquals(0, store.calls)
@@ -70,8 +69,8 @@ class BookSearchViewModelTest {
 
     @Test
     fun repeatedQueryKeepsLatestState() = runBlocking {
-        val store = FakeStore()
-        val model = BookSearchViewModel(store, "a.txt")
+        val store = FakeSource()
+        val model = BookSearchViewModel(store)
         model.search("夏", debounce = false)
         // 第一次搜索在 IO 线程启动后才发起第二次，避免测试依赖“IO 任务是否已经
         // 抢到调度”的偶然时序；断言仍然是两次调用且只保留最新结果。

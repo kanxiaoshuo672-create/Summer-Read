@@ -3,6 +3,7 @@ package com.dsh.watchreader.reading
 import android.graphics.Bitmap
 import com.dsh.watchreader.Block
 import com.dsh.watchreader.Book
+import com.dsh.watchreader.BookSearch
 import com.dsh.watchreader.Chapter
 import com.dsh.watchreader.diagnostics.AppLog
 import kotlinx.coroutines.CompletableDeferred
@@ -19,6 +20,8 @@ import org.junit.Assert.fail
 import org.junit.Test
 import java.io.File
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -26,6 +29,8 @@ class BookLeaseTest {
     private class FakeBook(
         private val failClose: Boolean = false,
         private var transientFailures: Int = 0,
+        private val chapterGate: CountDownLatch? = null,
+        private val chapterRelease: CountDownLatch? = null,
     ) : Book {
         val closeCount = AtomicInteger()
         val closed = AtomicBoolean()
@@ -35,7 +40,14 @@ class BookLeaseTest {
         override fun file() = File("a.txt")
         override fun chapterCount() = 1
         override fun chapterTitle(index: Int) = "第一章"
-        override fun chapter(index: Int) = Chapter()
+        override fun chapter(index: Int): Chapter {
+            chapterGate?.countDown()
+            chapterRelease?.await(5, TimeUnit.SECONDS)
+            return Chapter().apply {
+                blocks.add(Block.text("夏天到了"))
+                chars = 4
+            }
+        }
         override fun image(path: String?, targetWidth: Int): Bitmap? = null
         override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int) = 0
         override fun charCount() = 0L
@@ -130,6 +142,38 @@ class BookLeaseTest {
 
         assertEquals(1, book.closeCount.get())
         assertTrue(book.closed.get())
+    }
+
+    @Test
+    fun searchHoldsTheLeaseUntilAllChaptersAreRead() = runBlocking {
+        val entered = CountDownLatch(1)
+        val allow = CountDownLatch(1)
+        val book = FakeBook(chapterGate = entered, chapterRelease = allow)
+        val lease = BookLease(book)
+        val search = launch(Dispatchers.Default) {
+            lease.withBook { BookSearch.search(it, "夏天", null) }
+        }
+        assertTrue("search must enter chapter read", entered.await(5, TimeUnit.SECONDS))
+
+        lease.release()
+        delay(150)
+        assertFalse("close must wait for the in-flight search", book.closed.get())
+
+        allow.countDown()
+        search.join()
+        withTimeout(5_000) { lease.awaitClosed() }
+        assertTrue(book.closed.get())
+        assertEquals(1, book.closeCount.get())
+    }
+
+    @Test
+    fun oneShotUseClosesTheBookBeforeReturning() = runBlocking {
+        val book = FakeBook()
+        val lease = BookLease(book)
+        val count = lease.use { it.charCount() }
+        assertEquals(0L, count)
+        assertTrue("use must await close", book.closed.get())
+        assertEquals(1, book.closeCount.get())
     }
 
     @Test

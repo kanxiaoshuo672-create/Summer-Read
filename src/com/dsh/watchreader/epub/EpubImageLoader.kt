@@ -3,6 +3,7 @@ package com.dsh.watchreader.epub
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
+import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.epubImageSampleSize
 import java.util.concurrent.CancellationException
 
@@ -18,6 +19,7 @@ import java.util.concurrent.CancellationException
  */
 internal class EpubImageLoader(private val archive: EpubArchive) {
     private companion object {
+        const val TAG = "EpubImage"
         const val IMAGE_CACHE_BYTES = 2 * 1024 * 1024
         const val MAX_BUFFERED_IMAGE_BYTES = 4L * 1024 * 1024
     }
@@ -30,14 +32,20 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
     fun decode(path: String, width: Int, height: Int, maxPixels: Int): Bitmap? {
         val key = ImageKey(path, width.coerceAtLeast(1), height.coerceAtLeast(1), maxPixels)
         cache().get(key)?.let { return it }
-        val size = archive.size(path)
-        val bitmap = if (size in 1..MAX_BUFFERED_IMAGE_BYTES) {
-            decodeFromBytes(key)
-        } else {
-            decodeFromStream(key)
+        // 解码失败不能杀掉阅读进程：OOM 时清空图片缓存、按缺图降级；取消异常照常
+        // 透传，避免把“用户切书/退出”误判成图片损坏。
+        val bitmap = ImageDecodeSafety.run(TAG) {
+            val size = archive.size(path)
+            val decoded = if (size in 1..MAX_BUFFERED_IMAGE_BYTES) {
+                decodeFromBytes(key)
+            } else {
+                decodeFromStream(key)
+            }
+            checkInterrupted()
+            if (decoded != null && decoded.allocationByteCount <= IMAGE_CACHE_BYTES) cache().put(key, decoded)
+            decoded
         }
-        checkInterrupted()
-        if (bitmap != null && bitmap.allocationByteCount <= IMAGE_CACHE_BYTES) cache().put(key, bitmap)
+        if (bitmap == null) evictAll()
         return bitmap
     }
 
@@ -70,8 +78,14 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
 
     @Synchronized
     fun clear() {
-        images?.evictAll()
+        evictAll()
         images = null
+    }
+
+    /** OOM 后主动腾出 2 MiB 缓存；后续图片重新解码，而不是继续撞内存上限。 */
+    @Synchronized
+    private fun evictAll() {
+        images?.evictAll()
     }
 
     private fun cache(): LruCache<ImageKey, Bitmap> = images ?: object : LruCache<ImageKey, Bitmap>(IMAGE_CACHE_BYTES) {
@@ -83,4 +97,20 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
             throw CancellationException("EPUB decode cancelled")
         }
     }
+}
+
+/**
+ * 图片解码的安全边界：只吞 [OutOfMemoryError]，其余异常交给调用方；取消异常必须
+ * 透传。独立成对象是为了在 Host JVM 上也能用假解码器验证降级行为。
+ */
+internal object ImageDecodeSafety {
+    fun <T> run(tag: String, block: () -> T?): T? =
+        try {
+            block()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (oom: OutOfMemoryError) {
+            AppLog.w(tag, "image decode out of memory; falling back to placeholder")
+            null
+        }
 }

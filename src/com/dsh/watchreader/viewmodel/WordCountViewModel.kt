@@ -2,36 +2,37 @@ package com.dsh.watchreader.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.dsh.watchreader.Book
 import com.dsh.watchreader.repository.BookCatalog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** 阅读菜单里的全书字数：先读缓存，没统计过就用当前已打开的书籍补一次。 */
+/**
+ * 阅读菜单里的全书字数：先读缓存，没统计过就在阅读页的 BookLease 内补一次。
+ *
+ * 不能直接持有打开中的 [book] 调 charCount()：那会绕过租约锁，与排版/切书并发
+ * 时可能碰到已关闭的 ZIP 句柄。所有读取都经 ReadingViewModel 转发。
+ */
 internal class BookWordCountViewModel(
     private val catalog: BookCatalog,
-    private val book: Book,
+    private val reader: ReadingViewModel,
 ) : ViewModel() {
+    private val name = reader.bookName()
     private val mutableState = MutableStateFlow<Long?>(null)
     val wordCount = mutableState.asStateFlow()
 
     init {
         viewModelScope.launch {
-            val name = book.file().name
             val cached = withContext(Dispatchers.IO) { catalog.cachedWordCount(name) }
             if (cached != null) {
                 mutableState.value = cached
                 return@launch
             }
             val count = try {
-                withTimeoutOrNull(TIMEOUT_MS) {
-                    runInterruptible(Dispatchers.IO) { book.charCount() }
-                }
+                withTimeoutOrNull(TIMEOUT_MS) { reader.countWords() }
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {

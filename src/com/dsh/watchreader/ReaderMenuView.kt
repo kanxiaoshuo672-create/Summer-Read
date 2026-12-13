@@ -39,7 +39,7 @@ internal open class ReaderMenuView(
 
     private var autoOn = initialAuto
     private val settingsModel = screenModel { host.settingsModel() }
-    private val wordCountModel = screenModel { BookWordCountViewModel(host.catalog, book) }
+    private val wordCountModel = screenModel { BookWordCountViewModel(host.catalog, reader.readingModel()) }
     internal val autoOnReturn get() = autoOn
     private val bookmarkCount = reader.bookmarkCount()
 
@@ -401,7 +401,7 @@ internal open class ReaderMenuView(
 
     private fun activate(type: Int) {
         when (type) {
-            SEARCH -> BookSearchDialog.show(host, reader, book)
+            SEARCH -> BookSearchDialog.show(host, reader)
             ORIGIN -> {
                 reader.returnToBookmarkOrigin()
                 Haptics.click(context)

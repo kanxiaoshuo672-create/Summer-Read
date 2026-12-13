@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import com.dsh.watchreader.Book
+import com.dsh.watchreader.BookSearch
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.data.preferences.SettingsDataStore
 import com.dsh.watchreader.diagnostics.AppLog
@@ -36,7 +37,7 @@ internal class ReadingViewModel(
     initialChapter: Int,
     initialOffset: Int,
     private val session: ReaderSessionCoordinator,
-) : ViewModel(), ReadingSessionCheckpoint {
+) : ViewModel(), ReadingSessionCheckpoint, BookSearchSource {
     data class State(val chapter: Int, val offset: Int, val auto: Boolean = false)
 
     private val name = book.file().name
@@ -91,6 +92,22 @@ internal class ReadingViewModel(
     }
 
     private data class SearchHighlight(val chapter: Int, val offset: Int, val length: Int)
+
+    /** 阅读页内搜索：复用唯一 [BookLease]，不会在切书/关闭时绕过所有权。 */
+    override suspend fun searchBook(query: String, cancelled: BookSearch.Cancelled): List<BookSearch.Result> =
+        lease.withBook { book ->
+            // 锁内切到 IO 并保持可中断：搜索被取消时不会继续霸占租约锁。
+            withContext(Dispatchers.IO) {
+                runInterruptible { BookSearch.search(book, query, cancelled) }
+            }
+        }
+
+    /** 阅读菜单字数：同样在阅读所有权锁内读取，避免与排版/关闭并发。 */
+    suspend fun countWords(): Long = lease.withBook { book ->
+        withContext(Dispatchers.IO) { runInterruptible { book.charCount() } }
+    }
+
+    fun bookName(): String = name
 
     fun beginReading() {
         // 旧版本没有每段进度，先把开卷位置作为基线，避免第一次结算把已读部分算进今天。

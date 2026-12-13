@@ -6,6 +6,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.epub.EpubArchive
 import com.dsh.watchreader.epub.EpubContentParser
@@ -17,6 +18,7 @@ import com.dsh.watchreader.epub.EpubPackageParser
 import com.dsh.watchreader.epub.EpubPathResolver
 import com.dsh.watchreader.epub.EpubTextCounter
 import com.dsh.watchreader.engine.PositionMapper
+import com.dsh.watchreader.reading.SingleFlight
 
 /** EPUB2/3 协调器：容器 → OPF/spine → 目录 → 章节/图片/字数；具体解析在 epub 包。 */
 open class EpubBook @Throws(IOException::class) constructor(private val file: File) : Book {
@@ -42,6 +44,11 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Chapter>?): Boolean =
             size > CHAPTER_CACHE_SIZE
     }
+
+    // Single-flight：同一章同时被搜索、排版、字数统计等多个线程请求时只解析一次，
+    // 其他线程等待同一个结果。等待者不持有 ZIP 流，也不会重复解压 XHTML。
+    private val inFlight = SingleFlight<Int, Chapter>()
+    private val chapterParses = AtomicInteger()
 
     internal fun imagePixelBudget(imageCount: Int): Int =
         minOf(MAX_IMAGE_PIXELS, maxOf(MIN_IMAGE_PIXELS, CHAPTER_IMAGE_PIXELS / imageCount.coerceAtLeast(1)))
@@ -153,6 +160,19 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         }
         val clamped = index.coerceIn(0, spine.lastIndex)
         synchronized(chapterCache) { chapterCache[clamped] }?.let { return it }
+
+        return inFlight.run(clamped) {
+            chapterParses.incrementAndGet()
+            val chapter = parseChapter(clamped)
+            // 先发布缓存再唤醒等待者：等待者返回后再次请求会直接命中。
+            if (chapter.chars <= MAX_CACHED_CHAPTER_CHARS) {
+                synchronized(chapterCache) { chapterCache[clamped] = chapter }
+            }
+            chapter
+        }
+    }
+
+    private fun parseChapter(clamped: Int): Chapter {
         val chapter = Chapter()
         chapter.title = chapterTitle(clamped)
         val item = spine[clamped]
@@ -174,12 +194,11 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             chapter.error = "章节资源缺失"
         }
         checkChapterInterrupted()
-        // 超长章节（整本书塞进单个 XHTML）不缓存，避免把几百 KB 的块常驻内存。
-        if (chapter.chars <= MAX_CACHED_CHAPTER_CHARS) {
-            synchronized(chapterCache) { chapterCache[clamped] = chapter }
-        }
         return chapter
     }
+
+    /** 仅测试/诊断使用：统计真正进入解析的章节次数。 */
+    internal fun chapterParseCount(): Int = chapterParses.get()
 
     override fun image(path: String?, targetWidth: Int): Bitmap? {
         return image(path ?: return null, targetWidth, Int.MAX_VALUE)
@@ -247,6 +266,7 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             content.clearCache()
             images.clear()
             synchronized(chapterCache) { chapterCache.clear() }
+            inFlight.clear()
         }
     }
 

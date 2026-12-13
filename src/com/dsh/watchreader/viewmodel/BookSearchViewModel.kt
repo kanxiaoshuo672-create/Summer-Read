@@ -4,7 +4,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dsh.watchreader.BookSearch
 import com.dsh.watchreader.diagnostics.AppLog
-import com.dsh.watchreader.repository.BookSearchStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -12,9 +11,18 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
 
-internal class BookSearchViewModel(private val repository: BookSearchStore, private val name: String) : ViewModel() {
+/**
+ * 书内搜索的数据源。
+ *
+ * 阅读页直接复用 ReadingViewModel 的 BookLease，因此搜索、排版、切书和关闭
+ * 共用同一把书锁；一次性打开路径（书架等）也必须通过 BookLease.use 实现。
+ */
+internal fun interface BookSearchSource {
+    suspend fun searchBook(query: String, cancelled: BookSearch.Cancelled): List<BookSearch.Result>
+}
+
+internal class BookSearchViewModel(private val source: BookSearchSource) : ViewModel() {
     data class State(val message: String = "输入关键词，搜索当前书籍", val results: List<BookSearch.Result> = emptyList())
 
     private var searchJob: Job? = null
@@ -35,7 +43,9 @@ internal class BookSearchViewModel(private val repository: BookSearchStore, priv
             }
             mutableState.value = State("正在搜索…")
             try {
-                val results = runInterruptible(Dispatchers.IO) { repository.searchBook(name, query) }
+                val results = source.searchBook(query) {
+                    Thread.currentThread().isInterrupted
+                }
                 val message = when {
                     results.isEmpty() -> "未找到匹配内容"
                     results.size >= BookSearch.LIMIT -> "已显示前 ${BookSearch.LIMIT} 条，请细化关键词"
@@ -50,5 +60,4 @@ internal class BookSearchViewModel(private val repository: BookSearchStore, priv
             }
         }
     }
-
 }
