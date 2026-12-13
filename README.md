@@ -7,6 +7,9 @@
 [docs/9.3.2-architecture.md](docs/9.3.2-architecture.md) 和
 [docs/9.3.2-engine-report.md](docs/9.3.2-engine-report.md)。
 
+> 提交历史：早期提交记录过于混乱，之前的 `main` 历史不再保留；从 9.3.2 起
+> 正常保留提交历史，不再重写 `main`，版本仍以 tag 和 Releases 为准。
+
 ## 功能
 
 - TXT：UTF-8 / UTF-8 BOM / GB18030 / UTF-16LE/BE 自动识别，32 MiB 上限
@@ -104,7 +107,7 @@ BLE L2CAP / GATT。
 ## 开发约定
 
 - 正式包一律用裁剪构建 `assembleStandardRelease`，不要发布未裁剪大包。
-- `main` 只保存最新代码快照，每次发版重写；历史以 tag 和 Releases 为准。
+- 从 9.3.2 起保留 `main` 的提交历史，不再每次发版重写；此前历史因过于混乱未保留，版本变化以 tag 和 Releases 为准。
 - 阅读进度持久化格式保持 `(chapter, offset, percent)`；改坐标口径必须同时提供旧数据
   兼容方案和回归测试。
 - 不修改备份/蓝牙协议字段、UUID、分块/ACK 语义，除非单独升级格式版本。
