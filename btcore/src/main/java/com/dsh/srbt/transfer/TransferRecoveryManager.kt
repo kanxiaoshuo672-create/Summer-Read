@@ -20,6 +20,13 @@ internal object TransferRecoveryManager {
         IGNORE,
     }
 
+    /**
+     * 可删除的任务状态：完成、失败或取消。进行中/可续传任务必须先取消，
+     * 避免删除记录后后台会话继续写同名临时文件。
+     */
+    fun canDelete(state: TaskState): Boolean =
+        state == TaskState.COMPLETED || state == TaskState.FAILED || state == TaskState.CANCELLED
+
     /** 有资格自动续传的发送任务：已排队或已中断，且方向为发送。 */
     fun resumableSends(tasks: List<TransferTask>): List<TransferTask> = tasks.filter {
         it.direction == TaskDirection.SEND &&

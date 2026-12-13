@@ -244,6 +244,10 @@ class MainActivity : ComponentActivity() {
         engine.describeBle(device.address)
     }
 
+    fun deleteTask(taskId: String) {
+        if (!engine.deleteTask(taskId)) toast("进行中的任务请先取消")
+    }
+
     fun sendMessage(text: String): Boolean {
         val sent = engine.sendText(text)
         if (!sent) toast("尚未连接手表")

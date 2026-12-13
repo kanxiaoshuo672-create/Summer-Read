@@ -17,6 +17,7 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.imports.TransferHubView
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.M3eControls
 import com.dsh.watchreader.imports.transferButton
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -216,7 +217,7 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
 
     private fun showOffer(task: TransferTask) {
         if (host.currentScreen !== this || offerDialog?.isShowing == true) return
-        offerDialog = AlertDialog.Builder(context)
+        offerDialog = AlertDialog.Builder(M3eControls.context(host))
             .setTitle("接收文件")
             .setMessage("${task.fileName}\n${BtUtil.formatBytes(task.size)} · 来自 ${task.peerName.ifBlank { "手机" }}")
             .setPositiveButton("接收") { _, _ -> engine.acceptOffer(task.id) }

@@ -253,6 +253,22 @@ class FileTransferManager(
         }
     }
 
+    /**
+     * 从传输列表删除已结束的任务记录（完成/失败/取消）。
+     *
+     * 只删记录和发送侧临时缓存，不删除用户书库里的源书，也不删除接收完成后的
+     * 已发布文件；进行中的任务必须先取消。
+     */
+    fun deleteTask(taskId: String): Boolean {
+        val task = store.get(taskId) ?: return false
+        if (!TransferRecoveryManager.canDelete(task.state)) return false
+        sender.forget(taskId)
+        sessionRegistry.removeReceive(taskId)?.let { runCatching { it.channel.close() } }
+        deleteSendCache(task)
+        store.remove(taskId)
+        return true
+    }
+
     fun pauseTask(taskId: String) {
         val task = store.get(taskId) ?: return
         if (task.state != TaskState.TRANSFERRING && task.state != TaskState.WAITING_ACCEPT) return

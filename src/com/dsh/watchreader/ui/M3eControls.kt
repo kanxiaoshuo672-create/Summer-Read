@@ -54,6 +54,23 @@ internal object M3eControls {
         }
     }
 
+    /** 语义色版本：传书/蓝牙页面与服务页共用同一套 M3E 按钮外观。 */
+    @JvmStatic
+    fun button(
+        host: ScreenHost,
+        title: CharSequence,
+        backgroundRole: Int,
+        textRole: Int,
+        onClick: View.OnClickListener,
+    ): MaterialButton {
+        val colors = Ui.palette(host.appContext)
+        return button(host, title, onClick).apply {
+            backgroundTintList = ColorStateList.valueOf(colors[backgroundRole])
+            setTextColor(colors[textRole])
+            rippleColor = ColorStateList.valueOf(Ui.withAlpha(colors[textRole], 40))
+        }
+    }
+
     /**
      * M3E 指示开关：设置页和阅读菜单共用同一个自绘开关，拇指内是状态图标
      * （选中勾、未选中叉，图标取轨道色，像从拇指上镂空出来），颜色跟随当前主题。

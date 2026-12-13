@@ -560,6 +560,10 @@ private fun TransfersPage(activity: MainActivity) {
 
 @Composable
 private fun TaskCard(activity: MainActivity, task: TransferTask) {
+    var confirmDelete by remember(task.id) { mutableStateOf(false) }
+    val canDelete = task.state == TaskState.COMPLETED ||
+        task.state == TaskState.FAILED ||
+        task.state == TaskState.CANCELLED
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -630,6 +634,11 @@ private fun TaskCard(activity: MainActivity, task: TransferTask) {
                         Text("取消", color = MaterialTheme.colorScheme.error)
                     }
                 }
+                if (canDelete) {
+                    TextButton(onClick = { confirmDelete = true }) {
+                        Text("删除", color = MaterialTheme.colorScheme.error)
+                    }
+                }
             }
             if (task.state == TaskState.COMPLETED && task.direction == TaskDirection.RECEIVE) {
                 Text(
@@ -640,7 +649,34 @@ private fun TaskCard(activity: MainActivity, task: TransferTask) {
             }
         }
     }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("删除这条传输记录？") },
+            text = {
+                Text(
+                    if (task.direction == TaskDirection.RECEIVE && task.state == TaskState.COMPLETED) {
+                        "只从列表删除记录，已保存到下载目录的文件不会被删除。"
+                    } else {
+                        "只删除列表记录，不会删除书库中的源书籍。"
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        activity.deleteTask(task.id)
+                    },
+                ) { Text("删除", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("取消") }
+            },
+        )
+    }
 }
+
 
 @Composable
 private fun SettingsPage(activity: MainActivity) {

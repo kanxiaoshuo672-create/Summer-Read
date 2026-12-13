@@ -145,6 +145,29 @@ class TaskStoreTest {
     }
 
     @Test
+    fun removeDropsTheRecordAndItsTempFile() {
+        val store = TaskStore(context)
+        val id = UUID.randomUUID().toString()
+        store.upsert(
+            TransferTask(
+                id = id,
+                direction = TaskDirection.RECEIVE,
+                peerId = "peer",
+                peerName = "Phone",
+                fileName = "book.txt",
+                size = 10,
+                sha256 = "",
+                state = TaskState.CANCELLED,
+            ),
+        )
+        val temp = store.tempFile(id).apply { writeBytes(ByteArray(4)) }
+        store.remove(id)
+        assertNull(store.get(id))
+        assertTrue(!temp.exists())
+        assertNull(TaskStore(context).get(id))
+    }
+
+    @Test
     fun corruptRegistryDoesNotCrashAndIsPreserved() {
         dir.resolve("bt-tasks.json").writeText("{not json")
         val store = TaskStore(context)

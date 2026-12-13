@@ -17,6 +17,7 @@ import com.dsh.srbt.BtEngine
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.M3eControls
 import com.dsh.watchreader.imports.transferButton
 import kotlin.math.abs
 
@@ -203,7 +204,7 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
             host.requestBtPermissions()
             return
         }
-        AlertDialog.Builder(context)
+        AlertDialog.Builder(M3eControls.context(host))
             .setTitle(if (device.bonded) "连接设备" else "配对设备")
             .setMessage("${device.displayName}\n${device.address}")
             .setPositiveButton(if (device.bonded) "连接" else "配对") { _, _ -> doConnect(device) }

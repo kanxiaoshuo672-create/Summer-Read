@@ -421,6 +421,14 @@ class BtEngine private constructor(context: Context) {
 
     fun cancelTask(taskId: String) = fileManager.cancelTask(taskId)
 
+    /** 删除一条已结束的传输记录；进行中的任务返回 false。 */
+    fun deleteTask(taskId: String): Boolean {
+        if (!fileManager.deleteTask(taskId)) return false
+        pendingOffers.remove(taskId)
+        notifyTasks()
+        return true
+    }
+
     fun pauseTask(taskId: String) = fileManager.pauseTask(taskId)
 
     fun retryTask(taskId: String) = fileManager.retryTask(taskId)

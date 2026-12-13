@@ -5,6 +5,7 @@ import com.dsh.srbt.model.TaskState
 import com.dsh.srbt.model.TransferTask
 import com.dsh.srbt.transfer.TransferRecoveryManager
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -71,6 +72,19 @@ class TransferRecoveryManagerTest {
             TransferRecoveryManager.RetryAction.FAIL_NOT_PREPARED,
             TransferRecoveryManager.retryAction(task(size = -1), sourceAvailable = true),
         )
+    }
+
+    @Test
+    fun onlyFinishedTasksCanBeDeleted() {
+        listOf(TaskState.COMPLETED, TaskState.FAILED, TaskState.CANCELLED).forEach {
+            assertTrue("$it should be deletable", TransferRecoveryManager.canDelete(it))
+        }
+        listOf(
+            TaskState.PREPARING, TaskState.QUEUED, TaskState.WAITING_ACCEPT, TaskState.TRANSFERRING,
+            TaskState.PAUSED, TaskState.INTERRUPTED,
+        ).forEach {
+            assertFalse("$it must be cancelled first", TransferRecoveryManager.canDelete(it))
+        }
     }
 
     @Test

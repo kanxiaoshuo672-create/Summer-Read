@@ -12,7 +12,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
-import com.google.android.material.R as MaterialR
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.progressindicator.LinearProgressIndicator
 
@@ -26,12 +25,8 @@ internal fun Screen.transferButton(
 ): MaterialButton {
     val palette = Ui.palette(host.appContext)
     val states = arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf())
-    val style = if (backgroundRole == Ui.C_PRIMARY) MaterialR.attr.materialButtonStyle
-        else MaterialR.attr.materialButtonTonalStyle
-    return MaterialButton(M3eControls.context(host), null, style).apply {
-        text = label
-        setAllCaps(false)
-        setOnClickListener { onClick() }
+    // 所有传书/蓝牙页面都从 M3E 工厂取按钮，不再各自使用 MaterialButton 默认样式。
+    return M3eControls.button(host, label, backgroundRole, textRole) { onClick() }.apply {
         insetTop = 0
         insetBottom = 0
         includeFontPadding = false
@@ -39,7 +34,6 @@ internal fun Screen.transferButton(
         ellipsize = TextUtils.TruncateAt.END
         backgroundTintList = ColorStateList(states, intArrayOf(palette[Ui.C_SURFACE_HIGH], palette[backgroundRole]))
         setTextColor(ColorStateList(states, intArrayOf(palette[Ui.C_ON_SURFACE_VARIANT], palette[textRole])))
-        rippleColor = ColorStateList.valueOf(Ui.withAlpha(palette[textRole], 40))
         this@transferButton.addView(this, FrameLayout.LayoutParams(0, 0))
     }
 }
