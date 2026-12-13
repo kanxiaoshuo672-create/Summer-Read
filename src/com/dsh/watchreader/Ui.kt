@@ -250,6 +250,16 @@ class Ui private constructor() {
         }
 
         private val SCROLL_FADE = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var scrollTopShader: LinearGradient? = null
+        private var scrollTopBg = 0
+        private var scrollTopAlpha = -1
+        private var scrollTopFrom = Float.NaN
+        private var scrollTopTo = Float.NaN
+        private var scrollBottomShader: LinearGradient? = null
+        private var scrollBottomBg = 0
+        private var scrollBottomAlpha = -1
+        private var scrollBottomFrom = Float.NaN
+        private var scrollBottomTo = Float.NaN
 
         /** 顶部/底部滚动边缘渐隐（透明度遮罩，不是实时模糊），随滚动距离渐入。 */
         @JvmStatic
@@ -262,22 +272,42 @@ class Ui private constructor() {
             val bottomA = if (maxScroll <= 0 || scroll >= maxScroll - 0.5f) 0f else Math.min(1f, (maxScroll - scroll) / edge)
             if (topA > 0.01f) {
                 val a = (255 * topA).toInt()
-                SCROLL_FADE.setShader(LinearGradient(
-                    0f, top, 0f, top + edge,
-                    intArrayOf(withAlpha(bg, a), withAlpha(bg, (a * 0.55f).toInt()), withAlpha(bg, 0)),
-                    floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP,
-                ))
-                c!!.drawRect(left, top, right, Math.min(bottom, top + edge), SCROLL_FADE)
+                val to = top + edge
+                if (scrollTopShader == null || scrollTopBg != bg || scrollTopAlpha != a ||
+                    scrollTopFrom != top || scrollTopTo != to
+                ) {
+                    scrollTopShader = LinearGradient(
+                        0f, top, 0f, to,
+                        intArrayOf(withAlpha(bg, a), withAlpha(bg, (a * 0.55f).toInt()), withAlpha(bg, 0)),
+                        floatArrayOf(0f, 0.4f, 1f), Shader.TileMode.CLAMP,
+                    )
+                    scrollTopBg = bg
+                    scrollTopAlpha = a
+                    scrollTopFrom = top
+                    scrollTopTo = to
+                }
+                SCROLL_FADE.setShader(scrollTopShader)
+                c!!.drawRect(left, top, right, Math.min(bottom, to), SCROLL_FADE)
                 SCROLL_FADE.setShader(null)
             }
             if (bottomA > 0.01f) {
                 val a = (255 * bottomA).toInt()
-                SCROLL_FADE.setShader(LinearGradient(
-                    0f, bottom - edge, 0f, bottom,
-                    intArrayOf(withAlpha(bg, 0), withAlpha(bg, (a * 0.55f).toInt()), withAlpha(bg, a)),
-                    floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP,
-                ))
-                c!!.drawRect(left, bottom - edge, right, bottom, SCROLL_FADE)
+                val from = bottom - edge
+                if (scrollBottomShader == null || scrollBottomBg != bg || scrollBottomAlpha != a ||
+                    scrollBottomFrom != from || scrollBottomTo != bottom
+                ) {
+                    scrollBottomShader = LinearGradient(
+                        0f, from, 0f, bottom,
+                        intArrayOf(withAlpha(bg, 0), withAlpha(bg, (a * 0.55f).toInt()), withAlpha(bg, a)),
+                        floatArrayOf(0f, 0.6f, 1f), Shader.TileMode.CLAMP,
+                    )
+                    scrollBottomBg = bg
+                    scrollBottomAlpha = a
+                    scrollBottomFrom = from
+                    scrollBottomTo = bottom
+                }
+                SCROLL_FADE.setShader(scrollBottomShader)
+                c!!.drawRect(left, from, right, bottom, SCROLL_FADE)
                 SCROLL_FADE.setShader(null)
             }
         }

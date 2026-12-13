@@ -198,7 +198,7 @@ class ReaderHostViewModelTest {
     }
 
     private class FakeSettings : ReaderSettings {
-        override val current = ReadingSettings(18, 130, 0, 0, 0, false, -1, true, true, 50, 80, 50, false, 100)
+        override val current = ReadingSettings(18, 130, 0, 0, 0, false, false, -1, true, true, 50, 80, 50, false, 100)
         override fun setAutoSpeed(value: Int) = Unit
         override fun onboardingDone() = true
         override fun finishOnboarding() = Unit

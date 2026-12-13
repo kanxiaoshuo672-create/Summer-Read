@@ -7,13 +7,30 @@ import org.junit.Test
 
 class ReaderGeometryTest {
     @Test
-    fun metricsReserveHeaderFooterAndHorizontalPadding() {
+    fun metricsReserveHeaderFooterAndKeepFourCornersInsideRoundScreen() {
         val metrics = ReaderGeometry.metrics(400, 400, 1f)
         assertEquals(30, metrics.padX)
-        assertEquals(44, metrics.padTop)
-        assertEquals(48, metrics.padBottom)
+        assertTrue("top padding must clear the arc", metrics.padTop >= 44)
+        assertTrue("bottom padding must clear the arc", metrics.padBottom >= 48)
         assertEquals(340, metrics.contentW)
-        assertEquals(308, metrics.contentH)
+        assertTrue(metrics.contentH in 150..308)
+        assertTrue(
+            "content corners ${metrics.cornerRadius} must stay inside ${metrics.safeRadius}",
+            metrics.cornerRadius <= metrics.safeRadius + 0.01f,
+        )
+    }
+
+    @Test
+    fun everyWatchDpiKeepsContentInsideThe466Circle() {
+        for (unit in listOf(1.0f, 1.08f, 1.2f, 1.32f)) {
+            val metrics = ReaderGeometry.metrics(466, 466, unit)
+            assertTrue("unit=$unit padX=${metrics.padX}", metrics.padX > 0)
+            assertTrue("unit=$unit content", metrics.contentW > 0 && metrics.contentH > 0)
+            assertTrue(
+                "unit=$unit corner=${metrics.cornerRadius} safe=${metrics.safeRadius}",
+                metrics.cornerRadius <= metrics.safeRadius + 0.01f,
+            )
+        }
     }
 
     @Test

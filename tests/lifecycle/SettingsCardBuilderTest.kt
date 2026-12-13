@@ -10,10 +10,11 @@ class SettingsCardBuilderTest {
     @Test
     fun buildsTheSameCardOrderAndGroupBoundariesAsTheView() {
         val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
-        assertEquals(19, page.cards.size)
+        assertEquals(20, page.cards.size)
         assertEquals(
             listOf(
                 SettingsCardSpec.T_THEME, SettingsCardSpec.T_TAP, SettingsCardSpec.T_CLEAN,
+                SettingsCardSpec.T_PURE_READING,
                 SettingsCardSpec.T_HAPTIC, SettingsCardSpec.T_HAPTIC_STRENGTH, SettingsCardSpec.T_CROWN,
                 SettingsCardSpec.T_CROWN_REVERSE, SettingsCardSpec.T_TOUCH, SettingsCardSpec.T_FONT,
                 SettingsCardSpec.T_SIZE, SettingsCardSpec.T_BRIGHT, SettingsCardSpec.T_LINE,
@@ -24,13 +25,13 @@ class SettingsCardBuilderTest {
             page.cards.map { it.type },
         )
         assertTrue(page.cards[0].first)
-        assertTrue(page.cards[8].last)
-        assertTrue(page.cards[9].first)
-        assertTrue(page.cards[14].last)
-        assertTrue(page.cards[15].first)
-        assertTrue(page.cards[17].last)
-        assertTrue(page.cards[18].first)
+        assertTrue(page.cards[9].last)
+        assertTrue(page.cards[10].first)
+        assertTrue(page.cards[15].last)
+        assertTrue(page.cards[16].first)
         assertTrue(page.cards[18].last)
+        assertTrue(page.cards[19].first)
+        assertTrue(page.cards[19].last)
     }
 
     @Test

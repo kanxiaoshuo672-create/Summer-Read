@@ -9,12 +9,13 @@ internal class SettingsViewModel(private val repository: SettingsRepository) : V
     val state = repository.state
     val current get() = state.value
 
-    enum class Toggle { TAP, CLEAN, HAPTICS, REVERSE_CROWN }
+    enum class Toggle { TAP, CLEAN, PURE_READING, HAPTICS, REVERSE_CROWN }
     enum class Step { FONT_SIZE, BRIGHTNESS, LINE_SPACING, DPI, HAPTIC_STRENGTH, CROWN, TOUCH }
 
     fun checked(toggle: Toggle): Boolean = when (toggle) {
         Toggle.TAP -> current.tapToPage
         Toggle.CLEAN -> current.cleanText
+        Toggle.PURE_READING -> current.pureReading
         Toggle.HAPTICS -> current.hapticsEnabled
         Toggle.REVERSE_CROWN -> current.crownDirectionReversed
     }
@@ -24,6 +25,7 @@ internal class SettingsViewModel(private val repository: SettingsRepository) : V
         when (toggle) {
             Toggle.TAP -> repository.setTapToPage(value)
             Toggle.CLEAN -> repository.setCleanText(value)
+            Toggle.PURE_READING -> repository.setPureReading(value)
             Toggle.HAPTICS -> repository.setHapticsEnabled(value)
             Toggle.REVERSE_CROWN -> repository.setCrownDirectionReversed(value)
         }

@@ -26,6 +26,7 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
         val dpi: Int,
         val fontFace: Int,
         val cleanText: Boolean,
+        val pureReading: Boolean,
         val brightness: Int,
         val tapToPage: Boolean,
         val hapticsEnabled: Boolean,
@@ -45,6 +46,7 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
             dpi = dpi(prefs),
             fontFace = prefs.getInt(ReadingPreferenceKeys.FONT_FACE, 1),
             cleanText = prefs.getBoolean(ReadingPreferenceKeys.CLEAN_TEXT, true),
+            pureReading = prefs.getBoolean(ReadingPreferenceKeys.PURE_READING, false),
             brightness = prefs.getInt(ReadingPreferenceKeys.BRIGHTNESS, -1),
             tapToPage = prefs.getBoolean(ReadingPreferenceKeys.TAP_TO_PAGE, true),
             hapticsEnabled = prefs.getBoolean(ReadingPreferenceKeys.HAPTICS, true),
@@ -66,6 +68,7 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
     fun setDpi(value: Int) = putInt(ReadingPreferenceKeys.DPI, value.coerceIn(DPI_MIN, DPI_MAX))
     fun setFontFace(value: Int) = putInt(ReadingPreferenceKeys.FONT_FACE, value)
     fun setCleanText(value: Boolean) = putBoolean(ReadingPreferenceKeys.CLEAN_TEXT, value)
+    fun setPureReading(value: Boolean) = putBoolean(ReadingPreferenceKeys.PURE_READING, value)
     fun setBrightness(value: Int) = putInt(ReadingPreferenceKeys.BRIGHTNESS, value)
     fun setTapToPage(value: Boolean) = putBoolean(ReadingPreferenceKeys.TAP_TO_PAGE, value)
     fun setHapticsEnabled(value: Boolean) = putBoolean(ReadingPreferenceKeys.HAPTICS, value)
@@ -131,6 +134,7 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
             ReadingPreferenceKeys.DPI to dpi,
             ReadingPreferenceKeys.FONT_FACE to int(ReadingPreferenceKeys.FONT_FACE, 1),
             ReadingPreferenceKeys.CLEAN_TEXT to bool(ReadingPreferenceKeys.CLEAN_TEXT, true),
+            ReadingPreferenceKeys.PURE_READING to bool(ReadingPreferenceKeys.PURE_READING, false),
             ReadingPreferenceKeys.BRIGHTNESS to int(ReadingPreferenceKeys.BRIGHTNESS, -1),
             ReadingPreferenceKeys.TAP_TO_PAGE to bool(ReadingPreferenceKeys.TAP_TO_PAGE, true),
             ReadingPreferenceKeys.HAPTICS to bool(ReadingPreferenceKeys.HAPTICS, true),
@@ -177,6 +181,7 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
         int(ReadingPreferenceKeys.DPI, DPI_MIN, DPI_MAX)
         int(ReadingPreferenceKeys.FONT_FACE, 0, 2)
         bool(ReadingPreferenceKeys.CLEAN_TEXT)
+        bool(ReadingPreferenceKeys.PURE_READING)
         int(ReadingPreferenceKeys.BRIGHTNESS, -1, 100)
         bool(ReadingPreferenceKeys.TAP_TO_PAGE)
         bool(ReadingPreferenceKeys.HAPTICS)

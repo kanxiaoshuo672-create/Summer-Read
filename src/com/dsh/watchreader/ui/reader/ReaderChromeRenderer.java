@@ -7,6 +7,7 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PathMeasure;
 import android.graphics.RectF;
+import android.os.SystemClock;
 import android.text.TextPaint;
 
 import java.text.SimpleDateFormat;
@@ -52,6 +53,9 @@ final class ReaderChromeRenderer {
     private float pillTextSize;
     private float pillCenterY;
     private float pillRadius;
+    // 自动滚屏胶囊在激活/收起时做 180ms 的轻微缩放与淡入，避免状态硬切。
+    private long pillTransitionStart;
+    private static final long PILL_TRANSITION_MS = 180L;
 
     // 侧边时间缓存：按分钟更新，不再每帧走一遍 SimpleDateFormat。
     private long clockMinute = -1L;
@@ -99,7 +103,8 @@ final class ReaderChromeRenderer {
     void drawSide(Canvas canvas, int[] colors, float unit, int width, int height, int percent, TextPaint small) {
         float centerX = width / 2f;
         float centerY = height / 2f;
-        float radius = Math.min(width, height) / 2f - 7 * unit;
+        // 比正文多留 1.8 unit：弧边百分比/时间在低 DPI 下也不会贴住物理圆边。
+        float radius = Math.min(width, height) / 2f - 8.8f * unit;
         small.getFontMetrics(fontMetrics);
         float center = ((fontMetrics.descent - fontMetrics.ascent) / 2f) - fontMetrics.descent;
         float step = (10.5f * unit * 1.05f) / radius;
@@ -138,10 +143,12 @@ final class ReaderChromeRenderer {
 
     void drawPill(Canvas canvas, int[] colors, float unit, boolean auto, int speed,
                   int width, int height, int padBottom, TextPaint small, Paint panelPaint) {
+        boolean stateChanged = pillBuilt && pillAuto != auto;
         if (!pillBuilt || pillAuto != auto || pillSpeed != speed || pillWidthPx != width
                 || pillHeightPx != height || pillPadBottom != padBottom || pillUnit != unit) {
             buildPill(auto, speed, width, height, padBottom, unit, small);
         }
+        if (stateChanged) pillTransitionStart = SystemClock.uptimeMillis();
         if (auto) {
             panelPaint.setColor(colors[Ui.C_PRIMARY]);
             small.setColor(colors[Ui.C_ON_PRIMARY]);
@@ -150,9 +157,20 @@ final class ReaderChromeRenderer {
             small.setColor(Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 215));
         }
         small.setTextSize(pillTextSize);
+        float elapsed = pillTransitionStart == 0L ? PILL_TRANSITION_MS
+                : Math.min(PILL_TRANSITION_MS, SystemClock.uptimeMillis() - pillTransitionStart);
+        float progress = elapsed / (float) PILL_TRANSITION_MS;
+        if (progress < 1f) {
+            // 只做轻微缩放和透明度过渡，不改变最终几何/点击区域。
+            float scale = 0.95f + 0.05f * progress;
+            canvas.save();
+            canvas.scale(scale, scale, width / 2f, pillCenterY);
+            panelPaint.setAlpha((int) (150 + 105 * progress));
+        }
         canvas.drawRoundRect(pillRect, pillRadius, pillRadius, panelPaint);
         canvas.drawText(pillLabel, width / 2f - pillTextWidth / 2f,
                 pillCenterY + pillTextSize * 0.35f, small);
+        if (progress < 1f) canvas.restore();
         small.setTextSize(10.5f * unit);
     }
 

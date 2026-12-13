@@ -17,6 +17,7 @@ internal data class SettingsCardSpec(
         const val T_THEME = 0
         const val T_TAP = 1
         const val T_CLEAN = 2
+        const val T_PURE_READING = 20
         const val T_FONT = 3
         const val T_SIZE = 4
         const val T_BRIGHT = 5
@@ -40,7 +41,7 @@ internal data class SettingsCardSpec(
         }
 
         fun isToggle(type: Int): Boolean = when (type) {
-            T_TAP, T_CLEAN, T_HAPTIC, T_CROWN_REVERSE -> true
+            T_TAP, T_CLEAN, T_PURE_READING, T_HAPTIC, T_CROWN_REVERSE -> true
             else -> false
         }
     }
@@ -105,6 +106,7 @@ internal object SettingsCardBuilder {
         row(SettingsCardSpec.T_THEME, rowH, first = true)
         row(SettingsCardSpec.T_TAP, toggleH)
         row(SettingsCardSpec.T_CLEAN, toggleH)
+        row(SettingsCardSpec.T_PURE_READING, toggleH)
         row(SettingsCardSpec.T_HAPTIC, toggleH)
         row(SettingsCardSpec.T_HAPTIC_STRENGTH, hapticH)
         row(SettingsCardSpec.T_CROWN, stepH)

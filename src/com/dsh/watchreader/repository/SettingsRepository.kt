@@ -13,6 +13,7 @@ internal data class ReadingSettings(
     val dpi: Int,
     val fontFace: Int,
     val cleanText: Boolean,
+    val pureReading: Boolean,
     val brightness: Int,
     val tapToPage: Boolean,
     val hapticsEnabled: Boolean,
@@ -38,7 +39,7 @@ internal class SettingsRepository private constructor(context: Context) : Reader
         val value = data.read()
         return ReadingSettings(
             value.fontSize, value.lineSpacing, value.theme, value.dpi, value.fontFace,
-            value.cleanText, value.brightness, value.tapToPage, value.hapticsEnabled,
+            value.cleanText, value.pureReading, value.brightness, value.tapToPage, value.hapticsEnabled,
             value.hapticStrength, value.autoSpeed, value.crownSensitivity,
             value.crownDirectionReversed, value.touchSensitivity,
         )
@@ -58,6 +59,7 @@ internal class SettingsRepository private constructor(context: Context) : Reader
     fun setDpi(value: Int) = change { data.setDpi(value) }
     fun setFontFace(value: Int) = change { data.setFontFace(value) }
     fun setCleanText(value: Boolean) = change { data.setCleanText(value) }
+    fun setPureReading(value: Boolean) = change { data.setPureReading(value) }
     fun setBrightness(value: Int) = change { data.setBrightness(value) }
     fun setTapToPage(value: Boolean) = change { data.setTapToPage(value) }
     fun setHapticsEnabled(value: Boolean) = change { data.setHapticsEnabled(value) }

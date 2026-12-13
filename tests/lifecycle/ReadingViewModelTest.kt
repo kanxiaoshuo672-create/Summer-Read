@@ -267,6 +267,7 @@ class ReadingViewModelTest {
             dpi = 0,
             fontFace = 0,
             cleanText = false,
+            pureReading = false,
             brightness = -1,
             tapToPage = true,
             hapticsEnabled = true,

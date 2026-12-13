@@ -2,6 +2,8 @@ package com.dsh.watchreader.ui
 
 import kotlin.math.roundToInt
 import com.dsh.watchreader.ScreenHost
+import com.dsh.watchreader.ui.settings.SettingsCardPage
+import com.dsh.watchreader.ui.settings.SettingsCardSpec
 import com.dsh.watchreader.Ui
 import android.content.res.ColorStateList
 import android.graphics.RectF
@@ -80,6 +82,55 @@ internal class SettingsMaterialControls(private val page: FrameLayout, private v
     fun scrollTo(offset: Int) {
         items.forEach { it.view.translationY = -offset.toFloat() }
     }
+
+    /**
+     * 只更新现有控件的边界，不 remove/add：字号或行距变化后预览卡高度改变，
+     * 下方按钮/开关必须跟着移动，但按压态、焦点和硬件层都应保留。
+     *
+     * @return false 表示控件数量与新版页面不一致，调用方应退回整页重建。
+     */
+    fun reposition(next: SettingsCardPage, unit: Float): Boolean {
+        val targets = ArrayList<Triple<Int, Int, RectF>>()
+        for (spec in next.cards) {
+            val type = spec.type
+            when {
+                type == SettingsCardSpec.T_BACK ->
+                    targets += Triple(type, 0, spec.bounds.toRectF())
+                SettingsCardSpec.isStep(type) -> {
+                    spec.minus?.let { targets += Triple(type, 0, it.toRectF()) }
+                    spec.plus?.let { targets += Triple(type, 1, it.toRectF()) }
+                    spec.test?.let { targets += Triple(type, 2, it.toRectF()) }
+                }
+                type == SettingsCardSpec.T_MODES -> {
+                    spec.segments.forEachIndexed { index, bounds ->
+                        targets += Triple(type, index, bounds.toRectF())
+                    }
+                }
+                SettingsCardSpec.isToggle(type) -> {
+                    val y = if (spec.stackedSwitch) spec.bounds.top + 82 * unit else spec.bounds.centerY
+                    targets += Triple(type, 0, M3eControls.switchBounds(host, spec.bounds.right, y, unit))
+                }
+            }
+        }
+        if (targets.size != items.size) return false
+        targets.forEachIndexed { index, (type, slot, bounds) ->
+            val item = items[index]
+            if (item.type != type || item.slot != slot) return false
+            val left = bounds.left.roundToInt()
+            val top = bounds.top.roundToInt()
+            val params = item.view.layoutParams as FrameLayout.LayoutParams
+            params.leftMargin = left
+            params.topMargin = top
+            params.width = (bounds.right.roundToInt() - left).coerceAtLeast(1)
+            params.height = (bounds.bottom.roundToInt() - top).coerceAtLeast(1)
+            item.view.layoutParams = params
+            item.bounds.set(bounds)
+        }
+        return true
+    }
+
+    private fun com.dsh.watchreader.ui.settings.SettingsCardLayout.Bounds.toRectF(): RectF =
+        RectF(left, top, right, bottom)
 
     private fun styleButton(button: MaterialButton, selected: Boolean) {
         if (selected) {

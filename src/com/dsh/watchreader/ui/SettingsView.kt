@@ -77,6 +77,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
     private fun isChecked(type: Int): Boolean = when (type) {
         T_TAP -> current.tapToPage
         T_CLEAN -> current.cleanText
+        T_PURE_READING -> current.pureReading
         T_HAPTIC -> current.hapticsEnabled
         T_CROWN_REVERSE -> current.crownDirectionReversed
         else -> false
@@ -163,6 +164,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
                     val label = when (type) {
                         T_TAP -> "点按翻页"
                         T_CLEAN -> "排版净化"
+                        T_PURE_READING -> "纯净阅读"
                         T_HAPTIC -> context.getString(R.string.haptic_feedback)
                         else -> "反转表冠方向"
                     }
@@ -177,6 +179,28 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
     }
 
     private fun maxScroll() = maxOf(0f, page.contentH - height).toInt()
+
+    /**
+     * 字号/行距只影响预览卡高度：重算卡片几何并平移现有 Material 控件，
+     * 不调用 clear()/rebuildControls()，因此按钮按压态和子控件层不会被销毁。
+     */
+    private fun refreshTypography() {
+        val w = width
+        if (w <= 0 || height <= 0) {
+            buildCards()
+            return
+        }
+        val d = Ui.unit(context)
+        val cardW = SettingsCardBuilder.cardWidth(w, d)
+        val layout = preparePreview(maxOf(1, (cardW - 28 * d).toInt()))
+        previewLayout = layout
+        page = SettingsCardBuilder.build(w, height, d, Ui.switchWidth(context), layout.height.toFloat())
+        scroll = scroll.coerceIn(0, maxScroll())
+        if (!material.reposition(page, d)) rebuildControls() else {
+            material.scrollTo(scroll)
+            invalidate()
+        }
+    }
 
     protected override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
@@ -223,10 +247,11 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
                 host.applyThemeBackground()
                 recreate()
             }
-            T_TAP, T_CLEAN, T_HAPTIC, T_CROWN_REVERSE -> {
+            T_TAP, T_CLEAN, T_PURE_READING, T_HAPTIC, T_CROWN_REVERSE -> {
                 val toggle = when (type) {
                     T_TAP -> Toggle.TAP
                     T_CLEAN -> Toggle.CLEAN
+                    T_PURE_READING -> Toggle.PURE_READING
                     T_HAPTIC -> Toggle.HAPTICS
                     else -> Toggle.REVERSE_CROWN
                 }
@@ -240,8 +265,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
             T_FONT -> {
                 model.cycleFont()
                 Haptics.tick(context)
-                buildCards()
-                rebuildControls()
+                refreshTypography()
             }
             T_BACK -> onDone.run()
             T_BACKUP -> host.setScreen(BackupView(host, Runnable { recreate() }))
@@ -282,10 +306,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
         if (setting == Step.BRIGHTNESS) host.applyBrightness()
         Haptics.tick(context)
         when (setting) {
-            Step.FONT_SIZE, Step.LINE_SPACING -> {
-                buildCards()
-                rebuildControls()
-            }
+            Step.FONT_SIZE, Step.LINE_SPACING -> refreshTypography()
             Step.BRIGHTNESS -> material.setSelected(T_MODES, MODES.indexOf(current.brightness))
             else -> Unit
         }
@@ -313,6 +334,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
         const val T_THEME = SettingsCardSpec.T_THEME
         const val T_TAP = SettingsCardSpec.T_TAP
         const val T_CLEAN = SettingsCardSpec.T_CLEAN
+        const val T_PURE_READING = SettingsCardSpec.T_PURE_READING
         const val T_FONT = SettingsCardSpec.T_FONT
         const val T_SIZE = SettingsCardSpec.T_SIZE
         const val T_BRIGHT = SettingsCardSpec.T_BRIGHT

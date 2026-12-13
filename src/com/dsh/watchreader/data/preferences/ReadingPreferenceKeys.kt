@@ -14,6 +14,7 @@ internal object ReadingPreferenceKeys {
     const val HAPTICS = "haptics"
     const val HAPTIC_STRENGTH = "hapticStrength"
     const val CLEAN_TEXT = "clean"
+    const val PURE_READING = "pureReading"
     const val FONT_FACE = "fontface"
     const val AUTO_SPEED = "autospeed"
     const val CROWN_SENSITIVITY = "crownSensitivity"
