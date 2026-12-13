@@ -12,15 +12,15 @@ import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 
-import com.dsh.srbt.BtConstants;
+import com.dsh.srbt.model.BtConstants;
 import com.dsh.srbt.BtEngine;
-import com.dsh.srbt.BtPermissions;
-import com.dsh.srbt.BtUtil;
-import com.dsh.srbt.FileTransferManager;
-import com.dsh.srbt.TaskDirection;
-import com.dsh.srbt.TaskState;
-import com.dsh.srbt.TaskStore;
-import com.dsh.srbt.TransferTask;
+import com.dsh.srbt.model.BtPermissions;
+import com.dsh.srbt.model.BtUtil;
+import com.dsh.srbt.transfer.FileTransferManager;
+import com.dsh.srbt.model.TaskDirection;
+import com.dsh.srbt.model.TaskState;
+import com.dsh.srbt.transfer.TaskStore;
+import com.dsh.srbt.model.TransferTask;
 import com.dsh.watchreader.bt.WatchPublish;
 import com.dsh.watchreader.data.BookFiles;
 
