@@ -1,0 +1,1624 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<issues format="6" by="lint 8.12.3" type="baseline" client="gradle" dependencies="false" name="AGP (8.12.3)" variant="all" version="8.12.3">
+
+    <issue
+        id="MissingPermission"
+        message="Call requires permission which may be rejected by user: code should explicitly check to see if permission is available (with `checkPermission`) or explicitly handle a potential `SecurityException`"
+        errorLine1="            startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT_ENABLE)"
+        errorLine2="                                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/MainActivity.kt"
+            line="365"
+            column="36"/>
+    </issue>
+
+    <issue
+        id="DefaultLocale"
+        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
+        errorLine1="        value >= 1024L * 1024L * 1024L -> String.format(&quot;%.1f GB&quot;, value / 1073741824.0)"
+        errorLine2="                                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/backup/RestorePreflight.kt"
+            line="90"
+            column="43"/>
+    </issue>
+
+    <issue
+        id="DefaultLocale"
+        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
+        errorLine1="        value >= 1024L * 1024L -> String.format(&quot;%.1f MB&quot;, value / 1048576.0)"
+        errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/backup/RestorePreflight.kt"
+            line="91"
+            column="35"/>
+    </issue>
+
+    <issue
+        id="DefaultLocale"
+        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
+        errorLine1="        value >= 1024L -> String.format(&quot;%.1f KB&quot;, value / 1024.0)"
+        errorLine2="                          ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/backup/RestorePreflight.kt"
+            line="92"
+            column="27"/>
+    </issue>
+
+    <issue
+        id="DefaultLocale"
+        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
+        errorLine1="            String.format(&quot;%.1f 倍&quot;, current.lineSpacing / 100f)"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/SettingsCardRenderer.kt"
+            line="167"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="DefaultLocale"
+        message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead"
+        errorLine1="            &quot;字号 ${current.fontSize} · 行距 ${String.format(&quot;%.1f&quot;, current.lineSpacing / 100f)}&quot;"
+        errorLine2="                                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/SettingsCardRenderer.kt"
+            line="169"
+            column="44"/>
+    </issue>
+
+    <issue
+        id="InvalidWearFeatureAttribute"
+        message="`android:required=&quot;false&quot;` is not supported for this feature"
+        errorLine1="    &lt;uses-feature android:name=&quot;android.hardware.type.watch&quot; android:required=&quot;false&quot; />"
+        errorLine2="                                                             ~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="AndroidManifest.xml"
+            line="13"
+            column="62"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ char -> char &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        val chapter = bookmark.title.takeUnless { it.trim { char -> char &lt;= &apos; &apos; }.isEmpty() }"
+        errorLine2="                                                          ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/AllBookmarksView.kt"
+            line="186"
+            column="59"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        ).trim { it &lt;= &apos; &apos; }"
+        errorLine2="               ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/data/BookImport.kt"
+            line="192"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        if (book == null || query.trim { it &lt;= &apos; &apos; }.isEmpty()) return results"
+        errorLine2="                                       ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/reading/BookSearch.kt"
+            line="37"
+            column="40"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        val query = text.trim { it &lt;= &apos; &apos; }"
+        errorLine2="                              ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/viewmodel/BookSearchViewModel.kt"
+            line="33"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ char -> char &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        val chapter = bookmark.title.takeUnless { it.trim { char -> char &lt;= &apos; &apos; }.isEmpty() }"
+        errorLine2="                                                          ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookmarkView.kt"
+            line="154"
+            column="59"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ char -> char &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="            ?: book.chapterTitle(bookmark.chapter).takeUnless { it.trim { char -> char &lt;= &apos; &apos; }.isEmpty() }"
+        errorLine2="                                                                        ~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookmarkView.kt"
+            line="155"
+            column="73"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="internal fun String.trimAscii(): String = trim { it &lt;= &apos; &apos; }"
+        errorLine2="                                               ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/epub/EpubCssParser.kt"
+            line="230"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ ch -> ch &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        val chapter = book.progress.title.takeIf { it.trim { ch -> ch &lt;= &apos; &apos; }.isNotEmpty() }"
+        errorLine2="                                                           ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibraryRenderer.kt"
+            line="399"
+            column="60"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="    val normalized = query.trim { it &lt;= &apos; &apos; }.lowercase(Locale.ROOT)"
+        errorLine2="                                ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/viewmodel/LibraryViewModel.kt"
+            line="30"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        val normalized = query.trim { it &lt;= &apos; &apos; }"
+        errorLine2="                                    ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/viewmodel/LibraryViewModel.kt"
+            line="256"
+            column="37"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        val trimmed = query.trim { it &lt;= &apos; &apos; }"
+        errorLine2="                                 ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/viewmodel/LibraryViewModel.kt"
+            line="468"
+            column="34"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        val text = value.trim { it &lt;= &apos; &apos; }.lowercase(Locale.US)"
+        errorLine2="                              ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/engine/ReaderChapterLayout.kt"
+            line="154"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        val text = value.trim { it &lt;= &apos; &apos; }.lowercase(Locale.US)"
+        errorLine2="                              ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/engine/ReaderChapterLayout.kt"
+            line="182"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        var number = value.trim { it &lt;= &apos; &apos; }.lowercase(Locale.US)"
+        errorLine2="                                ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/engine/ReaderChapterLayout.kt"
+            line="202"
+            column="33"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="            book.title().trim { it &lt;= &apos; &apos; }.takeIf { it.isNotEmpty() }"
+        errorLine2="                              ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/repository/RepositoryServices.kt"
+            line="96"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="            val key = line.substring(0, colon).trim { it &lt;= &apos; &apos; }.lowercase(Locale.US)"
+        errorLine2="                                                    ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/import/TransferHttpCodec.kt"
+            line="82"
+            column="53"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="            val value = line.substring(colon + 1).trim { it &lt;= &apos; &apos; }"
+        errorLine2="                                                       ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/import/TransferHttpCodec.kt"
+            line="83"
+            column="56"/>
+    </issue>
+
+    <issue
+        id="TrimLambda"
+        message="The lambda argument (`{ it &lt;= &apos; &apos; }`) is unnecessary"
+        errorLine1="        author = AUTHOR.find(text.take(3000))?.groupValues?.get(1)?.trim { it &lt;= &apos; &apos; }.orEmpty()"
+        errorLine2="                                                                         ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/reading/TxtBook.kt"
+            line="48"
+            column="74"/>
+    </issue>
+
+    <issue
+        id="WearStandaloneAppFlag"
+        message="Missing `&lt;meta-data android:name=&quot;com.google.android.wearable.standalone&quot; ../>` element"
+        errorLine1="    &lt;application"
+        errorLine2="     ~~~~~~~~~~~">
+        <location
+            file="AndroidManifest.xml"
+            line="15"
+            column="6"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: LineBreaker.BREAK_STRATEGY_SIMPLE, LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, LineBreaker.BREAK_STRATEGY_BALANCED"
+        errorLine1="            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookMenuView.kt"
+            line="84"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: LineBreaker.BREAK_STRATEGY_SIMPLE, LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, LineBreaker.BREAK_STRATEGY_BALANCED"
+        errorLine1="                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)"
+        errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/engine/ChineseTypography.kt"
+            line="120"
+            column="35"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: LineBreaker.BREAK_STRATEGY_SIMPLE, LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, LineBreaker.BREAK_STRATEGY_BALANCED"
+        errorLine1="            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/OnboardingView.kt"
+            line="127"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: LineBreaker.BREAK_STRATEGY_SIMPLE, LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, LineBreaker.BREAK_STRATEGY_BALANCED"
+        errorLine1="            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/engine/ReaderChapterLayout.kt"
+            line="141"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: LineBreaker.JUSTIFICATION_MODE_NONE, LineBreaker.JUSTIFICATION_MODE_INTER_WORD, LineBreaker.JUSTIFICATION_MODE_INTER_CHARACTER"
+        errorLine1="            builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)"
+        errorLine2="                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/engine/ReaderChapterLayout.kt"
+            line="146"
+            column="42"/>
+    </issue>
+
+    <issue
+        id="WrongConstant"
+        message="Must be one of: LineBreaker.BREAK_STRATEGY_SIMPLE, LineBreaker.BREAK_STRATEGY_HIGH_QUALITY, LineBreaker.BREAK_STRATEGY_BALANCED"
+        errorLine1="            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)"
+        errorLine2="                              ~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/SettingsView.kt"
+            line="93"
+            column="31"/>
+    </issue>
+
+    <issue
+        id="RedundantLabel"
+        message="Redundant label can be removed"
+        errorLine1="            android:label=&quot;@string/app_name&quot;"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="AndroidManifest.xml"
+            line="33"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="GradleDependency"
+        message="A newer version of androidx.activity:activity than 1.8.0 is available: 1.8.2"
+        errorLine1="    implementation(&quot;androidx.activity:activity:1.8.0&quot;)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="89"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="GradleDependency"
+        message="A newer version of androidx.lifecycle:lifecycle-viewmodel-ktx than 2.6.2 is available: 2.10.0"
+        errorLine1="    implementation(&quot;androidx.lifecycle:lifecycle-viewmodel-ktx:2.6.2&quot;)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="90"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="GradleDependency"
+        message="A newer version of org.jetbrains.kotlinx:kotlinx-coroutines-android than 1.6.4 is available: 1.9.0"
+        errorLine1="    implementation(&quot;org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4&quot;)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="91"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="GradleOverrides"
+        message="This `minSdkVersion` value (`30`) is not used; it is always overridden by the value specified in the Gradle build script (`30`)"
+        errorLine1="    &lt;uses-sdk android:minSdkVersion=&quot;30&quot; android:targetSdkVersion=&quot;34&quot; />"
+        errorLine2="              ~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="AndroidManifest.xml"
+            line="12"
+            column="15"/>
+    </issue>
+
+    <issue
+        id="GradleOverrides"
+        message="This `targetSdkVersion` value (`34`) is not used; it is always overridden by the value specified in the Gradle build script (`34`)"
+        errorLine1="    &lt;uses-sdk android:minSdkVersion=&quot;30&quot; android:targetSdkVersion=&quot;34&quot; />"
+        errorLine2="                                         ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="AndroidManifest.xml"
+            line="12"
+            column="42"/>
+    </issue>
+
+    <issue
+        id="RestrictedApi"
+        message="ComponentActivity.dispatchKeyEvent can only be called from within the same library group prefix (referenced groupId=`androidx.core` with prefix androidx from groupId=``)"
+        errorLine1="    override fun dispatchKeyEvent(event: KeyEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/MainActivity.kt"
+            line="447"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="RestrictedApi"
+        message="ComponentActivity.dispatchKeyEvent can only be called from within the same library group prefix (referenced groupId=`androidx.core` with prefix androidx from groupId=``)"
+        errorLine1="        return super.dispatchKeyEvent(event)"
+        errorLine2="                     ~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/MainActivity.kt"
+            line="449"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="RestrictedApi"
+        message="ComponentActivity.dispatchKeyEvent can only be called from within the same library group prefix (referenced groupId=`androidx.core` with prefix androidx from groupId=``)"
+        errorLine1="        return super.dispatchKeyEvent(event)"
+        errorLine2="                                      ~~~~~">
+        <location
+            file="src/com/dsh/watchreader/MainActivity.kt"
+            line="449"
+            column="39"/>
+    </issue>
+
+    <issue
+        id="DataExtractionRules"
+        message="The attribute `android:allowBackup` is deprecated from Android 12 and higher and may be removed in future versions. Consider adding the attribute `android:dataExtractionRules` specifying an `@xml` resource which configures cloud backups and device transfers on Android 12 and higher."
+        errorLine1="        android:allowBackup=&quot;false&quot;"
+        errorLine2="                             ~~~~~">
+        <location
+            file="AndroidManifest.xml"
+            line="21"
+            column="30"/>
+    </issue>
+
+    <issue
+        id="DrawAllocation"
+        message="Avoid object allocations during draw/layout operations (preallocate and reuse instead)"
+        errorLine1="        val meta = StringBuilder(&quot;$format · $size&quot;)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookMenuView.kt"
+            line="149"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="DrawAllocation"
+        message="Avoid object allocations during draw/layout operations (preallocate and reuse instead)"
+        errorLine1="        renderer.draw(c, LibraryRenderer.RenderState("
+        errorLine2="                         ^">
+        <location
+            file="src/com/dsh/watchreader/ui/LibraryView.kt"
+            line="311"
+            column="26"/>
+    </issue>
+
+    <issue
+        id="DrawAllocation"
+        message="Avoid object allocations during draw/layout operations (preallocate and reuse instead)"
+        errorLine1="            scrim.shader = LinearGradient(0f, viewportTop, 0f, bottom, background, transparent, Shader.TileMode.CLAMP)"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingStatsView.kt"
+            line="163"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="DrawAllocation"
+        message="Avoid object allocations during draw/layout operations (preallocate and reuse instead)"
+        errorLine1="            scrim.shader = LinearGradient(0f, viewportTop, 0f, bottom, background, transparent, Shader.TileMode.CLAMP)"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingStatsView.kt"
+            line="163"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="DrawAllocation"
+        message="Avoid object allocations during draw/layout operations (preallocate and reuse instead)"
+        errorLine1="            scrim.shader = LinearGradient(0f, top, 0f, viewportBottom, transparent, background, Shader.TileMode.CLAMP)"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingStatsView.kt"
+            line="169"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="DrawAllocation"
+        message="Avoid object allocations during draw/layout operations (preallocate and reuse instead)"
+        errorLine1="            scrim.shader = LinearGradient(0f, top, 0f, viewportBottom, transparent, background, Shader.TileMode.CLAMP)"
+        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingStatsView.kt"
+            line="169"
+            column="28"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.drawable.ic_switch_check` appears to be unused"
+        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
+        errorLine2="^">
+        <location
+            file="res/drawable/ic_switch_check.xml"
+            line="3"
+            column="1"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.drawable.ic_switch_close` appears to be unused"
+        errorLine1="&lt;vector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;"
+        errorLine2="^">
+        <location
+            file="res/drawable/ic_switch_close.xml"
+            line="3"
+            column="1"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.speed` appears to be unused"
+        errorLine1="    &lt;string name=&quot;speed&quot;>速度&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="res/values/strings.xml"
+            line="13"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.read_progress` appears to be unused"
+        errorLine1="    &lt;string name=&quot;read_progress&quot;>阅读进度&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="res/values/strings.xml"
+            line="14"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.return_reader` appears to be unused"
+        errorLine1="    &lt;string name=&quot;return_reader&quot;>返回阅读&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="res/values/strings.xml"
+            line="18"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.guide_import` appears to be unused"
+        errorLine1="    &lt;string name=&quot;guide_import&quot;>导入你的书&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="res/values/strings.xml"
+            line="20"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.guide_shelf` appears to be unused"
+        errorLine1="    &lt;string name=&quot;guide_shelf&quot;>从书架打开「导入」&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="res/values/strings.xml"
+            line="22"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.guide_gestures` appears to be unused"
+        errorLine1="    &lt;string name=&quot;guide_gestures&quot;>简单手势，专注阅读&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="res/values/strings.xml"
+            line="23"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.string.back` appears to be unused"
+        errorLine1="    &lt;string name=&quot;back&quot;>返回&lt;/string>"
+        errorLine2="            ~~~~~~~~~~~">
+        <location
+            file="res/values/strings.xml"
+            line="57"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UnusedResources"
+        message="The resource `R.drawable.switch_thumb_icon` appears to be unused"
+        errorLine1="&lt;selector xmlns:android=&quot;http://schemas.android.com/apk/res/android&quot;>"
+        errorLine2="^">
+        <location
+            file="res/drawable/switch_thumb_icon.xml"
+            line="3"
+            column="1"/>
+    </issue>
+
+    <issue
+        id="UsableSpace"
+        message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data"
+        errorLine1="        val usable = stagingDirectory().usableSpace"
+        errorLine2="                                        ~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/backup/FullBackupFileStore.kt"
+            line="262"
+            column="41"/>
+    </issue>
+
+    <issue
+        id="UsableSpace"
+        message="Consider also using `StorageManager#getAllocatableBytes` and `allocateBytes` which will consider clearable cached data"
+        errorLine1="        directory.usableSpace.coerceAtLeast(0L)"
+        errorLine2="                  ~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/backup/RestorePreflight.kt"
+            line="22"
+            column="19"/>
+    </issue>
+
+    <issue
+        id="IconLauncherShape"
+        message="Launcher icon used as round icon did not have a circular shape">
+        <location
+            file="res/drawable/ic_launcher.png"/>
+    </issue>
+
+    <issue
+        id="IconLocation"
+        message="Found bitmap drawable `res/drawable/ic_launcher.png` in densityless folder">
+        <location
+            file="res/drawable/ic_launcher.png"/>
+    </issue>
+
+    <issue
+        id="WearRecents"
+        message="Set `taskAffinity` for Wear activities to make them appear correctly in recents"
+        errorLine1="        &lt;activity"
+        errorLine2="        ^">
+        <location
+            file="AndroidManifest.xml"
+            line="31"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `AllBookmarksView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class AllBookmarksView(host: ScreenHost) : Screen(host) {"
+        errorLine2="                    ~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/AllBookmarksView.kt"
+            line="21"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `BackupView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class BackupView(host: ScreenHost, private val returnToSettings: Runnable) : Screen(host) {"
+        errorLine2="               ~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BackupView.kt"
+            line="28"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `BookMenuView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class BookMenuView(host: ScreenHost, internal val name: String) : Screen(host) {"
+        errorLine2="                    ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookMenuView.kt"
+            line="23"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `BookmarkView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class BookmarkView("
+        errorLine2="                    ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookmarkView.kt"
+            line="23"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `BtDevicesView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class BtDevicesView(host: ScreenHost) : Screen(host) {"
+        errorLine2="               ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtDevicesView.kt"
+            line="23"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `BtFilePickerView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class BtFilePickerView(host: ScreenHost) : Screen(host) {"
+        errorLine2="               ~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtFilePickerView.kt"
+            line="22"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `BtTasksView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class BtTasksView(host: ScreenHost) : Screen(host) {"
+        errorLine2="               ~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtTasksView.kt"
+            line="27"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `BtTransferView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class BtTransferView(host: ScreenHost) : Screen(host) {"
+        errorLine2="               ~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtTransferView.kt"
+            line="26"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `CollectionPickerView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class CollectionPickerView(host: ScreenHost, internal val name: String) : Screen(host) {"
+        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/CollectionPickerView.kt"
+            line="20"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `ImportView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class ImportView(host: ScreenHost, private val back: Screen?) : Screen(host) {"
+        errorLine2="               ~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/import/ImportView.kt"
+            line="19"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `LibraryView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class LibraryView(host: ScreenHost) : Screen(host) {"
+        errorLine2="                    ~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibraryView.kt"
+            line="39"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `M3eSwitchView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class M3eSwitchView("
+        errorLine2="               ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/M3eControls.kt"
+            line="120"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `LoadingView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="    internal class LoadingView(host: ScreenHost) : Screen(host) {"
+        errorLine2="                   ~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/MainActivity.kt"
+            line="489"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `OnboardingView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class OnboardingView("
+        errorLine2="                    ~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/OnboardingView.kt"
+            line="34"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `ReaderMenuView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class ReaderMenuView("
+        errorLine2="                    ~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/ReaderMenuView.kt"
+            line="34"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `ReaderView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class ReaderView("
+        errorLine2="               ~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/ReaderView.kt"
+            line="37"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `ReadingRecordView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class ReadingRecordView("
+        errorLine2="                    ~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingRecordView.kt"
+            line="27"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `ReadingStatsView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {"
+        errorLine2="                    ~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingStatsView.kt"
+            line="33"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `SettingsView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Screen(host) {"
+        errorLine2="               ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/SettingsView.kt"
+            line="26"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `TocView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal open class TocView("
+        errorLine2="                    ~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/TocView.kt"
+            line="15"
+            column="21"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `TransferHubView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class TransferHubView(host: ScreenHost) : Screen(host) {"
+        errorLine2="               ~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/import/TransferHubView.kt"
+            line="18"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="ViewConstructor"
+        message="Custom view `UploadView` is missing constructor used by tools: `(Context)` or `(Context,AttributeSet)` or `(Context,AttributeSet,int)`"
+        errorLine1="internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(host) {"
+        errorLine2="               ~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/import/UploadView.kt"
+            line="30"
+            column="16"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/AllBookmarksView.kt"
+            line="123"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/AllBookmarksView.kt"
+            line="169"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BackupView.kt"
+            line="381"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        c.save()"
+        errorLine2="        ~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookMenuView.kt"
+            line="136"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withTranslation` instead?"
+        errorLine1="        c.save()"
+        errorLine2="        ~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookMenuView.kt"
+            line="174"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Int.toDrawable` instead?"
+        errorLine1="            setBackgroundDrawable(ColorDrawable(colors[Ui.C_BG]))"
+        errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/BookSearchDialog.kt"
+            line="149"
+            column="35"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookmarkView.kt"
+            line="127"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookmarkView.kt"
+            line="152"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtDevicesView.kt"
+            line="95"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtFilePickerView.kt"
+            line="88"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtTasksView.kt"
+            line="103"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withTranslation` instead?"
+        errorLine1="            c.save()"
+        errorLine2="            ~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/engine/ChineseTypography.kt"
+            line="136"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Int.toDrawable` instead?"
+        errorLine1="            setBackgroundDrawable(ColorDrawable(colors[Ui.C_BG]))"
+        errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/CollectionNameDialog.kt"
+            line="132"
+            column="35"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/CollectionPickerView.kt"
+            line="103"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/CollectionPickerView.kt"
+            line="138"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibraryRenderer.kt"
+            line="119"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibraryRenderer.kt"
+            line="220"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibraryRenderer.kt"
+            line="257"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibraryRenderer.kt"
+            line="355"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibraryRenderer.kt"
+            line="547"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Int.toDrawable` instead?"
+        errorLine1="            setBackgroundDrawable(ColorDrawable(colors[Ui.C_BG]))"
+        errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibrarySearchDialog.kt"
+            line="162"
+            column="35"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withTranslation` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/M3eControls.kt"
+            line="224"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Int.toDrawable` instead?"
+        errorLine1="            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))"
+        errorLine2="                                  ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/M3eDialog.kt"
+            line="145"
+            column="35"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `String.toUri` instead?"
+        errorLine1="            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))"
+        errorLine2="                                                     ~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/MainActivity.kt"
+            line="418"
+            column="54"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="            canvas.save()"
+        errorLine2="            ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/MainActivity.kt"
+            line="524"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withTranslation` instead?"
+        errorLine1="        c.save()"
+        errorLine2="        ~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/OnboardingView.kt"
+            line="237"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        c.save()"
+        errorLine2="        ~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/OnboardingView.kt"
+            line="259"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val editor = preferences.edit()"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/data/preferences/PreferenceAccess.kt"
+            line="26"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="        val editor = preferences.edit()"
+        errorLine2="                     ~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/data/preferences/PreferenceAccess.kt"
+            line="32"
+            column="22"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        c.save()"
+        errorLine2="        ~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/ReaderMenuView.kt"
+            line="186"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        c.save()"
+        errorLine2="        ~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/ReaderMenuView.kt"
+            line="195"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingRecordView.kt"
+            line="167"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingStatsView.kt"
+            line="151"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingStatsView.kt"
+            line="189"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingStatsView.kt"
+            line="290"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withScale` instead?"
+        errorLine1="            c.save()"
+        errorLine2="            ~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/Screen.kt"
+            line="87"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/SettingsCardRenderer.kt"
+            line="106"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withTranslation` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/SettingsCardRenderer.kt"
+            line="198"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `SharedPreferences.edit` instead?"
+        errorLine1="            prefs.edit().putInt(ReadingPreferenceKeys.AUTO_SPEED, migrated).apply()"
+        errorLine2="            ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/data/preferences/SettingsDataStore.kt"
+            line="217"
+            column="13"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="                c.save()"
+        errorLine2="                ~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/TocView.kt"
+            line="90"
+            column="17"/>
+    </issue>
+
+    <issue
+        id="UseKtx"
+        message="Use the KTX extension function `Canvas.withClip` instead?"
+        errorLine1="        canvas.save()"
+        errorLine2="        ~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/import/UploadView.kt"
+            line="207"
+            column="9"/>
+    </issue>
+
+    <issue
+        id="KtxExtensionAvailable"
+        message="Add suffix `-ktx` to enable the Kotlin extensions for this library"
+        errorLine1="    implementation(&quot;androidx.activity:activity:1.8.0&quot;)"
+        errorLine2="                   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="build.gradle.kts"
+            line="89"
+            column="20"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `AllBookmarksView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/AllBookmarksView.kt"
+            line="205"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `BackupView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BackupView.kt"
+            line="437"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `BookMenuView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(e: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookMenuView.kt"
+            line="188"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `BookmarkView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/BookmarkView.kt"
+            line="184"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `BtDevicesView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtDevicesView.kt"
+            line="152"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `BtFilePickerView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtFilePickerView.kt"
+            line="139"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `BtTasksView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/bt/BtTasksView.kt"
+            line="197"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `CollectionPickerView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/CollectionPickerView.kt"
+            line="198"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="`onTouch` lambda should call `View#performClick` when a click is detected"
+        errorLine1="        val guardChoice = View.OnTouchListener { view, event ->"
+        errorLine2="                                               ^">
+        <location
+            file="src/com/dsh/watchreader/import/ImportView.kt"
+            line="67"
+            column="48"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `LibraryView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(e: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibraryView.kt"
+            line="338"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `OnboardingView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(e: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/OnboardingView.kt"
+            line="353"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `ReaderMenuView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(e: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/ReaderMenuView.kt"
+            line="381"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `ReaderView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/ReaderView.kt"
+            line="565"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `ReadingRecordView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingRecordView.kt"
+            line="546"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `ReadingStatsView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/ReadingStatsView.kt"
+            line="372"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `SettingsView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/SettingsView.kt"
+            line="225"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `TocView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(e: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/reader/TocView.kt"
+            line="110"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="ClickableViewAccessibility"
+        message="Custom view `UploadView` overrides `onTouchEvent` but not `performClick`"
+        errorLine1="    override fun onTouchEvent(event: MotionEvent): Boolean {"
+        errorLine2="                 ~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/import/UploadView.kt"
+            line="271"
+            column="18"/>
+    </issue>
+
+    <issue
+        id="SetTextI18n"
+        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
+        errorLine1="                summary.text = &quot;共 ${state.total} 本书&quot;"
+        errorLine2="                               ~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibrarySearchDialog.kt"
+            line="174"
+            column="32"/>
+    </issue>
+
+    <issue
+        id="SetTextI18n"
+        message="Do not concatenate text displayed with `setText`. Use resource string with placeholders."
+        errorLine1="                summary.text = &quot;找到 ${state.matches.size} / ${state.total} 本&quot;"
+        errorLine2="                               ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
+        <location
+            file="src/com/dsh/watchreader/ui/LibrarySearchDialog.kt"
+            line="182"
+            column="32"/>
+    </issue>
+
+    <issue
+        id="RtlHardcoded"
+        message="Use &quot;`Gravity.START`&quot; instead of &quot;`Gravity.LEFT`&quot; to ensure correct behavior in right-to-left locales"
+        errorLine1="    params.gravity = Gravity.TOP or Gravity.LEFT"
+        errorLine2="                                            ~~~~">
+        <location
+            file="src/com/dsh/watchreader/import/TransferControls.kt"
+            line="54"
+            column="45"/>
+    </issue>
+
+</issues>

@@ -59,6 +59,10 @@ class Limits private constructor() {
         const val MAX_BOOKMARK_PENDING = 1000
         const val MAX_BOOKMARK_PENDING_BOOKS = 1000
 
+        /** 单章解析/排版的硬上限。EPUB 解析和 TXT 分块共用，避免异常章节把整机拖入 OOM。 */
+        const val MAX_CHAPTER_CHARS = 2_000_000
+        const val MAX_CHAPTER_BLOCKS = 20_000
+
         @JvmStatic fun bookBytesFor(filename: String, inputLimit: Long): Long =
             if (filename.lowercase(Locale.ROOT).endsWith(".txt")) minOf(TXT_BYTES, inputLimit) else inputLimit
 

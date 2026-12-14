@@ -9,10 +9,16 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
-import java.net.Socket
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
 import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import javax.net.ssl.SSLContext
+import javax.net.ssl.SSLSocket
+import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.TrustManager
+import javax.net.ssl.X509TrustManager
 
 /**
  * 传书服务的真实 Socket 测试（host JVM，无 Android 依赖）。
@@ -28,6 +34,24 @@ class TransferServerTest {
     private lateinit var books: File
     private var server: TransferServer? = null
     private val events = Collections.synchronizedList(mutableListOf<String>())
+
+    private val trustAllSocketFactory: SSLSocketFactory by lazy {
+        val trustAll = object : X509TrustManager {
+            override fun checkClientTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+            override fun checkServerTrusted(chain: Array<out X509Certificate>?, authType: String?) = Unit
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        SSLContext.getInstance("TLS").apply {
+            init(null, arrayOf<TrustManager>(trustAll), SecureRandom())
+        }.socketFactory
+    }
+
+    private fun openSocket(port: Int = checkNotNull(server).port(), timeoutMs: Int = 5_000): SSLSocket {
+        val socket = trustAllSocketFactory.createSocket("127.0.0.1", port) as SSLSocket
+        socket.soTimeout = timeoutMs
+        socket.startHandshake()
+        return socket
+    }
 
     @After
     fun tearDown() {
@@ -56,7 +80,9 @@ class TransferServerTest {
             }
         }
         val created = TransferServer(directory, "<html>test</html>", listener, config)
+        created.setAddressProvider { "192.0.2.10" }
         assertTrue("server must bind an ephemeral port", created.startWith(intArrayOf(0)))
+        assertTrue("LAN transfer must use HTTPS", created.host()?.startsWith("https://192.0.2.10:") == true)
         server = created
         return created
     }
@@ -83,8 +109,7 @@ class TransferServerTest {
         timeoutMs: Int = 5_000,
     ): Response {
         val current = checkNotNull(server)
-        Socket("127.0.0.1", current.port()).use { socket ->
-            socket.soTimeout = timeoutMs
+        openSocket(current.port(), timeoutMs).use { socket ->
             val out = socket.getOutputStream()
             val head = StringBuilder()
             head.append(method).append(' ').append(path).append(" HTTP/1.1\r\n")
@@ -101,8 +126,7 @@ class TransferServerTest {
 
     private fun rawExchange(raw: ByteArray, timeoutMs: Int = 5_000): ByteArray {
         val current = checkNotNull(server)
-        Socket("127.0.0.1", current.port()).use { socket ->
-            socket.soTimeout = timeoutMs
+        openSocket(current.port(), timeoutMs).use { socket ->
             socket.getOutputStream().apply {
                 write(raw)
                 flush()
@@ -137,6 +161,35 @@ class TransferServerTest {
     }
 
     @Test
+    fun serverPresentsSelfSignedCertificateForLocalAddress() {
+        start()
+        openSocket().use { socket ->
+            val certificate = socket.session.peerCertificates.single() as X509Certificate
+            assertEquals(certificate.subjectX500Principal, certificate.issuerX500Principal)
+            certificate.checkValidity()
+            assertTrue(certificate.keyUsage?.getOrNull(0) == true)
+            assertTrue(
+                certificate.extendedKeyUsage.orEmpty().contains("1.3.6.1.5.5.7.3.1"),
+            )
+            val names = certificate.subjectAlternativeNames.orEmpty()
+            val detail = names.joinToString {
+                "${it[0]}:${it[1]}<${it[1]?.javaClass?.simpleName}>"
+            }
+            val ipAddresses = names.filter { it[0] == 7 }.mapNotNull { entry ->
+                when (val value = entry[1]) {
+                    is String -> value
+                    is ByteArray -> value.joinToString(".") { (it.toInt() and 0xFF).toString() }
+                    else -> null
+                }
+            }
+            assertTrue(
+                "certificate must cover the advertised LAN and loopback IPs: $detail",
+                ipAddresses.containsAll(listOf("192.0.2.10", "127.0.0.1")),
+            )
+        }
+    }
+
+    @Test
     fun uploadAndDownloadPreserveBytes() {
         start()
         val payload = "夏阅 TXT 测试\n第二行".toByteArray(Charsets.UTF_8)
@@ -165,8 +218,7 @@ class TransferServerTest {
     fun interruptedUploadLeavesNoFileAndNoTemp() {
         start()
         val current = checkNotNull(server)
-        Socket("127.0.0.1", current.port()).use { socket ->
-            socket.soTimeout = 5_000
+        openSocket(current.port()).use { socket ->
             val head = ("POST /upload" + tokenQuery("filename=broken.txt") + " HTTP/1.1\r\n" +
                 "Host: 127.0.0.1\r\nContent-Length: 100\r\n\r\n").toByteArray(Charsets.US_ASCII)
             socket.getOutputStream().apply {
@@ -186,16 +238,14 @@ class TransferServerTest {
     fun connectionLimitRejectsExtraClientAndRecoversAfterDisconnect() {
         val config = TransferServer.Config(1, 1, 1, 2_000, 2_000, 5_000, 100)
         val current = start(config)
-        val slow = Socket("127.0.0.1", current.port())
-        slow.soTimeout = 3_000
+        val slow = openSocket(current.port(), 3_000)
         slow.getOutputStream().apply {
             write("GET /status HTTP/1.1\r\nHost: 127.0.0.1\r\n".toByteArray(Charsets.US_ASCII))
             flush()
         }
         assertTrue("slow client occupies the only slot", waitUntil { current.activeClientCount() == 1 })
 
-        Socket("127.0.0.1", current.port()).use { extra ->
-            extra.soTimeout = 3_000
+        openSocket(current.port(), 3_000).use { extra ->
             val raw = runCatching { extra.getInputStream().readBytes() }.getOrDefault(ByteArray(0))
             assertTrue("extra client must be refused",
                 raw.isEmpty() || parse(raw).status == 503)
@@ -211,8 +261,7 @@ class TransferServerTest {
     fun slowHeaderClientIsClosedByReadTimeout() {
         val config = TransferServer.Config(2, 2, 2, 300, 300, 1_000, 100)
         val current = start(config)
-        Socket("127.0.0.1", current.port()).use { socket ->
-            socket.soTimeout = 3_000
+        openSocket(current.port(), 3_000).use { socket ->
             socket.getOutputStream().apply {
                 write("G".toByteArray(Charsets.US_ASCII))
                 flush()
@@ -229,8 +278,7 @@ class TransferServerTest {
     fun wholeRequestDeadlineStopsSlowDripBody() {
         val config = TransferServer.Config(2, 2, 2, 500, 1_000, 800, 100)
         val current = start(config)
-        Socket("127.0.0.1", current.port()).use { socket ->
-            socket.soTimeout = 4_000
+        openSocket(current.port(), 4_000).use { socket ->
             val out = socket.getOutputStream()
             out.write(("POST /upload" + tokenQuery("filename=drip.txt") + " HTTP/1.1\r\n" +
                 "Host: 127.0.0.1\r\nContent-Length: 1000\r\n\r\n").toByteArray(Charsets.US_ASCII))
@@ -298,8 +346,7 @@ class TransferServerTest {
     fun stopWhileUploadingClosesClientsAndReleasesThreads() {
         val config = TransferServer.Config(4, 2, 2, 10_000, 10_000, 30_000, 100)
         val current = start(config)
-        Socket("127.0.0.1", current.port()).use { socket ->
-            socket.soTimeout = 5_000
+        openSocket(current.port()).use { socket ->
             socket.getOutputStream().apply {
                 write(("POST /upload" + tokenQuery("filename=stopped.txt") + " HTTP/1.1\r\n" +
                     "Host: 127.0.0.1\r\nContent-Length: 1000000\r\n\r\n").toByteArray(Charsets.US_ASCII))
@@ -309,7 +356,9 @@ class TransferServerTest {
             assertTrue(waitUntil { current.activeClientCount() == 1 })
             current.stop()
             assertFalse(current.isRunning())
-            assertTrue("client socket must be closed", runCatching { socket.getInputStream().read() }.getOrNull() == -1)
+            val closed = runCatching { socket.getInputStream().read() }
+                .let { it.isFailure || it.getOrNull() == -1 }
+            assertTrue("client socket must be closed", closed)
         }
         assertFalse(File(books, "stopped.txt").exists())
         assertTrue("no worker should survive stop", waitUntil { current.workerPoolSize() == 0 })

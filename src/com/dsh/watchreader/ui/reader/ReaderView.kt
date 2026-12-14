@@ -21,7 +21,7 @@ import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.engine.ReaderChapterLayout
 import com.dsh.watchreader.ui.Haptics
-import com.dsh.watchreader.viewmodel.NextBook
+import com.dsh.watchreader.viewmodel.NextBookState
 import com.dsh.watchreader.viewmodel.ReadingViewModel
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
@@ -38,15 +38,14 @@ internal class ReaderView(
     screenHost: ScreenHost,
     private val book: Book,
     private val model: ReadingViewModel,
-    private val nextBooks: StateFlow<NextBook?>,
-    private val nextResolvedState: StateFlow<Boolean>,
+    private val nextStates: StateFlow<NextBookState>,
     autoStart: Boolean,
 ) : Screen(screenHost) {
     /** 合集续读信息可能晚于当前书到达，也可能在阅读中被清空，因此保持可变。 */
-    private var nextBook: String? = nextBooks.value?.name
-    private var nextTitle: String? = nextBooks.value?.title
+    private var nextBook: String? = nextStates.value.book?.name
+    private var nextTitle: String? = nextStates.value.book?.title
     /** 后台查询是否已结束：false 时读到末尾要先等结果，不能直接说“最后一章”。 */
-    private var nextLookupDone = nextResolvedState.value
+    private var nextLookupDone = nextStates.value.resolved
 
     // ------------------------------------------------------------------ 绘制资源
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -98,7 +97,7 @@ internal class ReaderView(
     private var nextTextPx = 0f
 
     /** 合集续读：按钮文案、3 秒倒计时和末尾等下一卷的短暂等待都在这里。 */
-    private val nextPrompt = ReaderNextPrompt(uiHandler, object : ReaderNextPrompt.Host {
+    private val nextPrompt = ReaderNextPrompt.using(uiHandler, object : ReaderNextPrompt.Host {
         override fun hasNext(): Boolean = nextBook != null
         override fun isNextResolved(): Boolean = nextLookupDone
         override fun openNext(auto: Boolean) = this@ReaderView.openNext(auto)
@@ -173,12 +172,17 @@ internal class ReaderView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         // 附着窗口期间跟随宿主的下一卷状态；更新只影响“下一本”按钮。
-        renderState(nextBooks) { applyNextBook(it) }
-        renderState(nextResolvedState) { nextLookupDone = it }
+        renderState(nextStates) { applyNextState(it) }
     }
 
-    private fun applyNextBook(next: NextBook?) {
-        if (nextBook == next?.name && nextTitle == next?.title) return
+    private fun applyNextState(state: NextBookState) {
+        nextLookupDone = state.resolved
+        val next = state.book
+        if (nextBook == next?.name && nextTitle == next?.title) {
+            // 书名没变，但“查询已结束”可能刚刚从等待变成“确实没有下一卷”。
+            nextPrompt.acceptNext()
+            return
+        }
         nextBook = next?.name
         nextTitle = next?.title
         // 下一卷变化时取消旧倒计时，避免倒计时归零后打开一本已经过期的书；
@@ -695,7 +699,7 @@ internal class ReaderView(
         val index = layout.findFirst(contentY)
         if (index < 0 || index >= layout.blocks.size) return false
         val type = layout.blocks[index].type
-        return type == Block.NAV_PREV || type == Block.NAV_NEXT || type == Block.END
+        return ReaderGestureHandler.blocksPageTap(type)
     }
 
     private fun tap(x: Float, y: Float) {
@@ -761,6 +765,7 @@ internal class ReaderView(
 
     override fun handleRotary(e: MotionEvent): Boolean {
         if (e.action != MotionEvent.ACTION_SCROLL) return false
+        nextPrompt.cancel()
         var rawDelta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (rawDelta == 0f) rawDelta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (rawDelta == 0f || !rawDelta.isFinite()) return false
@@ -807,6 +812,7 @@ internal class ReaderView(
     }
 
     override fun handleKey(code: Int): Boolean {
+        nextPrompt.cancel()
         when (code) {
             KeyEvent.KEYCODE_NAVIGATE_NEXT,
             KeyEvent.KEYCODE_PAGE_DOWN,

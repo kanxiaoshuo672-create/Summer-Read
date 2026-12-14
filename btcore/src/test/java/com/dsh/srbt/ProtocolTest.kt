@@ -11,6 +11,7 @@ import com.dsh.srbt.model.MessageType
 import com.dsh.srbt.model.Messages
 import com.dsh.srbt.model.ResumePolicy
 import com.dsh.srbt.model.TaskDirection
+import com.dsh.srbt.model.TaskState
 import com.dsh.srbt.model.TextMessage
 import com.dsh.srbt.model.TransferAcceptPolicy
 import com.dsh.srbt.model.TransferTask
@@ -209,6 +210,30 @@ class TransferAcceptPolicyTest {
         assertTrue(TransferAcceptPolicy.canAutoAccept(true, true, false))
         assertFalse(TransferAcceptPolicy.canAutoAccept(true, false, false))
     }
+
+    @Test
+    fun manualAcceptRequiresTheOriginalPeerAndWaitingState() {
+        val waiting = TransferTask(
+            id = "task",
+            direction = TaskDirection.RECEIVE,
+            peerId = "device-a",
+            peerName = "A",
+            fileName = "book.txt",
+            size = 100,
+            sha256 = "a".repeat(64),
+        ).copy(state = TaskState.WAITING_ACCEPT)
+
+        assertTrue(TransferAcceptPolicy.canAccept(waiting, "device-a"))
+        assertFalse(TransferAcceptPolicy.canAccept(waiting, "device-b"))
+        assertFalse(TransferAcceptPolicy.canAccept(waiting, null))
+        assertFalse(TransferAcceptPolicy.canAccept(waiting.copy(state = TaskState.INTERRUPTED), "device-a"))
+        assertFalse(
+            TransferAcceptPolicy.canAccept(
+                waiting.copy(direction = TaskDirection.SEND),
+                "device-a",
+            ),
+        )
+    }
 }
 
 class FileNamePolicyTest {
@@ -219,6 +244,7 @@ class FileNamePolicyTest {
         assertEquals("a_b.txt", BtUtil.sanitizeFileName("a:b.txt"))
         assertEquals(null, BtUtil.sanitizeFileName("book.pdf"))
         assertEquals(null, BtUtil.sanitizeFileName(".."))
+        assertEquals("caf\u00e9.txt", BtUtil.sanitizeFileName("cafe\u0301.txt"))
     }
 
     @Test

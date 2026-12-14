@@ -10,6 +10,7 @@ import java.io.File
 import java.util.UUID
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -166,6 +167,42 @@ class TaskStoreTest {
         assertTrue(!temp.exists())
         assertNull(TaskStore(context).get(id))
     }
+
+    @Test
+    fun receiveAdmissionIsCappedAndTerminalTasksFreeASlot() {
+        val store = TaskStore(context)
+        assertTrue(store.admitReceive(receiveTask("r1"), 2))
+        assertTrue(store.admitReceive(receiveTask("r2"), 2))
+        assertFalse(store.admitReceive(receiveTask("r3"), 2))
+        assertFalse(store.admitReceive(receiveTask("r1"), 2))
+        assertTrue(store.get("r1") != null)
+        assertFalse(store.get("r3") != null)
+
+        // 等待确认中的任务不可淘汰；有可淘汰的中断/失败任务时，配额满也不应
+        // 永久拒绝新报价。
+        store.update("r1") { it.copy(state = TaskState.FAILED) }
+        assertTrue(store.admitReceive(receiveTask("r3"), 2))
+        assertNull(store.get("r1"))
+        assertFalse(store.admitReceive(receiveTask("r4"), 2))
+
+        // 失败的任务自动让位；终态（完成/取消）不占配额。
+        store.update("r3") { it.copy(state = TaskState.FAILED) }
+        assertTrue(store.admitReceive(receiveTask("r4"), 2))
+        assertNull(store.get("r3"))
+        store.update("r2") { it.copy(state = TaskState.COMPLETED) }
+        assertTrue(store.admitReceive(receiveTask("r5"), 2))
+    }
+
+    private fun receiveTask(id: String) = TransferTask(
+        id = id,
+        direction = TaskDirection.RECEIVE,
+        peerId = "peer",
+        peerName = "Phone",
+        fileName = "book.txt",
+        size = 100,
+        sha256 = "e".repeat(64),
+        state = TaskState.WAITING_ACCEPT,
+    )
 
     @Test
     fun corruptRegistryDoesNotCrashAndIsPreserved() {

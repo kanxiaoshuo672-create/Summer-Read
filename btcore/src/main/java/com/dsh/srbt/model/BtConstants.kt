@@ -62,6 +62,8 @@ object BtConstants {
 
     const val MAX_FILES_PER_QUEUE = 32
     const val MAX_FILE_BYTES = 256L * 1024 * 1024
+    /** 对端可同时保留的未完成接收任务上限，避免未知设备用 OFFER 灌满任务表。 */
+    const val MAX_PENDING_RECEIVE_TASKS = 64
     const val MIN_FREE_SPACE_MARGIN = 16L * 1024 * 1024
     const val RESUME_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
 

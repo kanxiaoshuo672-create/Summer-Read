@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.net.NetworkInterface;
 import java.net.InetAddress;
 import java.net.Inet4Address;
+import javax.net.ssl.SSLContext;
 
 import com.dsh.watchreader.backup.ReadingRestoreResult;
 import com.dsh.watchreader.diagnostics.AppLog;
@@ -14,7 +15,8 @@ import com.dsh.watchreader.diagnostics.AppLog;
 /**
  * 局域网无线传书服务（移植自 WatchReader 的 WifiTransferServer / TransferEndpoint）。
  *
- * 路由与二维码页面均带一次性访问令牌：
+ * 局域网流量使用本设备生成的自签 TLS 证书；浏览器首次需要手动确认证书。
+ * 路由与二维码页面均带本次传书会话的访问令牌：
  *   GET  /                       传书网页（需 token）
  *   GET  /api/books              手表书架 JSON
  *   GET  /api/download?name=     导出书籍
@@ -131,10 +133,20 @@ public class TransferServer {
     /** 包内可见：测试用固定/临时端口启动，避免和其他进程的 8888 冲突。 */
     synchronized boolean startWith(int[] candidates) {
         if (sessions.isRunning()) return true;
+        // 每次启动都换一张新证书；证书里的 SAN 使用当前 Wi-Fi 地址。
+        final AddressProvider provider = addressProvider;
+        final String address = provider == null ? null : provider.address();
+        final SSLContext context;
+        try {
+            context = TransferTls.newContext(address);
+        } catch (Exception error) {
+            AppLog.w(TAG, "tls context unavailable " + AppLog.errorClass(error));
+            return false;
+        }
         // 先完成旧 Session 回收，再清理上次崩溃遗留的临时上传，避免与旧 worker 竞争。
         sessions.stop();
         files.cleanTempFiles();
-        return sessions.start(config, candidates, connectionHandler::acceptLoop);
+        return sessions.start(config, candidates, connectionHandler::acceptLoop, context);
     }
 
     /** 停止服务；可重复调用。旧 Session 会在返回前尽可能完成线程回收。 */
@@ -172,7 +184,7 @@ public class TransferServer {
         AddressProvider provider = addressProvider;
         String address = provider == null ? localIp() : provider.address();
         if (address == null) return null;
-        return "http://" + address + ":" + port();
+        return "https://" + address + ":" + port();
     }
 
     /** 二维码载荷：完整地址 + 令牌。 */

@@ -26,8 +26,8 @@ ns = '{http://schemas.android.com/apk/res/android}'
 root = ET.parse('AndroidManifest.xml').getroot()
 code = int(root.attrib[ns + 'versionCode'])
 name = root.attrib[ns + 'versionName']
-if code < 93 or not name.startswith('9.3'):
-    sys.exit(f'unexpected version {name} ({code}); expected 9.3/93+')
+if code < 103 or not name.startswith('9.4'):
+    sys.exit(f'unexpected version {name} ({code}); expected 9.4/103+')
 print(f'version {name} code={code}')
 PY
 
@@ -39,6 +39,9 @@ python3 tools/check-architecture.py
 
 echo "== style / complexity check =="
 python3 tools/check-style.py
+
+echo "== android lint =="
+"$GRADLE" lintStandardDebug :btcore:lintDebug :phone:lintDebug "${GRADLE_ARGS[@]}"
 
 echo "== host unit tests =="
 "$GRADLE" :btcore:testDebugUnitTest :phone:compileDebugKotlin testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"

@@ -88,6 +88,14 @@ class EpubCssParserTest {
         assertFalse(EpubCssParser.validValue("text-decoration", "wavy"))
     }
 
+    @Test(timeout = 5_000)
+    fun longUnclosedCommentsDoNotBacktrack() {
+        val rules = mutableListOf<CssRule>()
+        val source = "/* ".repeat(40_000) + "p { text-indent: 2em; }"
+        EpubCssParser.parse(source, rules)
+        assertTrue(rules.isEmpty())
+    }
+
     @Test fun ruleBudgetStopsParsingAdditionalRules() {
         val rules = mutableListOf<CssRule>()
         EpubCssParser.parse("p { font-size: 1em } h1 { font-size: 2em }", rules, maxRules = 1)

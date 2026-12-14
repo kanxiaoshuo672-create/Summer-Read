@@ -106,6 +106,26 @@ class EpubPackageParserTest {
         }
     }
 
+    @Test
+    fun truncatesOversizedMetadata() {
+        val huge = "长".repeat(1000)
+        val file = zip(
+            linkedMapOf(
+                "META-INF/container.xml" to
+                    """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>""",
+                "book.opf" to
+                    """<package><metadata><title>$huge</title><creator>$huge</creator></metadata>""" +
+                    """<manifest><item id="ch" href="ch.xhtml" media-type="application/xhtml+xml"/>""" +
+                    """</manifest><spine><itemref idref="ch"/></spine></package>""",
+            ),
+        )
+        EpubArchive(file).use { archive ->
+            val parsed = EpubPackageParser.parse(archive, file)
+            assertEquals(512, parsed.title.length)
+            assertEquals(512, parsed.author.length)
+        }
+    }
+
     private fun fixture(): File = zip(
         linkedMapOf(
             "mimetype" to "application/epub+zip",

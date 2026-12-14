@@ -24,6 +24,7 @@ class BookDeletionCleanupTest {
         BookmarkRepository(stores.bookmarks),
         stores.collections,
         wordCounts,
+        stores.shelf,
     )
 
     @Test
@@ -33,6 +34,8 @@ class BookDeletionCleanupTest {
         stores.collections.assign("b.epub", "星海")
         stores.collections.setAutoIgnored("a.epub", true)
         stores.collections.setAutoIgnored("keep.epub", true)
+        stores.shelf.setPinned("a.epub", true)
+        stores.shelf.setPinned("keep.epub", true)
         assertTrue(stores.bookmarks.add("a.epub", Bookmark(1, 2, 3, "第一章", "片段", 10L)))
         wordCounts.write("a.epub", "1|2|3")
 
@@ -43,6 +46,8 @@ class BookDeletionCleanupTest {
         assertTrue(reading.clearedProgress.contains("a.epub"))
         assertEquals(listOf("b.epub"), stores.collections.list().single().books)
         assertEquals(setOf("keep.epub"), stores.collections.autoIgnored())
+        assertTrue(stores.shelf.pinned("keep.epub"))
+        assertFalse(stores.shelf.pinned("a.epub"))
         assertTrue(stores.bookmarks.list("a.epub").isEmpty())
         assertNull(wordCounts.read("a.epub"))
     }

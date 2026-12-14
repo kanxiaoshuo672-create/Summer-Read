@@ -15,6 +15,7 @@ import com.dsh.srbt.model.MessageType
 import com.dsh.srbt.model.Messages
 import com.dsh.srbt.model.TaskState
 import com.dsh.srbt.model.TextMessage
+import com.dsh.srbt.model.TransferAcceptPolicy
 import com.dsh.srbt.model.TransferTask
 import com.dsh.srbt.transfer.FileTransferManager
 import com.dsh.srbt.transfer.TaskStore
@@ -130,6 +131,7 @@ class BtEngine private constructor(context: Context) {
                         BluetoothAdapter.STATE_ON
                     updateState { it.copy(adapterEnabled = enabled) }
                     if (!enabled) {
+                        pendingOffers.clear()
                         connections.disconnect("蓝牙已关闭")
                         fileManager.unbind()
                     } else if (prefs.getBoolean("wantListening", false)) {
@@ -403,6 +405,14 @@ class BtEngine private constructor(context: Context) {
 
     fun acceptOffer(taskId: String) {
         pendingOffers.remove(taskId)
+        val task = store.findReceive(taskId)
+        val current = connections.current
+        if (task == null || !TransferAcceptPolicy.canAccept(task, current?.peer?.deviceId)) {
+            // 通知/任务可能来自已经断开的旧设备。不能因为用户点了旧按钮就把当前
+            // 连接升级为受信设备。
+            notice("该文件报价已失效，请让发送方重新发送")
+            return
+        }
         // 用户手动接受文件即视为确认当前设备身份；旧版 legacy 无法提升。
         connections.trustCurrentPeer()
         fileManager.acceptOffer(taskId, true)
@@ -662,6 +672,9 @@ class BtEngine private constructor(context: Context) {
             reconnectFuture = null
             lastPeerAddress = connection.peer.address
             prefs.edit().putString("lastPeerAddress", connection.peer.address).apply()
+            // 新连接不能继承上一条连接的待确认报价；Connecting 也可能是替换活动连接，
+            // 不保证先走到 onDisconnected。
+            pendingOffers.clear()
             fileManager.bind(connection)
             updateState {
                 it.copy(
@@ -687,6 +700,7 @@ class BtEngine private constructor(context: Context) {
         }
 
         override fun onDisconnected(reason: String) {
+            pendingOffers.clear()
             fileManager.unbind()
             updateState {
                 it.copy(

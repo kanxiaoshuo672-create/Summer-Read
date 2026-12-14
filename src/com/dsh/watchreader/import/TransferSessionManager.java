@@ -8,6 +8,7 @@ import java.net.Socket;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLContext;
 
 import com.dsh.watchreader.diagnostics.AppLog;
 
@@ -27,14 +28,25 @@ final class TransferSessionManager {
 
     private volatile TransferSession current;
 
+    /** 测试用的明文监听入口；生产流量由 TransferServer 传入 TLSContext。 */
     synchronized boolean start(TransferServer.Config config, int[] candidates, AcceptLoop loop) {
+        return start(config, candidates, loop, null);
+    }
+
+    synchronized boolean start(
+            TransferServer.Config config,
+            int[] candidates,
+            AcceptLoop loop,
+            SSLContext tlsContext) {
         if (isRunning()) return true;
         stopLocked();
         int[] ports = candidates == null || candidates.length == 0 ? Limits.TRANSFER_PORTS : candidates;
         for (int candidate : ports) {
             ServerSocket socket = null;
             try {
-                socket = new ServerSocket();
+                socket = tlsContext == null
+                        ? new ServerSocket()
+                        : tlsContext.getServerSocketFactory().createServerSocket();
                 socket.setReuseAddress(true);
                 socket.bind(new InetSocketAddress(candidate));
                 TransferSession next = new TransferSession(config, socket);

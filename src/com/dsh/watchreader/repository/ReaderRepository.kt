@@ -41,7 +41,7 @@ internal class ReaderRepository(
     val bookmarks: BookmarkStore = BookmarkRepository(stores.bookmarks)
     val catalog: CatalogRepository = CatalogRepository(
         app, files, reading, stores.shelf, stores.shelfMetadata, auxiliary.wordCounts, bookmarks,
-        BookDeletionCleanup(reading, bookmarks, stores.collections, auxiliary.wordCounts),
+        BookDeletionCleanup(reading, bookmarks, stores.collections, auxiliary.wordCounts, stores.shelf),
     )
     val imports: BookImportStore = BookImportRepository(app, files)
     val collections: ReadingCollectionSource = ReadingCollectionRepository(stores.collections)

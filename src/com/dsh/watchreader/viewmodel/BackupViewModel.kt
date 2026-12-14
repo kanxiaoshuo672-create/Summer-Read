@@ -241,6 +241,13 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
 
     /** 从 SAF 选择文件后读取并校验，展示恢复预览；此时不写任何用户数据。 */
     fun restoreFrom(uri: Uri) {
+        restoreFromSource {
+            backup.prepareAnyRestore(uri) { progress -> publishProgress(progress) }
+        }
+    }
+
+    /** 与 [restoreFrom] 相同，但把“取准备结果”抽出来，便于取消语义的主机测试。 */
+    internal fun restoreFromSource(prepare: () -> AnyRestorePreparation) {
         if (busy()) return
         lastProgress = null
         discardFull()
@@ -251,13 +258,15 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
             message = "正在读取并校验备份…",
         )
         viewModelScope.launch {
+            var obtained: AnyRestorePreparation? = null
             try {
                 val preparation = withContext(Dispatchers.IO) {
-                    backup.prepareAnyRestore(uri) { progress -> publishProgress(progress) }
+                    prepare().also { obtained = it }
                 }
                 when (preparation) {
                     is AnyRestorePreparation.Full -> {
                         preparedFull = preparation.preparation
+                        obtained = null
                         mutableState.value = State(
                             phase = Phase.CONFIRM,
                             message = "确认恢复？只修改勾选的类别",
@@ -270,6 +279,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
                     }
                     is AnyRestorePreparation.Legacy -> {
                         prepared = preparation.preparation
+                        obtained = null
                         mutableState.value = State(
                             phase = Phase.CONFIRM,
                             message = "旧版阅读数据备份",
@@ -282,9 +292,11 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
                     }
                 }
             } catch (cancelled: CancellationException) {
+                discardObtained(obtained)
                 idle()
                 throw cancelled
             } catch (error: Exception) {
+                discardObtained(obtained)
                 failure(error, "备份校验失败")
             }
         }
@@ -479,6 +491,19 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
     private fun discardFull() {
         preparedFull?.let { backup.discardFullRestore(it) }
         preparedFull = null
+    }
+
+    /**
+     * 读取/校验任务在返回后被取消时，准备结果还停在局部变量里，没进入
+     * preparedFull。全量恢复此时已经持有 gate.restoreReserved 和临时 ZIP，
+     * 必须显式释放，否则后续备份会一直被“已有恢复预览待确认”挡住。
+     */
+    private fun discardObtained(preparation: AnyRestorePreparation?) {
+        when (preparation) {
+            is AnyRestorePreparation.Full -> backup.discardFullRestore(preparation.preparation)
+            is AnyRestorePreparation.Legacy -> Unit
+            null -> Unit
+        }
     }
 
     private fun failure(error: Exception, fallback: String) {

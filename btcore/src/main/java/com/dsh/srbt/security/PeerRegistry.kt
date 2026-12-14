@@ -56,7 +56,15 @@ internal class PeerRegistry(private val store: PeerStore) {
             val peers = load()
             val current = peers[deviceId]
             if (current == null) {
-                if (peers.size >= MAX_PEERS) return@synchronized PeerTrust.IDENTITY_CHANGED
+                if (peers.size >= MAX_PEERS) {
+                    // 已撤销的墓碑和被用户确认过的设备不能淘汰；优先清掉最久没出现的
+                    // 未确认设备，避免附近设备刷满注册表后让新的合法配对永远失败。
+                    val expired = peers.values
+                        .filter { !it.trusted && !it.revoked }
+                        .minByOrNull { it.updatedAt }
+                        ?: return@synchronized PeerTrust.IDENTITY_CHANGED
+                    peers.remove(expired.deviceId)
+                }
                 peers[deviceId] = Record(
                     deviceId = deviceId,
                     publicKey = publicKey,

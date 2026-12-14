@@ -1,5 +1,7 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.data.Limits
+import com.dsh.watchreader.reading.TxtBlockReader
 import com.dsh.watchreader.reading.TxtBook
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -44,6 +46,21 @@ class TxtChapterIndexTest {
         assertTrue("没有章节标记时必须切成固定段", book.chapterCount() > 1)
         assertEquals("第 1 段", book.chapterTitle(0))
         assertTrue(book.chapter(0).blocks.isNotEmpty())
+    }
+
+    @Test fun capsOversizedSingleChapterInsteadOfBuildingUnboundedLayout() {
+        val text = "第一章\n" + "字".repeat(Limits.MAX_CHAPTER_CHARS + 1000)
+        val chapter = TxtBlockReader.read(text, 0, text.length)
+        assertEquals(TxtBlockReader.TOO_LONG, chapter.error)
+        assertEquals(Limits.MAX_CHAPTER_CHARS, chapter.chars)
+
+        val manyLines = buildString {
+            append("第一章\n")
+            repeat(Limits.MAX_CHAPTER_BLOCKS + 50) { append("字\n") }
+        }
+        val lineLimited = TxtBlockReader.read(manyLines, 0, manyLines.length)
+        assertEquals(TxtBlockReader.TOO_LONG, lineLimited.error)
+        assertEquals(Limits.MAX_CHAPTER_BLOCKS, lineLimited.blocks.size)
     }
 
     @Test fun detectsUtf8AndGb18030FromSample() {

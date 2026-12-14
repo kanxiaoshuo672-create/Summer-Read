@@ -138,10 +138,10 @@ internal class LibraryViewModel(
 
         val orderStarted = System.nanoTime()
         val order = shelf.shelfOrder
-        val ranks = order.withIndex().associate { (rank, name) -> name to rank }
-        val all = sortBooks(data.books, ranks)
+        val all = orderShelfBooks(data.books, order)
         val present = all.mapTo(linkedSetOf()) { it.name }
-        val updatedOrder = order.filter { it in present } + present.filter { it !in ranks }
+        val known = order.toHashSet()
+        val updatedOrder = order.filter { it in present } + present.filter { it !in known }
         if (updatedOrder != order) shelf.shelfOrder = updatedOrder
         val orderMs = elapsedMs(orderStarted)
 
@@ -375,8 +375,7 @@ internal class LibraryViewModel(
         nextWordCounts: Map<String, Long> = base.wordCounts,
     ) {
         val order = shelf.shelfOrder
-        val ranks = order.withIndex().associate { (rank, name) -> name to rank }
-        val all = sortBooks(books, ranks)
+        val all = orderShelfBooks(books, order)
         val groups = BookGrouping.group(all, nextCollections, nextIgnored)
         val snapshot = LibrarySnapshot(
             all = all,
@@ -436,12 +435,6 @@ internal class LibraryViewModel(
         autoIgnored = current.autoIgnored,
         loadedAtMs = 0L,
     )
-
-    private fun sortBooks(books: List<ShelfBook>, ranks: Map<String, Int>): List<ShelfBook> =
-        books.sortedWith(
-            compareByDescending<ShelfBook> { it.pinned }
-                .thenBy { ranks[it.name] ?: Int.MAX_VALUE },
-        )
 
     private fun validExpanded(groups: List<BookGroup>, expanded: Set<String>): LinkedHashSet<String> {
         if (expanded.isEmpty()) return LinkedHashSet()

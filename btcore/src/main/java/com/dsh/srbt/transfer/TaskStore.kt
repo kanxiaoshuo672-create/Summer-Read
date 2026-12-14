@@ -50,6 +50,37 @@ class TaskStore(context: Context) {
         }
     }
 
+    /**
+     * 仅当接收类未完成任务未达到上限时插入一个新任务。
+     *
+     * OFFER 来自不可信或尚未确认的设备；如果每次报价都能无上限地建任务，对方可以在
+     * 用户没有接受任何文件的情况下持续增大任务 JSON 并制造大量等待确认定时器。
+     */
+    fun admitReceive(task: TransferTask, maximumActiveReceive: Int): Boolean = synchronized(lock) {
+        if (task.direction != TaskDirection.RECEIVE || tasks.containsKey(task.id)) {
+            return@synchronized false
+        }
+        var active = tasks.values.count {
+            it.direction == TaskDirection.RECEIVE && !it.state.terminal
+        }
+        if (active >= maximumActiveReceive.coerceAtLeast(1)) {
+            // 中断/失败的接收任务只能等发送方重新报价；它们没有可继续的
+            // 活动会话。配额满时淘汰最久的一条，避免恶意 OFFER 永久卡死新任务，
+            // 也避免应用里没有删除入口的记录占住名额。用户主动暂停的任务不淘汰。
+            val evictable = tasks.values.filter {
+                it.direction == TaskDirection.RECEIVE &&
+                    (it.state == TaskState.FAILED || it.state == TaskState.INTERRUPTED)
+            }.minByOrNull { it.updatedAt } ?: return@synchronized false
+            tasks.remove(evictable.id)
+            tempFile(evictable.id).delete()
+            active--
+        }
+        if (active >= maximumActiveReceive.coerceAtLeast(1)) return@synchronized false
+        tasks[task.id] = task.copy(updatedAt = System.currentTimeMillis())
+        saveLocked()
+        true
+    }
+
     fun update(id: String, block: (TransferTask) -> TransferTask): TransferTask? {
         synchronized(lock) {
             val old = tasks[id] ?: return null

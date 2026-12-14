@@ -1,5 +1,6 @@
 package com.dsh.watchreader.epub
 
+import com.dsh.watchreader.data.Limits
 import java.io.InputStream
 import java.util.Locale
 import org.xmlpull.v1.XmlPullParser
@@ -31,7 +32,9 @@ internal object EpubNavigation {
                         val label = text
                         if (src != null && !label.isNullOrEmpty()) {
                             val key = EpubPathResolver.resolve(EpubPathResolver.directory(ncxPath), src)
-                            if (key.isNotEmpty() && key !in titles) titles[key] = label.trimAscii()
+                            if (key.isNotEmpty() && key !in titles) {
+                                titles[key] = label.trimAscii().take(Limits.MAX_READING_CHAPTER_TITLE)
+                            }
                         }
                         text = null
                     }
@@ -102,7 +105,9 @@ internal object EpubNavigation {
         }
         val titles = LinkedHashMap<String, String>()
         for (entry in pool) {
-            if (entry.key !in titles) titles[entry.key] = entry.title
+            if (entry.key !in titles) {
+                titles[entry.key] = entry.title.take(Limits.MAX_READING_CHAPTER_TITLE)
+            }
         }
         return titles
     }

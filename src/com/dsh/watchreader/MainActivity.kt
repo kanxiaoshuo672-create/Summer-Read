@@ -80,8 +80,8 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     private val hostModel by lazy {
         model {
             ReaderHostViewModel(
-                repository.catalog, repository.collections, repository.reading, repository.bookmarks,
-                settings, repository::newReadingSession,
+                repository.catalog, repository.shelf, repository.collections, repository.reading,
+                repository.bookmarks, settings, repository::newReadingSession,
             )
         }
     }

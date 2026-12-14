@@ -1,6 +1,9 @@
 package com.dsh.watchreader.ui.reader
 
+import com.dsh.watchreader.Block
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReaderGestureHandlerTest {
@@ -44,6 +47,14 @@ class ReaderGestureHandlerTest {
     fun layoutNotReadyIgnoresTheTap() {
         assertEquals(ReaderGestureHandler.TapAction.IGNORE,
             ReaderGestureHandler.tap(false, false, ReaderGestureHandler.NavTarget.NONE, true, false, true))
+    }
+
+    @Test
+    fun onlyNavigationCardsBlockPageTapButEndMarkerDoesNot() {
+        assertTrue(ReaderGestureHandler.blocksPageTap(Block.NAV_PREV))
+        assertTrue(ReaderGestureHandler.blocksPageTap(Block.NAV_NEXT))
+        assertFalse("全书完区域必须还能触发末页翻页/合集续读", ReaderGestureHandler.blocksPageTap(Block.END))
+        assertFalse(ReaderGestureHandler.blocksPageTap(Block.TEXT))
     }
 
     @Test

@@ -208,7 +208,7 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
         canvas.clipRect(infoLeft, infoTop, infoRight, infoBottom)
         small.color = palette[Ui.C_PRIMARY]
         small.textSize = 12.5f * unit
-        val hostText = address.removePrefix("http://")
+        val hostText = address.substringAfter("://")
         while (small.textSize > 8 * unit && small.measureText(hostText) > infoWidth) {
             small.textSize -= .5f * unit
         }
@@ -218,7 +218,11 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
         drawCentered(canvas, Ui.ellipsis(tiny, "令牌 ${state.token}", infoWidth), infoTop + 21.5f * unit, tiny)
         canvas.restore()
 
-        val status = if (state.received > 0) "已接收 ${state.received} 本 · 等待扫码" else "服务已开启 · 等待手机扫码"
+        val status = if (state.received > 0) {
+            "已接收 ${state.received} 本 · 扫码需信任证书"
+        } else {
+            "已加密 · 扫码需信任设备证书"
+        }
         val shown = Ui.ellipsis(tiny, status, width - 30 * unit)
         val x = (width - tiny.measureText(shown)) / 2f
         val y = infoBottom + 11 * unit

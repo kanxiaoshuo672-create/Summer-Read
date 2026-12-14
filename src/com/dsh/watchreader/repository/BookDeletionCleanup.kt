@@ -1,6 +1,7 @@
 package com.dsh.watchreader.repository
 
 import com.dsh.watchreader.data.preferences.ReadingCollectionsStore
+import com.dsh.watchreader.data.preferences.ShelfDataStore
 import com.dsh.watchreader.data.preferences.WordCountDataStore
 import com.dsh.watchreader.diagnostics.AppLog
 
@@ -16,6 +17,7 @@ internal class BookDeletionCleanup(
     private val bookmarks: BookmarkStore,
     private val collections: ReadingCollectionsStore,
     private val wordCounts: WordCountDataStore,
+    private val shelf: ShelfDataStore,
 ) {
     private companion object {
         const val TAG = "BookDelete"
@@ -53,6 +55,12 @@ internal class BookDeletionCleanup(
         } catch (error: Exception) {
             confirmed = false
             AppLog.w(TAG, "auto-ignore cleanup failed ${AppLog.errorClass(error)}")
+        }
+        try {
+            if (!shelf.updatePinned(listOf(name), false)) confirmed = false
+        } catch (error: Exception) {
+            confirmed = false
+            AppLog.w(TAG, "pinned cleanup failed ${AppLog.errorClass(error)}")
         }
         return confirmed
     }

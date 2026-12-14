@@ -151,7 +151,10 @@ class FileTransferManager(
             }
             .forEach { updateTask(it.id) { task -> task.copy(state = TaskState.INTERRUPTED) } }
         store.all()
-            .filter { it.direction == TaskDirection.RECEIVE && it.state == TaskState.TRANSFERRING }
+            .filter {
+                it.direction == TaskDirection.RECEIVE &&
+                    (it.state == TaskState.TRANSFERRING || it.state == TaskState.WAITING_ACCEPT)
+            }
             .forEach { updateTask(it.id) { task -> task.copy(state = TaskState.INTERRUPTED) } }
         releaseWakeIfIdle()
     }

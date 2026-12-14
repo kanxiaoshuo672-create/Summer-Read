@@ -3,7 +3,7 @@
 在 466×466 圆屏手表上读 TXT / EPUB 的原生阅读器，面向 Wear OS 和 ColorOS 手表。
 使用 Kotlin 和 Java，M3E 界面接入 Google Material Components，运行无需 Google Play 服务。
 
-当前版本：**9.3.8**（「下一本」按钮改为画布绘制，修复闪烁与点不到）。
+当前版本：**9.4.2**（修复合集内续读）。
 阅读引擎的坐标规范、编码/章节/搜索优化与性能数据见
 [docs/9.3.2-architecture.md](docs/9.3.2-architecture.md) 和
 [docs/9.3.2-engine-report.md](docs/9.3.2-engine-report.md)。
@@ -22,7 +22,7 @@
 - 统计：今日 / 本周 / 累计时长与七日柱状，按自然日拆分；可查看每日分钟、字数、速度
 - 合集：按卷号或同名自动合并，也可手动归入；合集内按卷号排序，读完一卷自动接下一卷
 - 字数：书架、详情和阅读菜单显示全书字数
-- 导入/传书：文件夹递归、多选文件；手机网页上传；Summer Link 蓝牙传书
+- 导入/传书：文件夹递归、多选文件；手机网页 HTTPS 上传（自签证书，需手动信任）；Summer Link 蓝牙传书
 - 备份：全量 / 单项 ZIP，含书籍文件、时长、书签、进度、设置；恢复有事务日志和回滚
 - 引导：四页 Canvas 新手引导，每页两张卡片，覆盖导入、阅读手势、排版与数据管理
 - 外观：M3E、5 套主题、应用内 DPI、震动强度；手机端为 Compose Material 3
@@ -35,6 +35,7 @@
 - 对手表适配要求极高：只针对 466×466 圆屏的 Wear OS / ColorOS 手表调校，非目标设备的排版、圆屏边缘、表冠和性能问题不保证适配。（仓库所有者手表为 OPPO Watch X2，系统版本 ColorOS 17）
 - 未来不会添加 TTS / 听书功能；需要的话请自行拉取代码修改。（为什么不加？一不确保 ColorOS 有无魔改系统 TTS，二实用性不高）
 - 这是个人项目：不会添加我个人不需要的功能，也不保证持续更新。
+- 手机网页传书使用本机生成的临时自签 HTTPS 证书；每次传书服务启动都会换一张，浏览器打开本次页面时需手动信任该证书。证书只在本次服务存活期间有效，离开传书页即停止服务。
 - 正式包默认视为已通过 Host 测试与签名构建验证，不再单列验证分区；
   逐版本的验证细节和缺口见 `docs/` 下对应报告。
 
@@ -114,6 +115,7 @@ adb install -r "$(./build.sh --print-apk)"
 ```bash
 ./gradlew testStandardDebugUnitTest
 ./gradlew :btcore:testDebugUnitTest
+./gradlew lintStandardDebug :btcore:lintDebug :phone:lintDebug
 ./gradlew assembleStandardDebugAndroidTest
 ```
 
@@ -135,6 +137,7 @@ BLE L2CAP / GATT。
 ## 已知限制
 
 - EPUB 一章对应一个 spine 文件，整本书塞进单个 XHTML 时首次排版较慢
+- TXT / EPUB 单章超过 2,000,000 字符或 20,000 个块时会在章节末尾提示并截断，避免在手表上 OOM
 - EPUB CSS 支持 tag/id/class/后代选择器、特异性、`!important`、继承、内联样式，
   以及缩进/粗斜体/对齐/外边距/字号/行高/下划线/`display:none`；不支持子选择器、伪类、
   `@media`、浮动、背景和复杂盒模型

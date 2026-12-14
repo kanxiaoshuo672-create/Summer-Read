@@ -210,6 +210,40 @@ class FullBackupFormatTest {
     }
 
     @Test
+    fun backupManifestAcceptsLegacyNfdBookNamesButStillRejectsNormalizationCollisions() {
+        val nfd = "cafe\u0301.txt"
+        val nfc = "caf\u00e9.txt"
+        fun manifestFor(vararg names: String) = FullBackupManifest(
+            formatVersion = 1,
+            backupId = "backup-1",
+            createdAt = now - 1000,
+            createdAtText = "",
+            timeZone = "Asia/Shanghai",
+            appVersion = "9.3.8",
+            platform = "android",
+            categories = listOf(BackupCategory.BOOKS),
+            counts = mapOf(BackupCategory.BOOKS to names.size),
+            files = names.map {
+                BackupManifestFile("books/$it", 1, "a".repeat(64), BackupCategory.BOOKS, it, "TXT")
+            },
+            bookBytes = names.size.toLong(),
+        )
+
+        val parsed = FullBackupCodec.parseManifest(
+            FullBackupCodec.encodeManifest(manifestFor(nfd)),
+            now,
+        )
+        assertEquals(nfd, parsed.files.single().bookName)
+
+        assertThrows(BackupFormatException::class.java) {
+            FullBackupCodec.parseManifest(
+                FullBackupCodec.encodeManifest(manifestFor(nfd, nfc)),
+                now,
+            )
+        }
+    }
+
+    @Test
     fun archiveRoundTripAndTamperDetection() {
         val root = Files.createTempDirectory("full-backup-test").toFile()
         try {

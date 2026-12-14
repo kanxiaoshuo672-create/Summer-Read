@@ -1,5 +1,7 @@
 package com.dsh.watchreader.ui.reader;
 
+import com.dsh.watchreader.Block;
+
 /**
  * 阅读页手势语义判定。
  *
@@ -23,6 +25,16 @@ final class ReaderGestureHandler {
     static PillAction pill(boolean pillDown, boolean inPillAtUp, boolean autoAtDown) {
         if (!pillDown && !inPillAtUp) return PillAction.NONE;
         return autoAtDown ? PillAction.STOP_AUTO : PillAction.START_AUTO;
+    }
+
+    /**
+     * 上一章/下一章卡片本身不翻页，必须点卡片。
+     *
+     * 「全书完」不是卡片：末页点击它必须能触发翻页/合集续读，否则只点屏幕的用户
+     * 永远走不到 3 秒倒计时，只能去点底部的「下一本」按钮。
+     */
+    static boolean blocksPageTap(int blockType) {
+        return blockType == Block.NAV_PREV || blockType == Block.NAV_NEXT;
     }
 
     static TapAction tap(

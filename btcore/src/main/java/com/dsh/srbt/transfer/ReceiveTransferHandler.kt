@@ -42,6 +42,12 @@ internal class ReceiveTransferHandler(
             host.connection()?.send(MessageType.REJECT, Messages.encodeReject(taskId, rejectReason))
             return
         }
+        if (!TransferAcceptPolicy.canAccept(task, host.connection()?.peer?.deviceId)) {
+            // 任务来自旧的连接/旧设备，或已不在等待确认状态；绝不能把当前连接当作
+            // 原发送方并据此发出 ACCEPT。
+            host.connection()?.send(MessageType.REJECT, Messages.encodeReject(taskId, "任务与当前连接不匹配"))
+            return
+        }
         val temp = task.localPath?.let(::File) ?: host.store.tempFile(taskId)
         try {
             val prepared = publisher.prepare(task, temp)
@@ -89,6 +95,10 @@ internal class ReceiveTransferHandler(
         }
         val existing = host.store.findReceive(offer.taskId)
         if (existing != null) {
+            if (existing.peerId != conn.peer.deviceId) {
+                conn.send(MessageType.REJECT, Messages.encodeReject(offer.taskId, "任务属于其他设备"))
+                return
+            }
             if (existing.direction != TaskDirection.RECEIVE ||
                 !ResumePolicy.sameFingerprint(existing.sha256, existing.size, offer.sha256, offer.size)
             ) {
@@ -108,13 +118,19 @@ internal class ReceiveTransferHandler(
                 conn.send(MessageType.REJECT, Messages.encodeReject(offer.taskId, "任务已取消"))
                 return
             }
+            // 重复 OFFER 不应重新通知或再挂一个 70 秒定时器；对未知/未确认设备来说，
+            // 同一 taskId 的报价洪泛也必须是无副作用的。
+            if (existing.state == TaskState.WAITING_ACCEPT || existing.state == TaskState.TRANSFERRING) {
+                return
+            }
         }
         val limit = sizeLimit()(safeName)
         if (offer.size > limit) {
             conn.send(MessageType.REJECT, Messages.encodeReject(offer.taskId, "超过该格式的大小上限"))
             return
         }
-        val task = existing ?: TransferTask(
+        val resumable = existing != null && existing.state != TaskState.FAILED
+        val base = existing ?: TransferTask(
             id = offer.taskId,
             direction = TaskDirection.RECEIVE,
             peerId = conn.peer.deviceId,
@@ -127,15 +143,24 @@ internal class ReceiveTransferHandler(
             state = TaskState.WAITING_ACCEPT,
             localPath = host.store.tempFile(offer.taskId).absolutePath,
         )
+        val task = if (existing == null) base else base.copy(state = TaskState.WAITING_ACCEPT, error = null)
         val free = freeBytes()
         val need = (offer.size - task.confirmedOffset).coerceAtLeast(0)
         if (free in 1 until need + BtConstants.MIN_FREE_SPACE_MARGIN) {
-            host.store.upsert(task.copy(state = TaskState.FAILED, error = "存储空间不足"))
+            if (existing != null) {
+                host.store.upsert(task.copy(state = TaskState.FAILED, error = "存储空间不足"))
+            }
             conn.send(MessageType.REJECT, Messages.encodeReject(offer.taskId, "接收端存储空间不足"))
             return
         }
-        if (existing == null) host.store.upsert(task)
-        val resumable = existing != null && existing.state != TaskState.FAILED
+        if (existing == null) {
+            if (!host.store.admitReceive(task, BtConstants.MAX_PENDING_RECEIVE_TASKS)) {
+                conn.send(MessageType.REJECT, Messages.encodeReject(offer.taskId, "待处理接收任务过多"))
+                return
+            }
+        } else {
+            host.store.upsert(task)
+        }
         host.listener.onOffer(task)
         // 未确认/旧版对端不能自动接收；只有用户显式接受后才提升为可信设备。
         if (TransferAcceptPolicy.canAutoAccept(conn.trusted, autoAccept(), resumable)) {

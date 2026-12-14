@@ -24,6 +24,7 @@ class TransferNamesTest {
         assertEquals("a_b.txt", TransferNames.clean("a\u0001b.txt"))
         assertEquals("ab.txt", TransferNames.clean("a\tb.txt"))
         assertEquals("a.txt", TransferNames.clean("  a.txt  "))
+        assertEquals("caf\u00e9.txt", TransferNames.clean("cafe\u0301.txt"))
     }
 
     @Test

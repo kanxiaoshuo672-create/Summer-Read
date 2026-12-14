@@ -7,6 +7,7 @@ import android.text.TextPaint
 import android.text.style.StyleSpan
 import com.dsh.watchreader.Block
 import com.dsh.watchreader.Chapter
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.diagnostics.AppLog
 import java.io.InputStream
 import java.util.Locale
@@ -397,8 +398,8 @@ internal class EpubContentParser(
         }
 
         const val MAX_STACK_DEPTH = 256
-        const val MAX_CHAPTER_CHARS = 2_000_000
-        const val MAX_CHAPTER_BLOCKS = 20_000
+        const val MAX_CHAPTER_CHARS = Limits.MAX_CHAPTER_CHARS
+        const val MAX_CHAPTER_BLOCKS = Limits.MAX_CHAPTER_BLOCKS
         const val MAX_INLINE_CSS_CHARS = 256 * 1024
         const val MAX_CSS_RULES_PER_CHAPTER = 4096
         const val MAX_CSS_SOURCE_BYTES = 512 * 1024

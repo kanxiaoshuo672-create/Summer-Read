@@ -111,6 +111,17 @@ class PeerRegistryTest {
     }
 
     @Test
+    fun fullRegistryEvictsOldestUnverifiedInsteadOfLockingOutNewPeers() {
+        for (index in 0 until 256) {
+            assertEquals(PeerTrust.NEW, registry.evaluate("dev-$index", keyA, "P$index", 100L + index))
+        }
+        assertEquals(PeerTrust.NEW, registry.evaluate("new-device", keyA, "new", 10_000))
+        // 最早写入的未确认设备被淘汰；重新出现时应按首次设备处理，而不是卡在
+        // IDENTITY_CHANGED 上。
+        assertEquals(PeerTrust.NEW, registry.evaluate("dev-0", keyA, "P0", 10_001))
+    }
+
+    @Test
     fun corruptRegistryDoesNotTrustAnyone() {
         store.value = "{broken"
         assertFalse(registry.isTrusted("device-a"))

@@ -57,6 +57,9 @@ internal class LegacyBackupCoordinator(
         if (ReadingSessionRegistry.hasOpenReader()) {
             throw ReadingBackupException("请先退回书架（退出阅读器），再恢复阅读数据")
         }
+        // 旧格式也不能绕过上一轮中断的全量恢复事务；否则用户会在带未完成
+        // 快照的情况下继续改数据，之后的恢复/回滚会面对混合状态。
+        gate.recoverPendingOrThrow()
         val backup = validation.parseOrThrow(fileStore.readText(uri))
         val plan = validation.legacyPlan(backup)
         ReadingRestorePreparation(backup, plan.preview)
@@ -66,6 +69,11 @@ internal class LegacyBackupCoordinator(
         if (gate.restoreReserved) return ReadingRestoreResult(false, "已有恢复预览待确认，请先完成或取消该恢复")
         if (ReadingSessionRegistry.hasOpenReader()) {
             return ReadingRestoreResult(false, "请先退回书架（退出阅读器），再恢复阅读数据")
+        }
+        try {
+            gate.checkpointAndRecover()
+        } catch (error: Exception) {
+            return ReadingRestoreResult(false, error.message ?: "无法处理未完成的恢复事务")
         }
         // 文件可能在预览之后变化，确认时重新匹配，绝不复用旧的章节偏移结论。
         val plan = validation.legacyPlan(preparation.backup)
@@ -88,6 +96,11 @@ internal class LegacyBackupCoordinator(
             }
             if (ReadingSessionRegistry.hasOpenReader()) {
                 return ReadingRestoreResult(false, "请先退回书架（退出阅读器），再恢复阅读数据")
+            }
+            try {
+                gate.checkpointAndRecover()
+            } catch (error: Exception) {
+                return ReadingRestoreResult(false, error.message ?: "无法处理未完成的恢复事务")
             }
             applyPlan(validation.legacyPlan(backup))
         }

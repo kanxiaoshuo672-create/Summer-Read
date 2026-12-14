@@ -10,8 +10,11 @@ import com.dsh.watchreader.backup.BackupProgress
 import com.dsh.watchreader.backup.BackupProgressListener
 import com.dsh.watchreader.backup.BackupSelection
 import com.dsh.watchreader.backup.FullBackupExportResult
+import com.dsh.watchreader.backup.FullBackupManifest
 import com.dsh.watchreader.backup.FullRestorePreparation
+import com.dsh.watchreader.backup.FullRestorePreview
 import com.dsh.watchreader.backup.FullRestoreResult
+import com.dsh.watchreader.backup.ParsedFullBackup
 import com.dsh.watchreader.backup.RestoreRecoveryResult
 import com.dsh.watchreader.backup.ReadingBackup
 import com.dsh.watchreader.backup.ReadingBackupFormat
@@ -19,6 +22,7 @@ import com.dsh.watchreader.backup.ReadingBackupPreview
 import com.dsh.watchreader.backup.ReadingRestorePreparation
 import com.dsh.watchreader.backup.ReadingRestoreResult
 import com.dsh.watchreader.backup.ReadingBackupStore
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +48,7 @@ class BackupViewModelTest {
         @Volatile var exports = 0
         @Volatile var previews = 0
         @Volatile var restores = 0
+        @Volatile var discards = 0
         val exportGate = CountDownLatch(1)
 
         override fun exportToDownload(): String {
@@ -99,7 +104,9 @@ class BackupViewModelTest {
             onProgress: BackupProgressListener?,
         ): FullRestoreResult = throw UnsupportedOperationException("legacy fake")
 
-        override fun discardFullRestore(preparation: FullRestorePreparation) = Unit
+        override fun discardFullRestore(preparation: FullRestorePreparation) {
+            discards++
+        }
 
         override fun fullBackupCategories(): List<BackupCategory> = BackupCategory.entries
 
@@ -135,6 +142,53 @@ class BackupViewModelTest {
         val deadline = System.currentTimeMillis() + 5_000
         while (!predicate() && System.currentTimeMillis() < deadline) Thread.sleep(5)
         assertTrue("condition was not reached before timeout", predicate())
+    }
+
+    private fun fullPreparation(file: File): FullRestorePreparation {
+        val manifest = FullBackupManifest(
+            formatVersion = 1,
+            backupId = "id",
+            createdAt = 1,
+            createdAtText = "",
+            timeZone = "UTC",
+            appVersion = "",
+            platform = "android",
+            categories = emptyList(),
+            counts = emptyMap(),
+            files = emptyList(),
+            bookBytes = 0,
+        )
+        val parsed = ParsedFullBackup(
+            archive = file,
+            manifest = manifest,
+            shelf = null,
+            stats = null,
+            bookmarks = null,
+            progress = null,
+            settings = null,
+            bookEntries = emptyMap(),
+        )
+        val preview = FullRestorePreview(
+            fileName = "backup.zip",
+            createdAt = 1,
+            appVersion = "",
+            formatVersion = 1,
+            availableCategories = emptyList(),
+            selectedCategories = emptyList(),
+            counts = emptyMap(),
+            bookCount = 0,
+            matchedBooks = 0,
+            missingBooks = 0,
+            conflictBooks = 0,
+            bookmarkCount = 0,
+            progressCount = 0,
+            readingRecordCount = 0,
+            settingCount = 0,
+            pendingBookmarks = 0,
+            pendingProgress = 0,
+            warnings = emptyList(),
+        )
+        return FullRestorePreparation(parsed, "backup.zip", preview)
     }
 
     @Test
@@ -229,6 +283,29 @@ class BackupViewModelTest {
         waitUntil { !model.state.value.busy }
         assertEquals(1, backup.exports)
         assertEquals(BackupViewModel.Phase.DONE, model.state.value.phase)
+    }
+
+    @Test
+    fun canceledPreparationReleasesReservedRestore() = runBlocking {
+        val backup = FakeBackup()
+        val started = CountDownLatch(1)
+        val gate = CountDownLatch(1)
+        val archive = File.createTempFile("prepared-", ".zip")
+        val preparation = AnyRestorePreparation.Full(fullPreparation(archive))
+
+        val owner = ReaderModelStore()
+        val model = owner.model { BackupViewModel(backup) }
+        model.restoreFromSource {
+            started.countDown()
+            gate.await(5, TimeUnit.SECONDS)
+            preparation
+        }
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        owner.clear()
+        gate.countDown()
+        waitUntil { backup.discards == 1 }
+        archive.delete()
+        Unit
     }
 
     @Test

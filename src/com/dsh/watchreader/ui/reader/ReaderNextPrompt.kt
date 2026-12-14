@@ -2,13 +2,24 @@ package com.dsh.watchreader.ui.reader
 
 import android.os.Handler
 
+/** 阅读页倒计时使用的调度器；抽出来让续读状态机可以在 Host 单测里推进时间。 */
+internal interface NextPromptScheduler {
+    fun postDelayed(runnable: Runnable, delayMs: Long)
+    fun removeCallbacks(runnable: Runnable)
+}
+
 /**
- * 合集续读的「下一本」提示：末章末尾的按钮文案、3 秒自动续读倒计时，以及
- * 末章末尾等下一卷查询结果的短暂等待。
+ * 合集续读的「下一本」提示：末章末尾的按钮文案、3 秒自动续读倒计时，
+ * 以及下一卷查询未完成时的等待。
  *
  * 这里只维护状态和定时器；绘制、打开下一本和「最后一章」提示都交给 [Host]。
+ * 下一卷的“书名”和“是否查完”必须由宿主作为一个原子快照推过来，否则会出现
+ * “查完了但没书”和“书到了但查询还没结束”之间的半状态，导致续读卡住或误报。
  */
-internal class ReaderNextPrompt(private val handler: Handler, private val host: Host) {
+internal class ReaderNextPrompt(
+    private val scheduler: NextPromptScheduler,
+    private val host: Host,
+) {
     interface Host {
         /** 当前是否已经知道下一卷。 */
         fun hasNext(): Boolean
@@ -43,15 +54,7 @@ internal class ReaderNextPrompt(private val handler: Handler, private val host: 
             }
             countdown--
             host.refreshReader()
-            handler.postDelayed(this, 1000)
-        }
-    }
-
-    private val timeout = object : Runnable {
-        override fun run() {
-            if (!waiting) return
-            waiting = false
-            if (!host.hasNext()) host.reportNoNext()
+            scheduler.postDelayed(this, 1000L)
         }
     }
 
@@ -59,8 +62,9 @@ internal class ReaderNextPrompt(private val handler: Handler, private val host: 
      * 读到末章末尾：有下一卷就进入 3 秒倒计时，没有就提示最后一章。
      *
      * 自动滚屏和手动翻页都走这里——「合集内续读」就是读完一卷自动接下一卷，
-     * 只在自动滚屏里生效等于大部分人都用不到。下一卷还在后台查时先等一小会儿，
-     * 查到后由 [acceptNext] 接上倒计时。
+     * 只在自动滚屏里生效等于大部分人都用不到。下一卷还在后台查时保持等待，
+     * 查询结果到了由 [acceptNext] 接着决定倒计时或“最后一章”；不再用一个很短的
+     * 超时把慢查询误判成“没有下一卷”，否则结果晚到后按钮出现但自动续读已经丢了。
      *
      * @param continueAuto 下一卷是否继续自动滚屏（自动滚屏读完时为 true，
      * 手动翻页读完时为 false，避免突然自己滚起来）。
@@ -69,36 +73,56 @@ internal class ReaderNextPrompt(private val handler: Handler, private val host: 
         cancel()
         this.continueAuto = continueAuto
         if (!host.hasNext()) {
-            if (!host.isNextResolved()) {
-                waiting = true
-                handler.postDelayed(timeout, WAIT_MS)
-            } else {
+            if (!host.isNextResolved()) waiting = true
+            else host.reportNoNext()
+            return
+        }
+        countdown = COUNTDOWN_SECONDS
+        scheduler.postDelayed(tick, 1000L)
+        host.refreshReader()
+    }
+
+    /**
+     * 下一卷快照更新后调用。等待查询时，结果一到就继续倒计时或立即报告没有下一卷；
+     * 正在倒计时时如果书名被更新的快照替换，重启倒计时，绝不让旧倒计时打开旧书。
+     */
+    fun acceptNext() {
+        if (waiting) {
+            if (host.hasNext()) {
+                prompt(continueAuto)
+            } else if (host.isNextResolved()) {
+                waiting = false
                 host.reportNoNext()
             }
             return
         }
-        countdown = COUNTDOWN_SECONDS
-        handler.postDelayed(tick, 1000)
-        host.refreshReader()
-    }
-
-    /** 下一卷状态更新后调用：刚在末尾等过的话，接着开始倒计时。 */
-    fun acceptNext() {
-        val wasWaiting = waiting
-        cancel()
-        if (wasWaiting && host.hasNext()) prompt(continueAuto)
+        if (countdown > 0) {
+            if (host.hasNext()) prompt(continueAuto) else cancel()
+        }
     }
 
     /** 任意触摸、返回、换书或离开页面都取消。 */
     fun cancel() {
-        handler.removeCallbacks(tick)
-        handler.removeCallbacks(timeout)
+        scheduler.removeCallbacks(tick)
         countdown = -1
         waiting = false
     }
 
-    private companion object {
-        const val COUNTDOWN_SECONDS = 3
-        const val WAIT_MS = 2_500L
+    companion object {
+        private const val COUNTDOWN_SECONDS = 3
+
+        /** 生产入口：用 Android Handler 调度，把纯逻辑留给 Host 测试。 */
+        fun using(handler: Handler, host: Host): ReaderNextPrompt =
+            ReaderNextPrompt(HandlerNextPromptScheduler(handler), host)
+    }
+}
+
+private class HandlerNextPromptScheduler(private val handler: Handler) : NextPromptScheduler {
+    override fun postDelayed(runnable: Runnable, delayMs: Long) {
+        handler.postDelayed(runnable, delayMs)
+    }
+
+    override fun removeCallbacks(runnable: Runnable) {
+        handler.removeCallbacks(runnable)
     }
 }

@@ -23,6 +23,7 @@ import com.dsh.watchreader.repository.ReadingSessionFactory
 import com.dsh.watchreader.repository.ReadingSettings
 import com.dsh.watchreader.repository.ReadingStateStore
 import com.dsh.watchreader.repository.ShelfCollectionsSnapshot
+import com.dsh.watchreader.repository.ShelfPreferencesStore
 import com.dsh.watchreader.viewmodel.ReaderHostViewModel.OpenState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -31,6 +32,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -50,6 +52,7 @@ class ReaderHostViewModelTest {
     private val events = Collections.synchronizedList(mutableListOf<String>())
     private lateinit var stores: ReaderStores
     private lateinit var catalog: FakeCatalog
+    private lateinit var shelf: FakeShelf
     private lateinit var collections: FakeCollections
     private lateinit var host: ReaderHostViewModel
 
@@ -60,6 +63,7 @@ class ReaderHostViewModelTest {
         events.clear()
         stores = ReaderStores.withAccess(PreferenceFiles.of(FakeSharedPreferences()))
         catalog = FakeCatalog()
+        shelf = FakeShelf()
         collections = FakeCollections()
         val sessions = ReadingSessionFactory { name ->
             ReaderSessionCoordinator(
@@ -69,7 +73,9 @@ class ReaderHostViewModelTest {
                 ReadingSessionClock({ 1_000L }, { 1_000L }),
             )
         }
-        host = ReaderHostViewModel(catalog, collections, FakeReading(), FakeBookmarks(), FakeSettings(), sessions)
+        host = ReaderHostViewModel(
+            catalog, shelf, collections, FakeReading(), FakeBookmarks(), FakeSettings(), sessions,
+        )
     }
 
     @After
@@ -117,7 +123,8 @@ class ReaderHostViewModelTest {
             awaitReady("a.txt")
             assertTrue("next lookup should have started", catalog.booksEntered.await(5, TimeUnit.SECONDS))
             assertTrue(host.openState.value is OpenState.Ready)
-            assertNull("next must not be ready yet", host.nextBook.value)
+            assertNull("next must not be ready yet", host.nextState.value.book)
+            assertFalse("next must still be unresolved", host.nextState.value.resolved)
         } finally {
             catalog.blockBooks?.countDown()
         }
@@ -140,13 +147,44 @@ class ReaderHostViewModelTest {
     }
 
     @Test
+    fun nextVolumeUsesTheVisibleShelfOrder() = runBlocking {
+        catalog.shelf = listOf(
+            shelfBook("a.txt", 0),
+            shelfBook("b.txt", 0),
+            shelfBook("c.txt", 0),
+        )
+        // 目录扫描是 a,b,c，但用户看到的书架顺序是 b,a,c。
+        shelf.shelfOrder = listOf("b.txt", "a.txt", "c.txt")
+        collections.list = listOf(ReadingCollection("系列", listOf("a.txt", "b.txt", "c.txt")))
+        host.openBook("b.txt", -1, 0)
+        awaitReady("b.txt")
+        assertEquals("a.txt", awaitNext("a.txt").name)
+    }
+
+    @Test
+    fun nextVolumeRespectsPinnedOrderInDisplayedCollection() = runBlocking {
+        catalog.shelf = listOf(
+            shelfBook("a.txt", 0),
+            shelfBook("b.txt", 0),
+            shelfBook("c.txt", 0, pinned = true),
+        )
+        shelf.shelfOrder = listOf("a.txt", "b.txt", "c.txt")
+        collections.list = listOf(ReadingCollection("系列", listOf("a.txt", "b.txt", "c.txt")))
+        host.openBook("c.txt", -1, 0)
+        awaitReady("c.txt")
+        // 书架把置顶的 c 排在最前，ui 顺序为 c,a,b；从 c 续读应到 a，而不是没有下一本。
+        assertEquals("a.txt", awaitNext("a.txt").name)
+    }
+
+    @Test
     fun nextLookupFailureDoesNotAffectCurrentBook() = runBlocking {
         catalog.failBooks = true
         host.openBook("a.txt", -1, 0)
         awaitReady("a.txt")
         delay(150)
         assertTrue(host.openState.value is OpenState.Ready)
-        assertNull(host.nextBook.value)
+        assertNull(host.nextState.value.book)
+        assertTrue("a failed lookup must resolve, not keep waiting", host.nextState.value.resolved)
     }
 
     @Test
@@ -177,7 +215,7 @@ class ReaderHostViewModelTest {
         assertEquals("c.txt", awaitNext("c.txt").name)
         slowLookup.countDown()
         delay(200)
-        assertEquals("c.txt", host.nextBook.value?.name)
+        assertEquals("c.txt", host.nextState.value.book?.name)
     }
 
     @Test
@@ -206,7 +244,7 @@ class ReaderHostViewModelTest {
     private suspend fun awaitNext(name: String): NextBook =
         withTimeout(5_000) {
             while (true) {
-                val next = host.nextBook.value
+                val next = host.nextState.value.book
                 if (next?.name == name) return@withTimeout next
                 delay(5)
             }
@@ -232,12 +270,17 @@ class ReaderHostViewModelTest {
         }
     }
 
-    private fun shelfBook(name: String, percent: Int) = ShelfBook(
+    private fun shelfBook(name: String, percent: Int, pinned: Boolean = false) = ShelfBook(
         name = name,
-        pinned = false,
+        pinned = pinned,
         progress = ReadingProgress(0, 0, percent, "", 0L),
         seconds = 0,
     )
+
+    private class FakeShelf : ShelfPreferencesStore {
+        override var shelfQuery: String = ""
+        override var shelfOrder: List<String> = emptyList()
+    }
 
     private inner class FakeCatalog : BookCatalog {
         var shelf: List<ShelfBook> = emptyList()

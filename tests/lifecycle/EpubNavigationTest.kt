@@ -27,6 +27,14 @@ class EpubNavigationTest {
     }
 
     @Test
+    fun truncatesOversizedChapterLabels() {
+        val xml = "<ncx><navMap><navPoint><navLabel><text>${"长".repeat(1000)}</text></navLabel>" +
+            "<content src=\"text/ch1.xhtml\"/></navPoint></navMap></ncx>"
+        val titles = EpubNavigation.parseNcx(ByteArrayInputStream(xml.toByteArray()), "OPS/toc.ncx")
+        assertEquals(200, titles.getValue("OPS/text/ch1.xhtml").length)
+    }
+
+    @Test
     fun parsesNavAnchorsAndIgnoresEmptyLabels() {
         val xml = """
             <html><body><nav>

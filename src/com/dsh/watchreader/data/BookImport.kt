@@ -11,6 +11,7 @@ import com.dsh.watchreader.files.BookFileCoordinator
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
+import java.text.Normalizer
 import kotlinx.coroutines.CancellationException
 
 internal class BookImport(context: Context, private val files: BookFiles) {
@@ -180,12 +181,15 @@ internal class BookImport(context: Context, private val files: BookFiles) {
 
     private fun cleanName(raw: String): String? {
         val leaf = raw.replace('\\', '/').substringAfterLast('/')
-        val name = buildString {
-            for (ch in leaf) {
-                if (ch == '\r' || ch == '\n' || ch == '\t' || ch == '\u0000') continue
-                append(if (ch < ' ') '_' else ch)
-            }
-        }.trim { it <= ' ' }
+        val name = Normalizer.normalize(
+            buildString {
+                for (ch in leaf) {
+                    if (ch == '\r' || ch == '\n' || ch == '\t' || ch == '\u0000') continue
+                    append(if (ch < ' ') '_' else ch)
+                }
+            },
+            Normalizer.Form.NFC,
+        ).trim { it <= ' ' }
         return name.takeUnless { it.isEmpty() || it == "." || it == ".." }
     }
 

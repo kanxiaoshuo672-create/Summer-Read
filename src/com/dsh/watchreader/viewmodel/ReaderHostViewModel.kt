@@ -13,6 +13,7 @@ import com.dsh.watchreader.repository.ReaderSettings
 import com.dsh.watchreader.repository.ReadingCollectionSource
 import com.dsh.watchreader.repository.ReadingSessionFactory
 import com.dsh.watchreader.repository.ReadingStateStore
+import com.dsh.watchreader.repository.ShelfPreferencesStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -24,8 +25,16 @@ import kotlinx.coroutines.withContext
 /** 合集里下一本未读分卷；与当前书籍的打开状态解耦，晚到只更新这个值。 */
 internal data class NextBook(val name: String, val title: String?)
 
+/**
+ * 下一卷的完整快照：[resolved] 表示后台查询已经结束；查询完成但确实没有下一卷时，
+ * [book] 为 null 且 [resolved] 为 true。两者必须在同一个 StateFlow 中发布，阅读页
+ * 才能原子地区分“还在查”和“查完了但没有”。
+ */
+internal data class NextBookState(val book: NextBook?, val resolved: Boolean)
+
 internal class ReaderHostViewModel(
     private val catalog: BookCatalog,
+    private val shelf: ShelfPreferencesStore,
     private val collections: ReadingCollectionSource,
     private val reading: ReadingStateStore,
     private val bookmarks: BookmarkStore,
@@ -56,15 +65,8 @@ internal class ReaderHostViewModel(
      * 下一卷是独立状态：它可能在当前书 Ready 之后才查完，甚至查询失败。
      * 阅读页只更新“下一本”按钮，不会因此重建阅读器或重新初始化 ViewModel。
      */
-    private val mutableNextBook = MutableStateFlow<NextBook?>(null)
-    val nextBook = mutableNextBook.asStateFlow()
-
-    /**
-     * 下一卷是否已经查完（查到或确认没有）。阅读器据此决定「读到末尾」时是
-     * 等查询结果，还是直接提示已经是最后一章。
-     */
-    private val mutableNextResolved = MutableStateFlow(false)
-    val nextResolved = mutableNextResolved.asStateFlow()
+    private val mutableNextState = MutableStateFlow(NextBookState(book = null, resolved = false))
+    val nextState = mutableNextState.asStateFlow()
 
     private var opening: Job? = null
     private var nextLookup: Job? = null
@@ -86,7 +88,7 @@ internal class ReaderHostViewModel(
 
     fun openBook(name: String, chapter: Int, offset: Int, auto: Boolean = false) {
         closeBook()
-        mutableNextResolved.value = false
+        mutableNextState.value = NextBookState(book = null, resolved = false)
         val waitFor = previousClose
         val request = OpenRequest(name, chapter, offset, auto)
         val loading = OpenState.Loading(request)
@@ -135,7 +137,7 @@ internal class ReaderHostViewModel(
         requestGeneration == generation && mutableOpenState.value === loading
 
     /**
-     * 在后台单独查下一卷，只更新 [nextBook]。
+     * 在后台单独查下一卷，只更新 [nextState]。
      *
      * 查询失败、取消或结果晚到都不会改变当前 [OpenState]；写入前同时校验
      * generation 和当前 Ready 的书名，快速连续切书时旧结果会被直接丢弃。
@@ -156,15 +158,16 @@ internal class ReaderHostViewModel(
                 if (requestGeneration != generation) return@withContext
                 val ready = mutableOpenState.value as? OpenState.Ready ?: return@withContext
                 if (ready.request.name != name) return@withContext
-                mutableNextBook.value = next?.let { NextBook(it, SeriesTitle.baseTitle(it)) }
-                mutableNextResolved.value = true
+                val book = next?.let { NextBook(it, SeriesTitle.baseTitle(it)) }
+                // 书名和 resolved 一次发布，阅读页不会看到半更新的状态。
+                mutableNextState.value = NextBookState(book = book, resolved = true)
             }
         }
     }
 
     /** 一次合集快照同时取合集与自动合并豁免，避免打开书时重复读同一份 JSON。 */
     private fun nextInCollection(name: String): String? {
-        val books = catalog.books()
+        val books = orderShelfBooks(catalog.books(), shelf.shelfOrder)
         if (books.isEmpty()) return null
         val snapshot = collections.snapshot()
         return CollectionOrder.nextUnread(
@@ -189,8 +192,7 @@ internal class ReaderHostViewModel(
         opening = null
         nextLookup?.cancel()
         nextLookup = null
-        mutableNextBook.value = null
-        mutableNextResolved.value = false
+        mutableNextState.value = NextBookState(book = null, resolved = false)
         val model = readerModel
         readerModel = null
         session?.clear()

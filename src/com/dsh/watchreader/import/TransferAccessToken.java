@@ -5,7 +5,7 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 
 /**
- * 传书页的一次性访问令牌。
+ * 本次传书会话的访问令牌。
  *
  * 令牌只在本进程内生成和比较，不写日志、不进入 Session；比较使用常量时间实现，
  * 避免通过响应时间推测前缀。

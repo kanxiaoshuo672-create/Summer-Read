@@ -130,6 +130,18 @@ object TransferAcceptPolicy {
         trusted && (autoAccept || resumable)
 
     /**
+     * 手动接受必须同时满足：任务仍是“等待确认”、是接收任务，且任务来自当前连接。
+     *
+     * ACCEPT 是按 taskId 执行的，而任务的生命周期比一条蓝牙连接长；只信任“当前连接”
+     * 会把旧通知/旧任务列表里的接收动作算到新设备头上。
+     */
+    fun canAccept(task: TransferTask, connectionPeerId: String?): Boolean =
+        task.direction == TaskDirection.RECEIVE &&
+            task.state == TaskState.WAITING_ACCEPT &&
+            connectionPeerId != null &&
+            connectionPeerId == task.peerId
+
+    /**
      * 自动续传必须是加密会话。legacy 明文连接不算“用户授权降级”：用户当初发起
      * 传输时并不是在明文连接上同意的，重连后自动续传等于静默降级。
      */
@@ -165,16 +177,19 @@ object BtUtil {
      */
     fun sanitizeFileName(raw: String): String? {
         val leaf = raw.replace('\\', '/').substringAfterLast('/')
-        val stripped = buildString {
-            for (ch in leaf) {
-                when {
-                    ch == '\u0000' || ch == '\r' || ch == '\n' || ch == '\t' -> continue
-                    ch < ' ' -> continue
-                    ch in "\\/:*?\"<>|" -> append('_')
-                    else -> append(ch)
+        val stripped = java.text.Normalizer.normalize(
+            buildString {
+                for (ch in leaf) {
+                    when {
+                        ch == '\u0000' || ch == '\r' || ch == '\n' || ch == '\t' -> continue
+                        ch < ' ' -> continue
+                        ch in "\\/:*?\"<>|" -> append('_')
+                        else -> append(ch)
+                    }
                 }
-            }
-        }.trim().trim('.')
+            },
+            java.text.Normalizer.Form.NFC,
+        ).trim().trim('.')
         if (stripped.isEmpty() || stripped == "." || stripped == "..") return null
         val lower = stripped.lowercase(Locale.ROOT)
         if (!lower.endsWith(".txt") && !lower.endsWith(".epub")) return null

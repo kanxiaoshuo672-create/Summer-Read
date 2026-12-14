@@ -63,6 +63,11 @@ android {
         }
     }
 
+    // 既有 lint 告警收入基线，完整 lint 进入 CI；新问题仍会阻断。
+    lint {
+        baseline = file("lint-baseline.xml")
+    }
+
     // 压缩 dex：包更小，代价是安装/首次加载多解压一次。
     packaging {
         dex {

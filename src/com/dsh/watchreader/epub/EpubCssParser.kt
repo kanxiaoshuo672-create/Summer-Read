@@ -36,7 +36,6 @@ internal object EpubCssParser {
         "font-size", "line-height", "text-decoration", "display",
     )
 
-    private val COMMENT = Pattern.compile("(?s)/\\*.*?\\*/")
     private val SPACE = Pattern.compile("\\s+")
     private val SELECTOR = Pattern.compile("(?:[a-zA-Z_][a-zA-Z0-9_-]*|\\*)?(?:[.#][a-zA-Z0-9_-]+)*")
     private val IMPORTANT = Pattern.compile("![\\s]*important[\\s]*$")
@@ -60,7 +59,7 @@ internal object EpubCssParser {
         checkCancelled: () -> Unit = {},
         maxRules: Int = Int.MAX_VALUE,
     ) {
-        val css = COMMENT.matcher(source).replaceAll("")
+        val css = stripComments(source)
         var pos = 0
         while (pos < css.length && rules.size < maxRules) {
             checkCancelled()
@@ -92,6 +91,33 @@ internal object EpubCssParser {
             }
             pos = end
         }
+    }
+
+    /**
+     * 线性删除 CSS 注释。
+     *
+     * 旧实现用惰性正则匹配注释，在大量未闭合注释起始符上会退化成正则回溯，
+     * 单个 512 KiB 样式表就能让解析线程卡住数分钟。这里按顺序找下一个开/闭标记，
+     * 未闭合的注释保持原样（与旧正则不匹配时一致），最坏情况下也只扫描一遍字符串。
+     */
+    private fun stripComments(source: String): String {
+        val firstOpen = source.indexOf("/*")
+        if (firstOpen < 0) return source
+        val output = StringBuilder(source.length)
+        var position = 0
+        var open = firstOpen
+        while (open >= 0) {
+            output.append(source, position, open)
+            val close = source.indexOf("*/", open + 2)
+            if (close < 0) {
+                output.append(source, open, source.length)
+                return output.toString()
+            }
+            position = close + 2
+            open = source.indexOf("/*", position)
+        }
+        output.append(source, position, source.length)
+        return output.toString()
     }
 
     fun parseSelector(value: String, declarations: List<CssDeclaration>): CssRule? {
@@ -137,7 +163,7 @@ internal object EpubCssParser {
     fun declarations(source: String): List<CssDeclaration> {
         if (source.isEmpty()) return emptyList()
         val result = mutableListOf<CssDeclaration>()
-        val text = COMMENT.matcher(source).replaceAll("")
+        val text = stripComments(source)
         for (entry in text.split(';')) {
             val colon = entry.indexOf(':')
             if (colon < 0) continue

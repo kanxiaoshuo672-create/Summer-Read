@@ -17,6 +17,7 @@ import com.dsh.watchreader.backup.BackupJson.BACKUP_ID
 import com.dsh.watchreader.backup.BackupJson.CLOCK_SKEW_MS
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
 import java.time.ZoneId
 import java.util.Locale
 
@@ -103,8 +104,10 @@ internal object FullBackupManifestCodec {
             if (!paths.add(file.path)) throw BackupFormatException("文件清单有重复路径：${file.path}")
             file.bookName?.let { name ->
                 // 大小写不敏感的文件系统（部分外置存储/FUSE）会把 A.txt 与 a.txt
-                // 映射到同一个文件；备份里同时出现会在恢复时静默覆盖。
-                if (!bookNames.add(name.lowercase(Locale.ROOT))) {
+                // 映射到同一个文件；也要按 NFC 比较，避免同一个视觉名称混入两种
+                // Unicode 规范化形式。
+                val comparable = Normalizer.normalize(name, Normalizer.Form.NFC).lowercase(Locale.ROOT)
+                if (!bookNames.add(comparable)) {
                     throw BackupFormatException("文件清单有重名书籍：$name")
                 }
             }

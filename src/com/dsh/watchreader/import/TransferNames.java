@@ -1,5 +1,6 @@
 package com.dsh.watchreader.imports;
 
+import java.text.Normalizer;
 import java.util.Locale;
 
 /**
@@ -28,7 +29,7 @@ final class TransferNames {
             if (ch == '\r' || ch == '\n' || ch == '\t' || ch == '\u0000') continue;
             clean.append(ch < 0x20 ? '_' : ch);
         }
-        name = clean.toString().trim();
+        name = Normalizer.normalize(clean.toString(), Normalizer.Form.NFC).trim();
         if (name.isEmpty() || ".".equals(name) || "..".equals(name) || name.startsWith(".")) return null;
         return name;
     }

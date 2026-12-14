@@ -5,7 +5,6 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
-import java.text.Normalizer
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -50,8 +49,6 @@ internal object BackupJson {
         if (path.startsWith("/") || path.contains('\\') || path.contains('\u0000')) return false
         if (path.endsWith("/") || path != path.trim()) return false
         if (path.any { it.isISOControl() }) return false
-        // ZIP 名称必须已经是 NFC，避免同一视觉路径在校验/落盘时被不同规范化形式绕过。
-        if (path != Normalizer.normalize(path, Normalizer.Form.NFC)) return false
         val parts = path.split('/')
         if (parts.any { it.isEmpty() || it == "." || it == ".." }) return false
         return true
