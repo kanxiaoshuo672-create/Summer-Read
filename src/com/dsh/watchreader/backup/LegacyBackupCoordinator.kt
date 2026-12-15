@@ -161,36 +161,48 @@ internal class LegacyBackupCoordinator(
 
     private fun buildBackup(): ReadingBackup {
         val snapshot = repository.snapshot()
-        val names = LinkedHashSet<String>()
-        names.addAll(snapshot.books.keys)
-        snapshot.lastBookName?.let { names.add(it) }
+        val entries = LinkedHashMap<String, LocalBookSnapshot>()
+        val source = snapshot.bookList.ifEmpty { snapshot.books.values.toList() }
+        for (local in source) entries.putIfAbsent(local.bookId ?: local.name, local)
+        for ((name, local) in snapshot.books) {
+            if (entries.values.any { it.name == name }) continue
+            entries[local.bookId ?: name] = local
+        }
+        snapshot.lastBookName?.let { name ->
+            if (entries.values.none { it.name == name }) {
+                entries[name] = LocalBookSnapshot(name, null, 0)
+            }
+        }
         var fingerprintFilesLeft = 128
         var fingerprintBytesLeft = 16L * 1024L * 1024L
-        val books = names.sorted().map { name ->
-            val local = snapshot.books[name]
-            val file = files.bookFile(name)
-            val progress = local?.progress
-            val fingerprint = if (file != null) {
-                val cost = file.length().coerceAtMost(2L * BookFingerprint.SAMPLE_BYTES)
-                if (fingerprintFilesLeft > 0 && cost <= fingerprintBytesLeft) {
-                    fingerprintFilesLeft--
-                    fingerprintBytesLeft -= cost
-                    BookFingerprint.of(file)
+        val books = entries.values
+            .sortedWith(compareBy({ it.name }, { it.bookId.orEmpty() }))
+            .map { local ->
+                val name = local.name
+                val file = files.bookFile(name)
+                val progress = local.progress ?: snapshot.books[name]?.progress
+                val fingerprint = if (file != null) {
+                    val cost = file.length().coerceAtMost(2L * BookFingerprint.SAMPLE_BYTES)
+                    if (fingerprintFilesLeft > 0 && cost <= fingerprintBytesLeft) {
+                        fingerprintFilesLeft--
+                        fingerprintBytesLeft -= cost
+                        BookFingerprint.of(file)
+                    } else {
+                        null
+                    }
                 } else {
                     null
                 }
-            } else {
-                null
+                ReadingBackupBook(
+                    name = name,
+                    format = formatOf(name),
+                    sizeBytes = file?.length()?.takeIf { it > 0 },
+                    contentFingerprint = fingerprint,
+                    seconds = local.seconds,
+                    progress = progress,
+                    bookId = local.bookId,
+                )
             }
-            ReadingBackupBook(
-                name = name,
-                format = formatOf(name),
-                sizeBytes = file?.length()?.takeIf { it > 0 },
-                contentFingerprint = fingerprint,
-                seconds = local?.seconds ?: 0,
-                progress = progress,
-            )
-        }
         // 历史版本可能留下不一致的时长数据；这里修平而不是拒绝导出，避免用户
         // 因为旧数据永远无法备份。
         val normalized = ReadingBackupSanitizer.normalize(

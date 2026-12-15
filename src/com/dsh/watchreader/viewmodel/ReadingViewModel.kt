@@ -143,6 +143,8 @@ internal class ReadingViewModel(
 
     @JvmOverloads
     fun selectChapter(chapter: Int, offset: Int = 0) {
+        // 章节切换/书签/跳转都可能是跳跃：只更新进度基线，不把中间内容算作已读。
+        session.markJump()
         cancelLayout()
         mutableState.value = current.copy(chapter = boundChapter(chapter), offset = offset.coerceAtLeast(0))
     }
@@ -195,6 +197,8 @@ internal class ReadingViewModel(
 
     private fun publishLayout(key: LayoutKey, result: ReaderChapterLayout?, callback: LayoutCallback) {
         if (result != null) {
+            // 字体/排版变化会重新计算百分比，这不是阅读进度增长。
+            if (measuredChapter == key.chapter && measuredChars != result.chapterChars) session.markJump()
             cachedLayout = CachedLayout(key, result)
             measuredChapter = key.chapter
             measuredChars = result.chapterChars

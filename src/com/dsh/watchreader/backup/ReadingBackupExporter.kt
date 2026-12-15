@@ -40,7 +40,10 @@ internal object ReadingBackupExporter {
                             .put("date", detail.date)
                             .put("name", detail.name)
                             .put("seconds", detail.seconds)
-                            .put("progress", detail.progress),
+                            .put("progress", detail.progress)
+                            .also { item ->
+                                if (!detail.bookId.isNullOrBlank()) item.put("bookId", detail.bookId)
+                            },
                     )
                 }
             })
@@ -88,6 +91,7 @@ internal object ReadingBackupExporter {
             book.sizeBytes?.let { put("sizeBytes", it) }
             book.contentFingerprint?.let { put("contentFingerprint", it) }
             put("seconds", book.seconds)
+            book.bookId?.takeIf { it.isNotBlank() }?.let { put("bookId", it) }
             if (includeProgress) book.progress?.let { put("progress", progressJson(it)) }
         }
 

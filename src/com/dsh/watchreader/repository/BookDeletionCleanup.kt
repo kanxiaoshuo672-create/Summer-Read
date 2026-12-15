@@ -1,5 +1,6 @@
 package com.dsh.watchreader.repository
 
+import com.dsh.watchreader.data.preferences.BookIdentityStore
 import com.dsh.watchreader.data.preferences.ReadingCollectionsStore
 import com.dsh.watchreader.data.preferences.ShelfDataStore
 import com.dsh.watchreader.data.preferences.WordCountDataStore
@@ -18,6 +19,7 @@ internal class BookDeletionCleanup(
     private val collections: ReadingCollectionsStore,
     private val wordCounts: WordCountDataStore,
     private val shelf: ShelfDataStore,
+    private val identities: BookIdentityStore? = null,
 ) {
     private companion object {
         const val TAG = "BookDelete"
@@ -61,6 +63,13 @@ internal class BookDeletionCleanup(
         } catch (error: Exception) {
             confirmed = false
             AppLog.w(TAG, "pinned cleanup failed ${AppLog.errorClass(error)}")
+        }
+        try {
+            // 只解除当前文件名别名；历史时长、标题与内容指纹必须保留。
+            if (identities != null && !identities.unlink(name)) confirmed = false
+        } catch (error: Exception) {
+            confirmed = false
+            AppLog.w(TAG, "identity unlink failed ${AppLog.errorClass(error)}")
         }
         return confirmed
     }

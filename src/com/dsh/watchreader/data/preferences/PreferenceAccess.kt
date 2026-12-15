@@ -28,6 +28,14 @@ internal class PreferenceAccess(val preferences: SharedPreferences) {
         editor.commit()
     }
 
+    /** 与 [transaction] 相同的事务边界，同时返回块内计算的结果与提交是否成功。 */
+    fun <T> transactionResult(block: (SharedPreferences, SharedPreferences.Editor) -> T): Pair<T, Boolean> =
+        synchronized(lock) {
+            val editor = preferences.edit()
+            val result = block(preferences, editor)
+            result to editor.commit()
+        }
+
     fun apply(block: (SharedPreferences.Editor) -> Unit) = synchronized(lock) {
         val editor = preferences.edit()
         block(editor)

@@ -24,16 +24,19 @@ internal object FullBackupStatsCodec {
             for (day in stats.days) put(JSONObject().put("date", day.date).put("seconds", day.seconds))
         })
         put("books", JSONArray().apply {
-            for (book in stats.books) put(JSONObject().put("name", book.name).put("seconds", book.seconds))
+            for (book in stats.books) put(JSONObject().put("name", book.name).put("seconds", book.seconds)
+                .also { if (!book.bookId.isNullOrBlank()) it.put("bookId", book.bookId) })
         })
         put("dayBooks", JSONArray().apply {
             for (detail in stats.dayBooks) {
                 put(JSONObject().put("date", detail.date).put("name", detail.name)
-                    .put("seconds", detail.seconds).put("progress", detail.progress))
+                    .put("seconds", detail.seconds).put("progress", detail.progress)
+                    .also { if (!detail.bookId.isNullOrBlank()) it.put("bookId", detail.bookId) })
             }
         })
         put("lastPercent", JSONArray().apply {
-            for (item in stats.lastPercent) put(JSONObject().put("name", item.name).put("percent", item.percent))
+            for (item in stats.lastPercent) put(JSONObject().put("name", item.name).put("percent", item.percent)
+                .also { if (!item.bookId.isNullOrBlank()) it.put("bookId", item.bookId) })
         })
     }.toString(2)
 
@@ -59,14 +62,21 @@ internal object FullBackupStatsCodec {
         val booksArray = requireArray(root, "books", Limits.MAX_READING_BACKUP_BOOKS, "书籍时长")
         val books = ArrayList<StatsBookSeconds>(booksArray.length())
         val names = HashSet<String>()
+        val ids = HashSet<String>()
         for (index in 0 until booksArray.length()) {
             val item = booksArray.optJSONObject(index)
                 ?: throw BackupFormatException("书籍时长第 ${index + 1} 项不是对象")
             val name = requireString(item, "name", "书名", Limits.MAX_READING_BOOK_NAME)
             validateBookName(name, "书籍时长")
-            if (!names.add(name)) throw BackupFormatException("书籍时长重复：$name")
+            val bookId = optionalBookId(item, "书籍时长")
+            if (bookId != null) {
+                if (!ids.add(bookId)) throw BackupFormatException("书籍时长身份重复：$bookId")
+                names.add(name)
+            } else if (!names.add(name)) {
+                throw BackupFormatException("书籍时长重复：$name")
+            }
             val seconds = requireInt(item, "seconds", 0, Int.MAX_VALUE, "书籍时长")
-            books.add(StatsBookSeconds(name, seconds))
+            books.add(StatsBookSeconds(name, seconds, bookId))
         }
         val dayBooksArray = optionalArray(root, "dayBooks", Limits.MAX_READING_BACKUP_DAY_BOOKS, "每日明细")
         val dayBooks = ArrayList<ReadingBackupDayBook>()
@@ -78,15 +88,21 @@ internal object FullBackupStatsCodec {
                 val date = parseDate(requireString(item, "date", "每日明细日期", 10), today, "每日明细")
                 val name = requireString(item, "name", "每日明细书名", Limits.MAX_READING_BOOK_NAME)
                 validateBookName(name, "每日明细")
-                if (name !in names) throw BackupFormatException("每日明细引用了不存在的书籍：$name")
-                if (!seen.add("$date|$name")) throw BackupFormatException("每日明细重复：$date / $name")
+                val bookId = optionalBookId(item, "每日明细")
+                if (bookId != null) {
+                    if (bookId !in ids) throw BackupFormatException("每日明细引用了不存在的书籍身份：$bookId")
+                    if (!seen.add("$date|$bookId")) throw BackupFormatException("每日明细重复：$date / $bookId")
+                } else {
+                    if (name !in names) throw BackupFormatException("每日明细引用了不存在的书籍：$name")
+                    if (!seen.add("$date|$name")) throw BackupFormatException("每日明细重复：$date / $name")
+                }
                 val seconds = requireInt(
                     item, "seconds", 0, Limits.MAX_READING_BACKUP_DAY_SECONDS, "每日明细时长",
                 )
                 val progress = requireInt(
                     item, "progress", 0, Limits.MAX_READING_BACKUP_DAY_PROGRESS, "每日明细进度",
                 )
-                dayBooks.add(ReadingBackupDayBook(date, name, seconds, progress))
+                dayBooks.add(ReadingBackupDayBook(date, name, seconds, progress, bookId))
             }
         }
         val lastPercentArray = optionalArray(root, "lastPercent", Limits.MAX_READING_BACKUP_BOOKS, "进度基线")
@@ -98,9 +114,12 @@ internal object FullBackupStatsCodec {
                     ?: throw BackupFormatException("进度基线第 ${index + 1} 项不是对象")
                 val name = requireString(item, "name", "进度基线书名", Limits.MAX_READING_BOOK_NAME)
                 validateBookName(name, "进度基线")
-                if (!seen.add(name)) throw BackupFormatException("进度基线重复：$name")
+                val bookId = optionalBookId(item, "进度基线")
+                if (!seen.add(bookId?.let { "id:$it" } ?: "name:$name")) {
+                    throw BackupFormatException("进度基线重复：$name")
+                }
                 val percent = requireInt(item, "percent", 0, 100, "进度基线百分比")
-                lastPercent.add(StatsLastPercent(name, percent))
+                lastPercent.add(StatsLastPercent(name, percent, bookId))
             }
         }
         val bookSum = books.sumOf { it.seconds.toLong() }
@@ -118,8 +137,15 @@ internal object FullBackupStatsCodec {
                 throw BackupFormatException("每日明细时长超过当天总时长：$date")
             }
         }
-        return StatsBackup(total, days.sortedBy { it.date }, books.sortedBy { it.name },
-            dayBooks.sortedWith(compareBy({ it.date }, { it.name })), lastPercent.sortedBy { it.name })
+        return StatsBackup(total, days.sortedBy { it.date },
+            books.sortedWith(compareBy({ it.bookId.orEmpty() }, { it.name })),
+            dayBooks.sortedWith(compareBy({ it.date }, { it.bookId.orEmpty() }, { it.name })),
+            lastPercent.sortedWith(compareBy({ it.bookId.orEmpty() }, { it.name })))
     }
 
+    private fun optionalBookId(item: JSONObject, label: String): String? {
+        val value = BackupJson.optionalString(item, "bookId", "$label 书籍身份", 128)?.trim()
+        if (value != null && value.isEmpty()) throw BackupFormatException("$label 书籍身份为空")
+        return value?.takeIf { it.isNotEmpty() }
+    }
 }

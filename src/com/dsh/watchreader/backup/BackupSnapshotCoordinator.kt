@@ -215,10 +215,15 @@ internal class BackupSnapshotCoordinator(
     ): StatsBackup {
         val total = (prefs[ReadingPreferenceKeys.TOTAL_SECONDS] as? Int)?.coerceAtLeast(0) ?: 0
         val days = LinkedHashMap<String, Int>()
-        val books = LinkedHashMap<String, Int>()
-        val daySeconds = LinkedHashMap<Pair<String, String>, Int>()
-        val dayProgress = LinkedHashMap<Pair<String, String>, Int>()
-        val lastPercent = LinkedHashMap<String, Int>()
+        val legacyBooks = LinkedHashMap<String, Int>()
+        val booksById = LinkedHashMap<String, Int>()
+        val legacyDays = LinkedHashMap<Pair<String, String>, Int>()
+        val legacyProgress = LinkedHashMap<Pair<String, String>, Int>()
+        val idDays = LinkedHashMap<Pair<String, String>, Int>()
+        val idProgress = LinkedHashMap<Pair<String, String>, Int>()
+        val legacyPercent = LinkedHashMap<String, Int>()
+        val percentById = LinkedHashMap<String, Int>()
+        val titles = LinkedHashMap<String, String>()
         val today = LocalDate.now(zone).plusDays(1)
         for ((key, value) in prefs) {
             when {
@@ -228,51 +233,122 @@ internal class BackupSnapshotCoordinator(
                 }
                 key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) -> {
                     val name = key.substring(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX.length)
-                    if (name.isNotEmpty() && value is Int && value >= 0) books[name] = value
+                    if (name.isNotEmpty() && value is Int && value >= 0) legacyBooks[name] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_SECONDS_PREFIX) -> {
+                    val id = key.substring(ReadingPreferenceKeys.BOOK_ID_SECONDS_PREFIX.length)
+                    if (id.isNotEmpty() && value is Int && value >= 0) booksById[id] = value
                 }
                 key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) -> {
                     val pair = parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) ?: continue
-                    if (value is Int && value >= 0) daySeconds[pair] = value
+                    if (value is Int && value >= 0) legacyDays[pair] = value
                 }
                 key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) -> {
                     val pair = parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) ?: continue
-                    if (value is Int && value >= 0) dayProgress[pair] = value
+                    if (value is Int && value >= 0) legacyProgress[pair] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_SECONDS_PREFIX) -> {
+                    val pair = parseDayBookKey(key, ReadingPreferenceKeys.BOOK_ID_DAY_SECONDS_PREFIX) ?: continue
+                    if (value is Int && value >= 0) idDays[pair] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_PROGRESS_PREFIX) -> {
+                    val pair = parseDayBookKey(key, ReadingPreferenceKeys.BOOK_ID_DAY_PROGRESS_PREFIX) ?: continue
+                    if (value is Int && value >= 0) idProgress[pair] = value
                 }
                 key.startsWith(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX) -> {
                     val name = key.substring(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX.length)
-                    if (name.isNotEmpty() && value is Int && value in 0..100) lastPercent[name] = value
+                    if (name.isNotEmpty() && value is Int && value in 0..100) legacyPercent[name] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_LAST_PERCENT_PREFIX) -> {
+                    val id = key.substring(ReadingPreferenceKeys.BOOK_ID_LAST_PERCENT_PREFIX.length)
+                    if (id.isNotEmpty() && value is Int && value in 0..100) percentById[id] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_TITLE_PREFIX) -> {
+                    val id = key.substring(ReadingPreferenceKeys.BOOK_ID_TITLE_PREFIX.length)
+                    if (id.isNotEmpty() && value is String && value.isNotBlank()) titles[id] = value
                 }
             }
         }
+        if (booksById.isNotEmpty() || idDays.isNotEmpty() || idProgress.isNotEmpty() ||
+            percentById.isNotEmpty()
+        ) {
+            return buildIdStats(prefs, total, days, booksById, idDays, idProgress, percentById, titles, today)
+        }
         val detailKeys = LinkedHashSet<Pair<String, String>>()
-        detailKeys.addAll(daySeconds.keys)
-        detailKeys.addAll(dayProgress.keys)
+        detailKeys.addAll(legacyDays.keys)
+        detailKeys.addAll(legacyProgress.keys)
         // 极端旧数据可能只有每日明细、没有分书累计键；补 0 保留历史明细。
         for ((date, name) in detailKeys) {
-            if (validDate(date, today) && name !in books) books[name] = 0
+            if (validDate(date, today) && name !in legacyBooks) legacyBooks[name] = 0
         }
         val rawDetails = detailKeys.filter { (date, name) ->
-            validDate(date, today) && name in books
+            validDate(date, today) && name in legacyBooks
         }.map { (date, name) ->
             ReadingBackupDayBook(
                 date,
                 name,
-                (daySeconds[date to name] ?: 0).coerceIn(0, Limits.MAX_READING_BACKUP_DAY_SECONDS),
-                (dayProgress[date to name] ?: 0).coerceIn(0, Limits.MAX_READING_BACKUP_DAY_PROGRESS),
+                (legacyDays[date to name] ?: 0).coerceIn(0, Limits.MAX_READING_BACKUP_DAY_SECONDS),
+                (legacyProgress[date to name] ?: 0).coerceIn(0, Limits.MAX_READING_BACKUP_DAY_PROGRESS),
             )
         }.sortedWith(compareBy({ it.date }, { it.name }))
         val normalized = ReadingBackupSanitizer.normalize(
             storedTotalSeconds = total,
             days = days,
-            bookSeconds = books.values.toList(),
+            bookSeconds = legacyBooks.values.toList(),
             dayBooks = rawDetails,
         )
         return StatsBackup(
             totalSeconds = normalized.totalSeconds,
             days = normalized.days,
-            books = books.entries.sortedBy { it.key }.map { StatsBookSeconds(it.key, it.value) },
+            books = legacyBooks.entries.sortedBy { it.key }.map { StatsBookSeconds(it.key, it.value) },
             dayBooks = normalized.dayBooks.sortedWith(compareBy({ it.date }, { it.name })),
-            lastPercent = lastPercent.entries.sortedBy { it.key }.map { StatsLastPercent(it.key, it.value) },
+            lastPercent = legacyPercent.entries.sortedBy { it.key }.map { StatsLastPercent(it.key, it.value) },
+        )
+    }
+
+    private fun buildIdStats(
+        prefs: Map<String, Any?>,
+        total: Int,
+        days: Map<String, Int>,
+        booksById: MutableMap<String, Int>,
+        idDays: Map<Pair<String, String>, Int>,
+        idProgress: Map<Pair<String, String>, Int>,
+        percentById: Map<String, Int>,
+        titles: Map<String, String>,
+        today: LocalDate,
+    ): StatsBackup {
+        val detailKeys = LinkedHashSet<Pair<String, String>>()
+        detailKeys.addAll(idDays.keys)
+        detailKeys.addAll(idProgress.keys)
+        for ((date, id) in detailKeys) {
+            if (validDate(date, today) && id !in booksById) booksById[id] = 0
+        }
+        val rawDetails = detailKeys.filter { (date, id) -> validDate(date, today) && id in booksById }
+            .map { (date, id) ->
+                ReadingBackupDayBook(
+                    date,
+                    titles[id] ?: id,
+                    (idDays[date to id] ?: 0).coerceIn(0, Limits.MAX_READING_BACKUP_DAY_SECONDS),
+                    (idProgress[date to id] ?: 0).coerceIn(0, Limits.MAX_READING_BACKUP_DAY_PROGRESS),
+                    id,
+                )
+            }.sortedWith(compareBy({ it.date }, { it.bookId.orEmpty() }))
+        val normalized = ReadingBackupSanitizer.normalize(
+            storedTotalSeconds = total,
+            days = days,
+            bookSeconds = booksById.values.toList(),
+            dayBooks = rawDetails,
+        )
+        return StatsBackup(
+            totalSeconds = normalized.totalSeconds,
+            days = normalized.days,
+            books = booksById.entries.sortedBy { it.key }.map {
+                StatsBookSeconds(titles[it.key] ?: it.key, it.value, it.key)
+            },
+            dayBooks = normalized.dayBooks.sortedWith(compareBy({ it.date }, { it.bookId.orEmpty() })),
+            lastPercent = percentById.entries.sortedBy { it.key }.map {
+                StatsLastPercent(titles[it.key] ?: it.key, it.value, it.key)
+            },
         )
     }
 

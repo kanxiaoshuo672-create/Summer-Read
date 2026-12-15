@@ -30,6 +30,7 @@ internal data class ReadingBackupDayBook(
     val name: String,
     val seconds: Int,
     val progress: Int,
+    val bookId: String? = null,
 )
 
 internal data class ReadingBackupBook(
@@ -39,6 +40,7 @@ internal data class ReadingBackupBook(
     val contentFingerprint: String?,
     val seconds: Int,
     val progress: ReadingBackupProgress?,
+    val bookId: String? = null,
 )
 
 internal data class ReadingBackupLastBook(
@@ -108,12 +110,15 @@ internal data class LocalReadingSnapshot(
     val pending: List<ReadingBackupPending>,
     val collections: List<ReadingCollection> = emptyList(),
     val dayBooks: List<ReadingBackupDayBook> = emptyList(),
+    /** 按 bookId 排列的统计书籍；同名书籍不会被 Map 键合并。 */
+    val bookList: List<LocalBookSnapshot> = emptyList(),
 )
 
 internal data class LocalBookSnapshot(
     val name: String,
     val progress: ReadingBackupProgress?,
     val seconds: Int,
+    val bookId: String? = null,
 )
 
 internal sealed interface BookMatch {

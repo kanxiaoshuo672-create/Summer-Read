@@ -171,7 +171,7 @@ internal open class ReadingRecordView(
         drawMetrics(canvas, colors, d, base)
         drawSectionHeader(canvas, colors, d, base + section1Y, "近 7 天", "分钟")
         drawBars(canvas, colors, d, offset(chart1, base))
-        drawSectionHeader(canvas, colors, d, base + section2Y, "阅读速度", "字 / 分钟")
+        drawSectionHeader(canvas, colors, d, base + section2Y, "估算阅读速度", "估算字 / 分钟")
         drawSpeed(canvas, colors, d, offset(chart2, base))
         val dayCount = model.state.value.rows.size
         drawSectionHeader(
@@ -232,10 +232,10 @@ internal open class ReadingRecordView(
             if (state.totalChars > 0) append("共读 ").append(Ui.wordCountLabel(state.totalChars))
             if (speed != null) {
                 if (isNotEmpty()) append(" · ")
-                append("平均 ").append(speed).append(" 字/分")
+                append("平均 ").append(speed).append(" 估算字/分")
             } else if (state.missingWords) {
                 if (isNotEmpty()) append(" · ")
-                append("字数统计中")
+                append("估算字数统计中")
             }
         }
         canvas.drawText(
@@ -298,7 +298,7 @@ internal open class ReadingRecordView(
             if (index == 2) {
                 metricLabel.color = colors[Ui.C_ON_SURFACE_VARIANT]
                 metricLabel.textSize = Ui.sp(context, 7.5f)
-                val unit = "字/分"
+                val unit = "估算字/分"
                 canvas.drawText(unit, cx - metricLabel.measureText(unit) / 2f, r.top + 44 * d, metricLabel)
             }
             if (index > 0) {
@@ -370,7 +370,7 @@ internal open class ReadingRecordView(
         if (peak <= 0) {
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
             hint.textSize = Ui.sp(context, 9.5f)
-            val empty = "读完并统计字数后显示速度"
+            val empty = "读完并统计字数后显示估算速度"
             canvas.drawText(empty, r.centerX() - hint.measureText(empty) / 2f, r.centerY() + 3 * d, hint)
             return
         }
@@ -484,7 +484,7 @@ internal open class ReadingRecordView(
             val speed = day.speed
             itemText.textSize = Ui.sp(context, 10f)
             itemText.color = if (speed != null) colors[Ui.C_PRIMARY] else colors[Ui.C_ON_SURFACE_VARIANT]
-            val label = if (speed != null) "$speed 字/分" else "— 字/分"
+            val label = if (speed != null) "$speed 估算字/分" else "— 估算字/分"
             canvas.drawText(label, right - itemText.measureText(label), r.top + 15 * d, itemText)
 
             if (index < rows.lastIndex) {
@@ -509,7 +509,7 @@ internal open class ReadingRecordView(
             itemSmall.color = colors[Ui.C_ON_SURFACE_VARIANT]
             itemSmall.textSize = Ui.sp(context, 9.5f)
             val speed = volume.speed?.toString() ?: "—"
-            val meta = "${volume.percent}% · ${ReadingDuration.short(volume.seconds)} · $speed 字/分"
+            val meta = "${volume.percent}% · ${ReadingDuration.short(volume.seconds)} · $speed 估算字/分"
             canvas.drawText(Ui.ellipsis(itemSmall, meta, right - left - 16 * d), left, r.top + 31 * d, itemSmall)
             drawChevron(canvas, r.right - 13 * d, r.centerY(), colors[Ui.C_ON_SURFACE_VARIANT], d)
         }

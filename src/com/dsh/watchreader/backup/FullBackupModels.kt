@@ -71,11 +71,13 @@ internal data class ShelfBackup(
 internal data class StatsBookSeconds(
     val name: String,
     val seconds: Int,
+    val bookId: String? = null,
 )
 
 internal data class StatsLastPercent(
     val name: String,
     val percent: Int,
+    val bookId: String? = null,
 )
 
 internal data class StatsBackup(

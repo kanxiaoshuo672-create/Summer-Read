@@ -41,7 +41,7 @@ internal class ReaderRepository(
     val bookmarks: BookmarkStore = BookmarkRepository(stores.bookmarks)
     val catalog: CatalogRepository = CatalogRepository(
         app, files, reading, stores.shelf, stores.shelfMetadata, auxiliary.wordCounts, bookmarks,
-        BookDeletionCleanup(reading, bookmarks, stores.collections, auxiliary.wordCounts, stores.shelf),
+        BookDeletionCleanup(reading, bookmarks, stores.collections, auxiliary.wordCounts, stores.shelf, stores.identities),
     )
     val imports: BookImportStore = BookImportRepository(app, files)
     val collections: ReadingCollectionSource = ReadingCollectionRepository(stores.collections)
@@ -49,6 +49,21 @@ internal class ReaderRepository(
     val shelf: ShelfPreferencesStore = ShelfPreferencesRepository(ShelfPreferences(auxiliary.shelfView))
 
     /** 会话协调器共享统计/会话 Store，保证结算和备份恢复使用同一把事务锁。 */
-    fun newReadingSession(book: String): ReaderSessionCoordinator =
-        ReaderSessionCoordinator(book, stores.statistics, stores.sessions)
+    fun newReadingSession(book: String): ReaderSessionCoordinator {
+        files.bookFile(book)?.let { file ->
+            stores.identities.ensure(book, "${file.length()}:${file.lastModified()}")
+        }
+        return ReaderSessionCoordinator(book, stores.statistics, stores.sessions)
+    }
+
+    /** 启动/恢复后刷新当前文件别名，并把旧版按书名统计幂等迁移到 bookId。 */
+    fun prepareReadingStatistics() {
+        val scans = files.list().map { file ->
+            com.dsh.watchreader.data.preferences.BookIdentityScan(
+                file.name, "${file.length()}:${file.lastModified()}",
+            )
+        }
+        stores.identities.sync(scans)
+        stores.statistics.migrateLegacy(scans.map { it.name }.toSet())
+    }
 }

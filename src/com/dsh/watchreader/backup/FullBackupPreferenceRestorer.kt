@@ -43,12 +43,53 @@ internal class FullBackupPreferenceRestorer(
         if (plan.statsPlan != null) {
             onProgress?.invoke(BackupProgress(stage = "写入阅读时长", total = 1))
             val backup = plan.statsPlan.backup
+            val ids = LinkedHashMap<String, String>()
+            val titles = LinkedHashMap<String, String>()
+            val duplicateNames = backup.books.groupBy { it.name }.filter { it.value.size > 1 }.keys
+            for (book in backup.books) {
+                val target = if (book.bookId != null && book.name in duplicateNames) {
+                    stores.identities.setTitle(book.bookId, book.name)
+                    book.bookId
+                } else if (book.bookId != null) {
+                    stores.identities.bind(book.name, book.bookId)
+                } else {
+                    stores.identities.idFor(book.name)
+                } ?: throw ReadingBackupException("书籍身份写入失败：${book.name}")
+                ids[book.bookId ?: book.name] = target
+                titles[target] = book.name
+            }
+            val booksById = LinkedHashMap<String, Int>()
+            for (book in backup.books) {
+                val target = ids[book.bookId ?: book.name] ?: continue
+                booksById[target] = book.seconds
+            }
+            val dayBooksById = backup.dayBooks.map { detail ->
+                val target = detail.bookId?.let { ids[it] }
+                    ?: ids[detail.name]
+                    ?: stores.identities.idFor(detail.name)
+                    ?: throw ReadingBackupException("每日明细身份写入失败：${detail.name}")
+                titles.putIfAbsent(target, detail.name)
+                DayBookReading(detail.date, detail.name, detail.seconds, detail.progress, target)
+            }
+            val percentById = LinkedHashMap<String, Int>()
+            for (item in backup.lastPercent) {
+                val target = item.bookId?.let { ids[it] }
+                    ?: ids[item.name]
+                    ?: stores.identities.idFor(item.name)
+                    ?: throw ReadingBackupException("进度基线身份写入失败：${item.name}")
+                titles.putIfAbsent(target, item.name)
+                percentById[target] = item.percent
+            }
             val values = ReadingStatsBackupValues(
                 totalSeconds = backup.totalSeconds,
                 days = backup.days.associate { it.date to it.seconds },
                 bookSeconds = backup.books.associate { it.name to it.seconds },
                 dayBooks = backup.dayBooks.map { DayBookReading(it.date, it.name, it.seconds, it.progress) },
                 lastPercent = backup.lastPercent.associate { it.name to it.percent },
+                bookSecondsById = booksById,
+                dayBooksById = dayBooksById,
+                lastPercentById = percentById,
+                titlesById = titles,
             )
             if (!stores.statistics.replaceAll(values)) throw ReadingBackupException("阅读时长写入失败")
             if (!stores.sessions.clearJournal()) throw ReadingBackupException("阅读会话日志清理失败")

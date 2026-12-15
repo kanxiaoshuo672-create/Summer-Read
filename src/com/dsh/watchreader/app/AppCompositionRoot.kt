@@ -57,6 +57,7 @@ internal class AppCompositionRoot(context: Context) {
 
     init {
         if (startupRecovery?.needsAttention != true) {
+            repository.prepareReadingStatistics()
             ReadingSessionRecovery.recover(stores.statistics, stores.sessions)
         }
     }

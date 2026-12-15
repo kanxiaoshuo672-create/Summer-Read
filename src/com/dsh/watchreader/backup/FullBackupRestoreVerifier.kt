@@ -41,14 +41,7 @@ internal class FullBackupRestoreVerifier(
             if (actual.days != expected.days.associate { it.date to it.seconds }) {
                 throw ReadingBackupException("每日时长验证失败")
             }
-            if (actual.bookSeconds != expected.books.associate { it.name to it.seconds }) {
-                throw ReadingBackupException("分书时长验证失败")
-            }
-            val expectedDetails = expected.dayBooks.map { DayBookReading(it.date, it.name, it.seconds, it.progress) }
-            if (actual.dayBooks != expectedDetails) throw ReadingBackupException("每日明细验证失败")
-            if (actual.lastPercent != expected.lastPercent.associate { it.name to it.percent }) {
-                throw ReadingBackupException("进度基线验证失败")
-            }
+            verifyStatIdentities(expected, actual)
         }
         plan.bookmarksPlan?.let { bookmarks ->
             val actual = stores.bookmarks.snapshotAll()
@@ -92,6 +85,57 @@ internal class FullBackupRestoreVerifier(
                 if (actual[key] != applied) throw ReadingBackupException("设置验证失败：$key")
             }
         }
+    }
+
+    private fun verifyStatIdentities(
+        expected: StatsBackup,
+        actual: com.dsh.watchreader.data.preferences.ReadingStatsBackupValues,
+    ) {
+        val usesIds = expected.books.any { !it.bookId.isNullOrBlank() } ||
+            expected.dayBooks.any { !it.bookId.isNullOrBlank() } ||
+            expected.lastPercent.any { !it.bookId.isNullOrBlank() }
+        if (!usesIds) {
+            if (actual.bookSeconds != expected.books.associate { it.name to it.seconds }) {
+                throw ReadingBackupException("分书时长验证失败")
+            }
+            val expectedDetails = expected.dayBooks.map { DayBookReading(it.date, it.name, it.seconds, it.progress) }
+            if (actual.dayBooks != expectedDetails) throw ReadingBackupException("每日明细验证失败")
+            if (actual.lastPercent != expected.lastPercent.associate { it.name to it.percent }) {
+                throw ReadingBackupException("进度基线验证失败")
+            }
+            return
+        }
+        val bindings = stores.identities.bindings()
+        val duplicateNames = expected.books.groupBy { it.name }.filter { it.value.size > 1 }.keys
+        val byKey = LinkedHashMap<String, String>()
+        for (book in expected.books) {
+            val target = if (book.bookId != null && book.name in duplicateNames) {
+                book.bookId
+            } else {
+                bindings[book.name] ?: book.bookId ?: book.name
+            }
+            byKey[book.bookId ?: book.name] = target
+        }
+        val expectedBooks = LinkedHashMap<String, Int>()
+        for (book in expected.books) expectedBooks[byKey[book.bookId ?: book.name] ?: continue] = book.seconds
+        if (actual.bookSecondsById != expectedBooks) throw ReadingBackupException("分书时长验证失败")
+        val expectedDetails = expected.dayBooks.map { detail ->
+            val target = detail.bookId?.let { byKey[it] }
+                ?: expected.books.firstOrNull { it.name == detail.name }?.let { byKey[it.bookId ?: it.name] }
+                ?: bindings[detail.name]
+                ?: throw ReadingBackupException("每日明细身份验证失败")
+            DayBookReading(detail.date, detail.name, detail.seconds, detail.progress, target)
+        }
+        if (actual.dayBooksById != expectedDetails) throw ReadingBackupException("每日明细验证失败")
+        val expectedPercent = LinkedHashMap<String, Int>()
+        for (item in expected.lastPercent) {
+            val target = item.bookId?.let { byKey[it] }
+                ?: expected.books.firstOrNull { it.name == item.name }?.let { byKey[it.bookId ?: it.name] }
+                ?: bindings[item.name]
+                ?: throw ReadingBackupException("进度基线身份验证失败")
+            expectedPercent[target] = item.percent
+        }
+        if (actual.lastPercentById != expectedPercent) throw ReadingBackupException("进度基线验证失败")
     }
 
     private fun sameBookmarks(left: List<Bookmark>, right: List<Bookmark>): Boolean {

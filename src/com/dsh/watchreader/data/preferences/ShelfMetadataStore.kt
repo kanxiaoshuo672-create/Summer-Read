@@ -16,7 +16,10 @@ internal data class ShelfMetadataSnapshot(
     val seconds: Map<String, Int>,
 )
 
-internal class ShelfMetadataStore(private val access: PreferenceAccess) {
+internal class ShelfMetadataStore(
+    private val access: PreferenceAccess,
+    private val identities: BookIdentityStore = BookIdentityStore(access),
+) {
     fun read(books: Collection<String>): ShelfMetadataSnapshot = access.read { prefs ->
         val pinned = LinkedHashSet<String>()
         val progress = HashMap<String, ReadingProgressStore.Progress>(books.size)
@@ -33,7 +36,13 @@ internal class ShelfMetadataStore(private val access: PreferenceAccess) {
             if (chapter != 0 || offset != 0 || percent != 0 || title.isNotEmpty() || lastRead != 0L) {
                 progress[book] = ReadingProgressStore.Progress(chapter, offset, percent, title, lastRead)
             }
-            val bookSeconds = prefs.getInt(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX + book, 0)
+            val id = identities.idOf(book)
+            val newKey = id?.let { ReadingPreferenceKeys.BOOK_ID_SECONDS_PREFIX + it }
+            val bookSeconds = if (newKey != null && prefs.contains(newKey)) {
+                prefs.getInt(newKey, 0)
+            } else {
+                prefs.getInt(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX + book, 0)
+            }
             if (bookSeconds != 0) seconds[book] = bookSeconds
         }
         ShelfMetadataSnapshot(pinned, progress, seconds)

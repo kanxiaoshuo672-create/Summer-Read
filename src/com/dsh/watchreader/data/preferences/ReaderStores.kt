@@ -11,12 +11,13 @@ import android.content.Context
 internal class ReaderStores private constructor(val access: PreferenceAccess) {
     val settings = SettingsDataStore(access)
     val progress = ReadingProgressStore(access)
-    val statistics = ReadingStatisticsStore(access)
+    val identities = BookIdentityStore(access)
+    val statistics = ReadingStatisticsStore(access, identities)
     val sessions = ReadingSessionStore(access)
     val bookmarks = BookmarkDataStore(access)
     val shelf = ShelfDataStore(access)
     val collections = ReadingCollectionsStore(access)
-    val shelfMetadata = ShelfMetadataStore(access)
+    val shelfMetadata = ShelfMetadataStore(access, identities)
 
     constructor(context: Context) : this(PreferenceFiles.reader(context))
 

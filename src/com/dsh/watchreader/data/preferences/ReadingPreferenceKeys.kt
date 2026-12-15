@@ -50,6 +50,36 @@ internal object ReadingPreferenceKeys {
     const val LAST_READ_PREFIX = "t:"
     const val PENDING_CHUNKS = "session.pending.v1"
     const val APPLIED_CHUNKS = "session.settled.v1"
+
+    /** 日志达到保护阈值时置位；只提示容量压力，不删除任何未结算记录。 */
+    const val PENDING_PROTECTION = "session.pending.protection.v1"
+
+    /** 无法解析的旧日志原文，单独隔离，避免下一次写入覆盖证据。 */
+    const val PENDING_CORRUPT = "session.pending.corrupt.v1"
+
+    /** 新版幂等标记：键形如 session.settled.v2:<chunkId>。 */
+    const val APPLIED_CHUNK_PREFIX = "session.settled.v2:"
+
+    /** 旧版按书名统计的逐条迁移标记，保证迁移重跑不会重复累计。 */
+    const val LEGACY_MIGRATED_PREFIX = "stats.legacy.migrated.v1:"
+
+    /** 统计已完成 bookId 迁移；只有验证通过后才写入。 */
+    const val STATS_IDENTITY_MIGRATION = "stats.id.migration.v1"
+
+    /** 稳定书籍身份：当前文件名 -> bookId，供统计与阅读会话使用。 */
+    const val BOOK_ID_BY_NAME_PREFIX = "bkid.n:"
+
+    /** 展示标题（书名）；只用于展示，不承担统计身份。 */
+    const val BOOK_ID_TITLE_PREFIX = "bkid.t:"
+
+    /** 书籍内容指纹，用于重命名后恢复同一 bookId。 */
+    const val BOOK_ID_FINGERPRINT_PREFIX = "bkid.f:"
+
+    /** 新版按 bookId 的统计键。旧版 sec:/dbs:/dbp:/lp: 继续保留用于兼容。 */
+    const val BOOK_ID_SECONDS_PREFIX = "bids:"
+    const val BOOK_ID_DAY_SECONDS_PREFIX = "dbids:"
+    const val BOOK_ID_DAY_PROGRESS_PREFIX = "dbip:"
+    const val BOOK_ID_LAST_PERCENT_PREFIX = "lpi:"
     /** 旧版阅读数据 JSON（v2）恢复的待匹配进度；与书签待匹配分开。 */
     const val READING_PENDING = "backup.pending.v1"
 

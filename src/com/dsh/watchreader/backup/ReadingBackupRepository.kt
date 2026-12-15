@@ -70,6 +70,12 @@ internal object ReadingKeys {
             key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) ||
             key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) ||
             key.startsWith(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX) ||
+            key.startsWith(ReadingPreferenceKeys.BOOK_ID_SECONDS_PREFIX) ||
+            key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_SECONDS_PREFIX) ||
+            key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_PROGRESS_PREFIX) ||
+            key.startsWith(ReadingPreferenceKeys.BOOK_ID_LAST_PERCENT_PREFIX) ||
+            key == ReadingPreferenceKeys.PENDING_PROTECTION ||
+            key.startsWith(ReadingPreferenceKeys.APPLIED_CHUNK_PREFIX) ||
             key.startsWith(CHAPTER) ||
             key.startsWith(OFFSET) ||
             key.startsWith(PERCENT) ||
@@ -102,37 +108,82 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
         val all = store.snapshot()
         val days = LinkedHashMap<String, Int>()
         val names = LinkedHashSet<String>()
+        val legacySeconds = HashMap<String, Int>()
+        val booksById = HashMap<String, Int>()
+        val titles = HashMap<String, String>()
+        val nameToId = HashMap<String, String>()
         val daySeconds = HashMap<Pair<String, String>, Int>()
         val dayProgress = HashMap<Pair<String, String>, Int>()
+        val idDaySeconds = HashMap<Pair<String, String>, Int>()
+        val idDayProgress = HashMap<Pair<String, String>, Int>()
         for ((key, value) in all) {
-            if (key.startsWith(ReadingPreferenceKeys.DAY_PREFIX)) {
-                val date = key.substring(ReadingPreferenceKeys.DAY_PREFIX.length)
-                if (date.isNotEmpty() && value is Int && value >= 0) days[date] = value
-            } else if (key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX)) {
-                val name = key.substring(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX.length)
-                if (name.isNotEmpty()) names.add(name)
-            } else if (key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX)) {
-                parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX)?.let { entry ->
-                    names.add(entry.second)
-                    if (value is Int && value >= 0) daySeconds[entry] = value
+            when {
+                key.startsWith(ReadingPreferenceKeys.DAY_PREFIX) -> {
+                    val date = key.substring(ReadingPreferenceKeys.DAY_PREFIX.length)
+                    if (date.isNotEmpty() && value is Int && value >= 0) days[date] = value
                 }
-            } else if (key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX)) {
-                parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX)?.let { entry ->
-                    names.add(entry.second)
-                    if (value is Int && value >= 0) dayProgress[entry] = value
+                key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) -> {
+                    val name = key.substring(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX.length)
+                    if (name.isNotEmpty()) {
+                        names.add(name)
+                        if (value is Int && value >= 0) legacySeconds[name] = value
+                    }
                 }
-            } else if (key.startsWith("ch:") || key.startsWith("of:") || key.startsWith("pc:") ||
-                key.startsWith("ct:") || key.startsWith("t:") || key.startsWith("p:")
-            ) {
-                val name = key.substringAfter(':', "")
-                if (name.isNotEmpty()) names.add(name)
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_SECONDS_PREFIX) -> {
+                    val id = key.substring(ReadingPreferenceKeys.BOOK_ID_SECONDS_PREFIX.length)
+                    if (id.isNotEmpty() && value is Int && value >= 0) booksById[id] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_TITLE_PREFIX) -> {
+                    val id = key.substring(ReadingPreferenceKeys.BOOK_ID_TITLE_PREFIX.length)
+                    if (id.isNotEmpty() && value is String && value.isNotBlank()) titles[id] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_BY_NAME_PREFIX) -> {
+                    val name = key.substring(ReadingPreferenceKeys.BOOK_ID_BY_NAME_PREFIX.length)
+                    if (name.isNotEmpty() && value is String) nameToId[name] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) -> {
+                    parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX)?.let { entry ->
+                        names.add(entry.second)
+                        if (value is Int && value >= 0) daySeconds[entry] = value
+                    }
+                }
+                key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) -> {
+                    parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX)?.let { entry ->
+                        names.add(entry.second)
+                        if (value is Int && value >= 0) dayProgress[entry] = value
+                    }
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_SECONDS_PREFIX) -> {
+                    val entry = parseDayBookKey(key, ReadingPreferenceKeys.BOOK_ID_DAY_SECONDS_PREFIX)
+                    if (entry != null && value is Int && value >= 0) idDaySeconds[entry] = value
+                }
+                key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_PROGRESS_PREFIX) -> {
+                    val entry = parseDayBookKey(key, ReadingPreferenceKeys.BOOK_ID_DAY_PROGRESS_PREFIX)
+                    if (entry != null && value is Int && value >= 0) idDayProgress[entry] = value
+                }
+                key.startsWith("ch:") || key.startsWith("of:") || key.startsWith("pc:") ||
+                    key.startsWith("ct:") || key.startsWith("t:") || key.startsWith("p:") -> {
+                    val name = key.substringAfter(':', "")
+                    if (name.isNotEmpty()) names.add(name)
+                }
             }
         }
-
+        val usesIds = booksById.isNotEmpty() || idDaySeconds.isNotEmpty() || idDayProgress.isNotEmpty()
+        if (usesIds) {
+            for (id in booksById.keys + idDaySeconds.keys.map { it.second } + idDayProgress.keys.map { it.second }) {
+                val title = titles[id]
+                if (title != null) names.add(title)
+            }
+        }
         val keys = all.keys
         val books = LinkedHashMap<String, LocalBookSnapshot>()
         for (name in names) {
-            val seconds = (all["${ReadingPreferenceKeys.BOOK_SECONDS_PREFIX}$name"] as? Int ?: 0).coerceAtLeast(0)
+            val id = nameToId[name]
+            val seconds = if (usesIds && id != null) {
+                booksById[id] ?: 0
+            } else {
+                (legacySeconds[name] ?: 0).coerceAtLeast(0)
+            }
             val progress = if (ReadingKeys.hasAnyProgress(keys, name)) {
                 ReadingBackupProgress(
                     chapter = (all["ch:$name"] as? Int ?: 0).coerceAtLeast(0),
@@ -144,28 +195,76 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
             } else {
                 null
             }
-            books[name] = LocalBookSnapshot(name, progress, seconds)
+            books[name] = LocalBookSnapshot(name, progress, seconds, id?.takeIf { usesIds })
         }
-
         val total = (all[ReadingPreferenceKeys.TOTAL_SECONDS] as? Int ?: 0).coerceAtLeast(0)
         val lastBook = (all[ReadingKeys.LAST_BOOK] as? String)?.takeIf { it.isNotBlank() }
         val active = all[ReadingKeys.READING_ACTIVE] as? Boolean ?: false
         val pending = ReadingBackupValidator.parsePendingList(all[ReadingBackupFormat.PENDING_KEY] as? String)
         val collections = ReadingCollectionsCodec.decode(all[ReadingPreferenceKeys.COLLECTIONS] as? String)
-        val detailKeys = LinkedHashSet<Pair<String, String>>(daySeconds.size + dayProgress.size)
-        detailKeys.addAll(daySeconds.keys)
-        detailKeys.addAll(dayProgress.keys)
-        val dayBooks = detailKeys.map { (date, name) ->
-            ReadingBackupDayBook(
-                date = date,
-                name = name,
-                seconds = daySeconds[date to name] ?: 0,
-                progress = dayProgress[date to name] ?: 0,
-            )
-        }.sortedWith(compareBy({ it.date }, { it.name }))
-        return LocalReadingSnapshot(
-            days, books, total, lastBook, active, pending, collections, dayBooks,
+        val dayBooks = if (usesIds) {
+            val detailKeys = LinkedHashSet<Pair<String, String>>(idDaySeconds.size + idDayProgress.size)
+            detailKeys.addAll(idDaySeconds.keys)
+            detailKeys.addAll(idDayProgress.keys)
+            detailKeys.map { (date, id) ->
+                ReadingBackupDayBook(
+                    date = date,
+                    name = titles[id] ?: id,
+                    seconds = idDaySeconds[date to id] ?: 0,
+                    progress = idDayProgress[date to id] ?: 0,
+                    bookId = id,
+                )
+            }.sortedWith(compareBy({ it.date }, { it.name }))
+        } else {
+            val detailKeys = LinkedHashSet<Pair<String, String>>(daySeconds.size + dayProgress.size)
+            detailKeys.addAll(daySeconds.keys)
+            detailKeys.addAll(dayProgress.keys)
+            detailKeys.map { (date, name) ->
+                ReadingBackupDayBook(
+                    date = date,
+                    name = name,
+                    seconds = daySeconds[date to name] ?: 0,
+                    progress = dayProgress[date to name] ?: 0,
+                )
+            }.sortedWith(compareBy({ it.date }, { it.name }))
+        }
+        val bookList = snapshotBookList(
+            books, booksById, idDaySeconds, idDayProgress, titles, nameToId, usesIds,
         )
+        return LocalReadingSnapshot(
+            days, books, total, lastBook, active, pending, collections, dayBooks, bookList,
+        )
+    }
+
+    private fun snapshotBookList(
+        books: Map<String, LocalBookSnapshot>,
+        booksById: Map<String, Int>,
+        idDaySeconds: Map<Pair<String, String>, Int>,
+        idDayProgress: Map<Pair<String, String>, Int>,
+        titles: Map<String, String>,
+        nameToId: Map<String, String>,
+        usesIds: Boolean,
+    ): List<LocalBookSnapshot> {
+        if (!usesIds) return books.values.toList()
+        val entries = LinkedHashMap<String, LocalBookSnapshot>()
+        val ids = LinkedHashSet<String>()
+        ids.addAll(booksById.keys)
+        ids.addAll(idDaySeconds.keys.map { it.second })
+        ids.addAll(idDayProgress.keys.map { it.second })
+        for (id in ids) {
+            val title = titles[id] ?: id
+            val existing = books[title]
+            entries[id] = LocalBookSnapshot(title, existing?.progress, booksById[id] ?: 0, id)
+        }
+        for ((name, book) in books) {
+            val id = nameToId[name]
+            when {
+                id != null && entries.containsKey(id) -> Unit
+                id != null -> entries[id] = book.copy(bookId = id)
+                else -> entries[name] = book
+            }
+        }
+        return entries.values.toList()
     }
 
     /** 返回 false 表示 commit 失败且已尽力回滚；调用方必须报告失败。 */
@@ -181,19 +280,53 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
                     key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) ||
                     key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) ||
                     key.startsWith(ReadingPreferenceKeys.BOOK_LAST_PERCENT_PREFIX) ||
+                    key.startsWith(ReadingPreferenceKeys.BOOK_ID_SECONDS_PREFIX) ||
+                    key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_SECONDS_PREFIX) ||
+                    key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_PROGRESS_PREFIX) ||
+                    key.startsWith(ReadingPreferenceKeys.BOOK_ID_LAST_PERCENT_PREFIX) ||
                     key == ReadingPreferenceKeys.TOTAL_SECONDS
             }
         }
         val puts = LinkedHashMap<String, Any?>()
         for (day in plan.days) puts["${ReadingPreferenceKeys.DAY_PREFIX}${day.date}"] = day.seconds.coerceAtLeast(0)
-        for (book in plan.books) puts["${ReadingPreferenceKeys.BOOK_SECONDS_PREFIX}${book.name}"] = book.seconds.coerceAtLeast(0)
-        for (detail in plan.dayBooks) {
-            val suffix = "${detail.date}|${detail.name}"
-            if (detail.seconds > 0) {
-                puts[ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX + suffix] = detail.seconds
+        val usesIds = plan.books.any { !it.bookId.isNullOrBlank() } ||
+            plan.dayBooks.any { !it.bookId.isNullOrBlank() }
+        val targetById = HashMap<String, String>()
+        val targetByName = HashMap<String, String>()
+        for (book in plan.books) {
+            if (usesIds && !book.bookId.isNullOrBlank()) {
+                val target = (before[ReadingPreferenceKeys.BOOK_ID_BY_NAME_PREFIX + book.name] as? String)
+                    ?: book.bookId
+                targetById[book.bookId] = target
+                targetByName[book.name] = target
+                puts[ReadingPreferenceKeys.BOOK_ID_SECONDS_PREFIX + target] = book.seconds.coerceAtLeast(0)
+                if (target != before[ReadingPreferenceKeys.BOOK_ID_BY_NAME_PREFIX + book.name]) {
+                    puts[ReadingPreferenceKeys.BOOK_ID_BY_NAME_PREFIX + book.name] = target
+                    puts[ReadingPreferenceKeys.BOOK_ID_TITLE_PREFIX + target] = book.name
+                }
+            } else {
+                puts[ReadingPreferenceKeys.BOOK_SECONDS_PREFIX + book.name] = book.seconds.coerceAtLeast(0)
             }
-            if (detail.progress > 0) {
-                puts[ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX + suffix] = detail.progress
+        }
+        for (detail in plan.dayBooks) {
+            val target = detail.bookId?.let { targetById[it] }
+                ?: targetByName[detail.name]
+            if (target != null) {
+                val suffix = "${detail.date}|${target}"
+                if (detail.seconds > 0) {
+                    puts[ReadingPreferenceKeys.BOOK_ID_DAY_SECONDS_PREFIX + suffix] = detail.seconds
+                }
+                if (detail.progress > 0) {
+                    puts[ReadingPreferenceKeys.BOOK_ID_DAY_PROGRESS_PREFIX + suffix] = detail.progress
+                }
+            } else {
+                val suffix = "${detail.date}|${detail.name}"
+                if (detail.seconds > 0) {
+                    puts[ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX + suffix] = detail.seconds
+                }
+                if (detail.progress > 0) {
+                    puts[ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX + suffix] = detail.progress
+                }
             }
         }
         puts[ReadingPreferenceKeys.TOTAL_SECONDS] = plan.totalSeconds.coerceAtLeast(0)

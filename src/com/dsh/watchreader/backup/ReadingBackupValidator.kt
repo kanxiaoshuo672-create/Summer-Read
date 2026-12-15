@@ -177,6 +177,7 @@ internal object ReadingBackupValidator {
         val known = books.mapTo(HashSet()) { it.name }
         val today = LocalDate.now(zone).plusDays(CLOCK_SKEW_DAYS)
         val seen = HashSet<String>()
+        val knownIds = books.mapNotNullTo(HashSet()) { it.bookId }
         val result = ArrayList<ReadingBackupDayBook>(array.length())
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: throw InvalidBackup("每日明细第 ${index + 1} 项不是对象")
@@ -194,15 +195,21 @@ internal object ReadingBackupValidator {
                 requiredString(item, "name", "每日明细文件名", Limits.MAX_READING_BOOK_NAME),
                 "每日明细",
             )
-            if (name !in known) throw InvalidBackup("每日明细引用了不存在的书籍：$name")
-            if (!seen.add("$date|$name")) throw InvalidBackup("每日明细重复：$date / $name")
+            val bookId = optionalBookId(item, "每日明细")
+            if (bookId != null) {
+                if (bookId !in knownIds) throw InvalidBackup("每日明细引用了不存在的书籍身份：$bookId")
+                if (!seen.add("$date|$bookId")) throw InvalidBackup("每日明细重复：$date / $bookId")
+            } else {
+                if (name !in known) throw InvalidBackup("每日明细引用了不存在的书籍：$name")
+                if (!seen.add("$date|$name")) throw InvalidBackup("每日明细重复：$date / $name")
+            }
             val seconds = requiredInt(
                 item, "seconds", 0, Limits.MAX_READING_BACKUP_DAY_SECONDS, "每日明细时长",
             )
             val progress = requiredInt(
                 item, "progress", 0, Limits.MAX_READING_BACKUP_DAY_PROGRESS, "每日明细进度",
             )
-            result.add(ReadingBackupDayBook(date, name, seconds, progress))
+            result.add(ReadingBackupDayBook(date, name, seconds, progress, bookId))
         }
         return result.sortedWith(compareBy({ it.date }, { it.name }))
     }
@@ -262,7 +269,8 @@ internal object ReadingBackupValidator {
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: throw InvalidBackup("书籍第 ${index + 1} 项不是对象")
             val name = parseBookName(item, "书籍第 ${index + 1} 项")
-            if (!seen.add(name)) throw InvalidBackup("备份中的书籍重复：$name")
+            val bookId = if (format == ReadingBackupFormat.LEGACY) null else optionalBookId(item, "书籍")
+            if (!seen.add(bookId ?: name)) throw InvalidBackup("备份中的书籍重复：$name")
             val seconds = requiredInt(item, "seconds", 0, Int.MAX_VALUE, "书籍阅读时长")
             if (format == ReadingBackupFormat.LEGACY) {
                 result.add(ReadingBackupBook(name, null, null, null, seconds, null))
@@ -272,7 +280,7 @@ internal object ReadingBackupValidator {
             val size = optionalLong(item, "sizeBytes", 1L, Limits.SAF_BYTES, "书籍文件大小")
             val fingerprint = optionalFingerprint(item)
             val progress = parseProgress(item, nowMs, "书籍“$name”")
-            result.add(ReadingBackupBook(name, bookFormat, size, fingerprint, seconds, progress))
+            result.add(ReadingBackupBook(name, bookFormat, size, fingerprint, seconds, progress, bookId))
         }
         return result.sortedBy { it.name }
     }
@@ -398,6 +406,12 @@ internal object ReadingBackupValidator {
         if (value !is String) throw InvalidBackup("$label 字段缺失或不是文本")
         if (value.length > max) throw InvalidBackup("$label 过长")
         return value
+    }
+
+    private fun optionalBookId(item: JSONObject, label: String): String? {
+        val value = optionalString(item, "bookId", "$label 书籍身份", 128)?.trim()
+        if (value != null && value.isEmpty()) throw InvalidBackup("$label 书籍身份为空")
+        return value?.takeIf { it.isNotEmpty() }
     }
 
     private fun optionalString(item: JSONObject, key: String, label: String, max: Int): String? {
