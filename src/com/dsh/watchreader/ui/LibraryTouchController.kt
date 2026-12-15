@@ -43,6 +43,8 @@ internal class LibraryTouchController(
         fun emptyButtonVisible(): Boolean
         fun emptyRectContains(x: Float, y: Float): Boolean
         fun onLongPress(index: Int)
+        /** 按下行号；-1 表示抬起/滑动取消按压高亮。默认空实现兼容既有 Host。 */
+        fun onPress(index: Int) {}
         fun onOpenBook(index: Int)
         fun onTogglePin(index: Int)
         fun onDelete(index: Int)
@@ -114,6 +116,7 @@ internal class LibraryTouchController(
         downInTabs = false
         dragged = true
         emptyButtonGesture = false
+        host.onPress(-1)
         host.onPressCancelled()
     }
 
@@ -125,9 +128,11 @@ internal class LibraryTouchController(
         horizontal = false
         downInTabs = y < host.listTop()
         downIndex = if (downInTabs) -1 else host.indexAt(y)
+        host.onPress(if (downIndex >= 0) downIndex else -1)
         if (downIndex >= 0) {
             val press = Runnable {
                 dragged = true
+                host.onPress(-1)
                 host.onLongPress(downIndex)
             }
             longPress = press
@@ -152,9 +157,11 @@ internal class LibraryTouchController(
         if (!horizontal && isHorizontalDrag(dx, dy, d)) {
             horizontal = true
             removeLongPress()
+            host.onPress(-1)
         }
         if (horizontal) return
         if (abs(dy) > 8 * d) {
+            if (!dragged) host.onPress(-1)
             dragged = true
             removeLongPress()
         }
@@ -172,6 +179,7 @@ internal class LibraryTouchController(
 
     private fun endTouch(x: Float, y: Float) {
         removeLongPress()
+        host.onPress(-1)
         if (downInTabs) {
             if (dragged || x < host.tabLeft() || x > host.tabRight()) return
             val tab = host.tabIndexAt(x, y)

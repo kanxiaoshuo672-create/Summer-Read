@@ -1,5 +1,80 @@
 # Changelog
 
+## 9.4.4 — 2026-12-15
+
+### 备份到 Summer Link · 自定义类别
+
+- 「备份到 Summer Link」不再固定生成全量备份：先进入类别选择（默认全选），
+  可任意勾选五类数据，查看预览后点「发送到手机」。原一键全量发送入口改为这个
+  选择流程，仍保留 256 MiB 蓝牙单文件上限提示。
+- 备份首页五张入口卡片从 32 高度恢复到 38，列表改为可上下滑动，第五张卡片露出
+  顶部提示；点击位置会按滚动偏移计算。
+- Summer Link 1.5 接受不含 `READING_STATS` 的自定义备份 ZIP 并保存；只有含阅读
+  时长的备份才更新「记录」页。声明包含阅读时长却缺少统计文件的备份仍被拒绝。
+- 手机端 `Summer Link 1.5`（versionCode 6），手表端 `9.4.4`（versionCode 105）。
+  旧版 Summer Link 1.4 仍可接收含阅读时长的备份；不含阅读时长的自定义备份需要
+  升级到 1.5。
+
+### 测试
+
+- Host：538 个主模块测试、102 个 btcore 测试、5 个 phone 测试通过。
+- `tools/ci.sh --quick`、完整 lint、架构 / 样式检查和 Release 构建通过。
+
+### 构建
+
+- 手表端：`summerread-9.4.4.apk`（1,867,401 字节，SHA-256
+  `8d8398bca862c9a9c0a689450b8fc69866479e4222ebfd60ce4e105dacb98d25`）。
+- Summer Link：`summerlink-1.5.apk`（1,186,524 字节，SHA-256
+  `7ef58be49c47dcab3e1556ec4fc315ecb1a87df048784361738a2aab064650d3`）。
+
+## 9.4.3 — 2026-12-15
+
+### Summer Link 阅读记录与直接备份
+
+- Summer Read 的「数据备份」首页新增「备份到 Summer Link」：一次生成全量 ZIP，经蓝牙
+  发送到手机；超过蓝牙单文件 256 MiB 上限时直接提示改用文件备份。
+- Summer Link 新增「记录」标签：展示最近一份备份的今日 / 本周 / 累计时长、本周每日
+  柱状图、每日明细（点日期展开当天的每本书）和按书籍汇总。
+- 蓝牙传输协议字段不变，文件名策略新增 `SummerRead-*.zip` 备份；TXT / EPUB 书籍过滤
+  保持不变。手机端校验备份 manifest 与阅读时长后在 Summer Link 内原子保存，并写入
+  最近快照；「清理已完成记录」不会删除备份。
+- 新增备份解析、文件名策略和备份页发送队列测试。
+- 手表端 versionCode 104 / versionName 9.4.3，Summer Link versionCode 5 / versionName 1.4；
+  两端都需要更新，旧版 Summer Link 仍会拒绝 `.zip` 备份报价。
+
+### 审计修复
+
+- 旧 JSON 恢复现在会清理 `stats.legacy.migrated.v1:*` 与 `stats.id.migration.v1`，避免
+  已经迁移过的设备恢复旧书名数据后被“迁移完成”标记跳过；回滚会恢复原标记。
+- 带 bookId 的同名多书 JSON 恢复按各自身份写入，不再都折到当前文件的本地别名。
+- 全量备份恢复校验的每日明细按 `(date, bookId, name)` 排序，与备份解析保持一致；
+  修复同一天有多本书、标题顺序与 ID 顺序不同时恢复必然校验失败的问题。
+- 身份模式下旧 JSON / CSV 导出只使用 id 统计，不再把保留用于回滚的旧书名键
+  重复计入分书时长与累计。
+- 阅读记录详情按当前 bookId 过滤，避免同名但历史身份不同的记录合并显示。
+- 新增 6 条回归测试覆盖上述恢复、导出和详情过滤场景。
+
+### 同时包含
+
+- 阅读时长记录系统优化：统计改用稳定 bookId、旧版数据幂等迁移、待结算日志先落盘
+  再结算并隔离损坏日志、备份保留可选 bookId 身份；详见
+  [docs/9.4.2-reading-stats-optimization.md](docs/9.4.2-reading-stats-optimization.md)。
+- UI 美观性与圆屏视觉体验优化：重调 OLED 色阶与圆角/描边令牌、统一 Material 与
+  Canvas 控件按压反馈、阅读器辅助信息降噪、统计柱状图顶部圆角与高亮、手机端青瓷
+  主题对齐；详见 [docs/9.4.2-ui-visual-polish.md](docs/9.4.2-ui-visual-polish.md)。
+
+### 测试
+
+- Host：536 个主模块测试、102 个 btcore 测试、4 个 phone 测试通过。
+- `tools/ci.sh --quick`、完整 lint、架构 / 样式检查和 Release 构建通过。
+
+### 构建
+
+- 手表端：`summerread-9.4.3.apk`（1,867,401 字节，SHA-256
+  `28540ee717a4dbc3c4838c3fa8a186d4a5e76bd1f32b8de6185fa186b2bb7220`）。
+- Summer Link：`summerlink-1.4.apk`（1,186,524 字节，SHA-256
+  `0f9064848010aa50009e8f44b0d63fd64919ae2d5ddfd51724bf3fb6aea6651a`）。
+
 ## 9.4.2 — 2026-12-15
 
 ### 修复 · 合集内续读

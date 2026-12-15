@@ -196,6 +196,8 @@ internal data class FullBackupExportResult(
     val bookCount: Int = 0,
     val counts: Map<BackupCategory, Int> = emptyMap(),
     val location: String? = null,
+    /** 已生成、等待交给蓝牙发送的本地文件；普通 SAF/下载导出为空。 */
+    val filePath: String? = null,
     val warnings: List<String> = emptyList(),
 )
 

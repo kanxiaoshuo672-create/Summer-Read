@@ -76,6 +76,7 @@ internal open class OnboardingView(
     private var downY = 0f
     private var downScroll = 0f
 
+    private val cardRadius = Ui.innerCardRadius(context)
     private val page get() = pages[pager.page]
     private val scroll get() = pager.scroll
 
@@ -119,11 +120,17 @@ internal open class OnboardingView(
         if (fit < 1f) paint.textSize = preferred * fit
     }
 
-    private fun wrap(text: String, paint: TextPaint, width: Float, align: Layout.Alignment): StaticLayout =
+    private fun wrap(
+        text: String,
+        paint: TextPaint,
+        width: Float,
+        align: Layout.Alignment,
+        lineHeight: Float = 1.05f,
+    ): StaticLayout =
         StaticLayout.Builder.obtain(text, 0, text.length, paint, max(1, width.toInt()))
             .setAlignment(align)
             .setIncludePad(false)
-            .setLineSpacing(0f, 1.05f)
+            .setLineSpacing(0f, lineHeight)
             .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .build()
@@ -151,18 +158,24 @@ internal open class OnboardingView(
         fitShared(subtitle, 10.5f * d, f.subtitleMaxWidth, f.subtitleMaxHeight, titles = false)
 
         val inset = 4 * d
-        val cardPad = 5 * d
-        val verticalPad = 4 * d
-        val cardGap = 5 * d
-        val noteGap = 4 * d
+        val cardPad = 6 * d
+        val verticalPad = 5 * d
+        val cardGap = 6 * d
+        val noteGap = 5 * d
         val cardWidth = max(1f, f.panel.width - 2 * inset)
         val textWidth = max(1f, cardWidth - 2 * cardPad)
         var y = f.panel.top + inset
         cardCount = page.cards.size
         for (i in 0 until cardCount) {
             val card = page.cards[i]
-            val heading = wrap(context.getString(card.titleRes), cardTitle, textWidth, Layout.Alignment.ALIGN_NORMAL)
-            val description = wrap(context.getString(card.bodyRes), body, textWidth, Layout.Alignment.ALIGN_NORMAL)
+            val heading = wrap(
+                context.getString(card.titleRes), cardTitle, textWidth,
+                Layout.Alignment.ALIGN_NORMAL, 1.06f,
+            )
+            val description = wrap(
+                context.getString(card.bodyRes), body, textWidth,
+                Layout.Alignment.ALIGN_NORMAL, 1.14f,
+            )
             cardTitles[i] = heading
             cardBodies[i] = description
             val textHeight = (heading.height + description.height).toFloat()
@@ -171,7 +184,10 @@ internal open class OnboardingView(
             y += height + cardGap
         }
         noteY = y - cardGap + noteGap
-        val explanation = wrap(context.getString(page.noteRes), note, cardWidth, Layout.Alignment.ALIGN_CENTER)
+        val explanation = wrap(
+            context.getString(page.noteRes), note, cardWidth,
+            Layout.Alignment.ALIGN_CENTER, 1.18f,
+        )
         noteLayout = explanation
         maxScroll = max(0f, noteY + explanation.height + inset - f.panel.bottom)
         pager.clampScroll(maxScroll)
@@ -260,12 +276,12 @@ internal open class OnboardingView(
         c.clipRect(panel)
         c.translate(0f, -scroll)
         val inset = 4 * d
-        val cardPad = 5 * d
+        val cardPad = 6 * d
         val cardTextColor = colors[Ui.C_ON_SECONDARY_CONTAINER]
         for (i in 0 until cardCount) {
             val bounds = cardBounds[i]
             shape.color = colors[Ui.C_SECONDARY_CONTAINER]
-            c.drawRoundRect(bounds, 12 * d, 12 * d, shape)
+            c.drawRoundRect(bounds, cardRadius, cardRadius, shape)
             val heading = cardTitles[i] ?: continue
             val description = cardBodies[i] ?: continue
             val textHeight = (heading.height + description.height).toFloat()

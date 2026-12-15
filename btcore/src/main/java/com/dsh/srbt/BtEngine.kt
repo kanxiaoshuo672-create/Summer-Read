@@ -399,6 +399,11 @@ class BtEngine private constructor(context: Context) {
         fileManager.enqueueFiles(files)
     }
 
+    /** 把 Summer Read 生成的备份 ZIP 加入发送队列；其他 ZIP 不会被接收端当成备份。 */
+    fun enqueueBackup(file: File) {
+        fileManager.enqueueBackup(file)
+    }
+
     fun enqueueUris(uris: List<Uri>) {
         fileManager.enqueueUris(uris)
     }

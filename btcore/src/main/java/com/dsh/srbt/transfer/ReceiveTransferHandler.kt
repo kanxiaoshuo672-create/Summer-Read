@@ -88,7 +88,7 @@ internal class ReceiveTransferHandler(
 
     fun onOffer(offer: FileOffer) {
         val conn = host.connection() ?: return
-        val safeName = BtUtil.sanitizeFileName(offer.fileName)
+        val safeName = BtUtil.sanitizeTransferFileName(offer.fileName)
         if (safeName == null) {
             conn.send(MessageType.REJECT, Messages.encodeReject(offer.taskId, "不支持的文件类型"))
             return

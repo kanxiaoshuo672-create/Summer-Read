@@ -99,11 +99,11 @@ final class ReaderCanvasRenderer {
 
     void drawEdgeFade(Canvas canvas, int background, float unit, int padX, int padTop, int width,
                       int height, float scrollY, int maxScroll) {
-        float fadeHeight = Math.min(9 * unit, height * 0.12f);
+        float fadeHeight = Math.min(11 * unit, height * 0.14f);
         if (fadeHeight <= 1f) return;
         int clear = background & 0x00FFFFFF;
         if (scrollY > 1f) {
-            int color = Ui.withAlpha(background, Math.round(255 * Math.min(1f, scrollY / (12 * unit))));
+            int color = Ui.withAlpha(background, Math.round(255 * Math.min(1f, scrollY / (14 * unit))));
             float from = padTop;
             float to = padTop + fadeHeight;
             if (topShader == null || topShaderColor != color || topShaderFrom != from || topShaderTo != to) {
@@ -116,7 +116,7 @@ final class ReaderCanvasRenderer {
             canvas.drawRect(padX, padTop, padX + width, padTop + fadeHeight, edgeFade);
         }
         if (maxScroll > 1 && scrollY < maxScroll - 1f) {
-            int color = Ui.withAlpha(background, Math.round(255 * Math.min(1f, (maxScroll - scrollY) / (12 * unit))));
+            int color = Ui.withAlpha(background, Math.round(255 * Math.min(1f, (maxScroll - scrollY) / (14 * unit))));
             float bottom = padTop + height;
             float from = bottom - fadeHeight;
             if (bottomShader == null || bottomShaderColor != color || bottomShaderFrom != from || bottomShaderTo != bottom) {

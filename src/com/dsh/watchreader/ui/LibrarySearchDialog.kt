@@ -152,9 +152,11 @@ internal class LibrarySearchDialog private constructor(
         }
         refreshMatches()
 
-        dialog.setContentView(ScrollView(host.appContext).apply {
+        dialog.setContentView(FadingScrollView(host.appContext, colors[Ui.C_BG]).apply {
             isFillViewport = true
             isVerticalScrollBarEnabled = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength((20 * d).roundToInt())
             setBackgroundColor(colors[Ui.C_BG])
             addView(root, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         })
@@ -277,6 +279,11 @@ internal class LibrarySearchDialog private constructor(
         controlsContext, text, 12.5f * d, height / 2f,
         colors[fill], colors[foreground],
     ).apply { typeface = Ui.LABEL_FACE }
+
+    /** ScrollView 默认的 getSolidColor 为 0，渐隐边缘会变成透明；这里显式给底色。 */
+    private class FadingScrollView(context: android.content.Context, private val solidColor: Int) : ScrollView(context) {
+        override fun getSolidColor(): Int = solidColor
+    }
 
     companion object {
         private const val PREVIEW_LIMIT = 6

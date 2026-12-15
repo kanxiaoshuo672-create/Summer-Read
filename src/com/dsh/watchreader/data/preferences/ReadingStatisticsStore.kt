@@ -175,7 +175,7 @@ internal class ReadingStatisticsStore(
                 date, identities.titleOf(id) ?: id,
                 daySeconds[key to id] ?: 0, dayProgress[key to id] ?: 0, id,
             )
-        }.sortedWith(compareBy<DayBookReading> { it.date }.thenBy { it.book })
+        }.sortedWith(compareBy<DayBookReading> { it.date }.thenBy { it.bookId }.thenBy { it.book })
         val dayBooks = if (legacyDayBooks.isEmpty()) {
             dayBooksById.map { it.copy(bookId = "") }
         } else {

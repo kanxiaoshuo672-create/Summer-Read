@@ -21,7 +21,9 @@ import com.dsh.srbt.model.BtDeviceInfo
 import com.dsh.srbt.BtEngine
 import com.dsh.srbt.model.BtPeer
 import com.dsh.srbt.model.BtPermissions
+import com.dsh.srbt.model.BtUtil
 import com.dsh.srbt.link.ConnectionPhase
+import com.dsh.srbt.model.TaskDirection
 import com.dsh.srbt.model.TaskState
 import com.dsh.srbt.model.TextMessage
 import com.dsh.srbt.model.TransferTask
@@ -44,8 +46,14 @@ class MainActivity : ComponentActivity() {
     internal var permissionsTick by mutableIntStateOf(0)
     internal var autoAcceptState by mutableStateOf(false)
     internal var importDialogVisible by mutableStateOf(false)
+    internal var readingRefreshTick by mutableIntStateOf(0)
+    private var lastBackupTaskAt = 0L
 
-    private val taskRender = Runnable { tasksState = engine.tasks() }
+    private val taskRender = Runnable {
+        val tasks = engine.tasks()
+        tasksState = tasks
+        refreshReadingIfBackupArrived(tasks)
+    }
 
     private val listener = object : BtEngine.Listener {
         override fun onStateChanged(state: BtEngine.EngineState) {
@@ -451,6 +459,19 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+    }
+
+    /** 备份发布完成后再刷新阅读标签，避免解析到尚未写完的备份。 */
+    private fun refreshReadingIfBackupArrived(tasks: List<TransferTask>) {
+        val latest = tasks.filter {
+            it.direction == TaskDirection.RECEIVE &&
+                it.state == TaskState.COMPLETED &&
+                BtUtil.isBackupArchive(it.fileName)
+        }.maxOfOrNull { it.updatedAt } ?: 0L
+        if (latest > lastBackupTaskAt) {
+            lastBackupTaskAt = latest
+            readingRefreshTick++
         }
     }
 

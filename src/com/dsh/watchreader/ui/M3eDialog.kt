@@ -12,7 +12,7 @@ import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.Window
 import android.view.WindowManager
-import android.view.animation.OvershootInterpolator
+import android.view.animation.PathInterpolator
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -209,15 +209,16 @@ internal object M3eDialogs {
     }
 
     private fun animateIn(root: View) {
-        root.scaleX = 0.94f
-        root.scaleY = 0.94f
-        root.alpha = 0.6f
+        // M3E 强调曲线：短距离、无回弹，弹出更干脆，和按钮/开关的按压动画一致。
+        root.scaleX = 0.96f
+        root.scaleY = 0.96f
+        root.alpha = 0.72f
         root.animate()
             .scaleX(1f)
             .scaleY(1f)
             .alpha(1f)
-            .setDuration(220)
-            .setInterpolator(OvershootInterpolator(0.6f))
+            .setDuration(200)
+            .setInterpolator(PathInterpolator(0.2f, 0f, 0f, 1f))
             .start()
     }
 

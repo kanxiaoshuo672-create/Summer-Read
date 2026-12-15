@@ -152,6 +152,9 @@ internal interface ReadingStatisticsSource {
 
     /** 全部每日 × 单书明细（永久保留），供阅读记录详情页使用。 */
     fun dayBookStats(): List<DayBookReading>
+
+    /** 当前书名对应的稳定身份；旧测试替身或未迁移数据可能返回 null。 */
+    fun bookIdFor(book: String): String? = null
 }
 
 internal interface BookImportStore {

@@ -6,11 +6,9 @@ import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.data.ReadingDuration
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.TextPaint
 import android.view.MotionEvent
@@ -60,6 +58,10 @@ internal open class ReadingRecordView(
     }
     private val arrow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val arrowPath = Path()
+    private val barPath = Path()
+    private val speedFillPath = Path()
+    private val speedLinePath = Path()
+    private val shiftedRect = RectF()
 
     private val hero = RectF()
     private val metrics = RectF()
@@ -170,9 +172,9 @@ internal open class ReadingRecordView(
         drawHero(canvas, colors, d, base)
         drawMetrics(canvas, colors, d, base)
         drawSectionHeader(canvas, colors, d, base + section1Y, "近 7 天", "分钟")
-        drawBars(canvas, colors, d, offset(chart1, base))
+        drawBars(canvas, colors, d, shift(chart1, base))
         drawSectionHeader(canvas, colors, d, base + section2Y, "估算阅读速度", "估算字 / 分钟")
-        drawSpeed(canvas, colors, d, offset(chart2, base))
+        drawSpeed(canvas, colors, d, shift(chart2, base))
         val dayCount = model.state.value.rows.size
         drawSectionHeader(
             canvas, colors, d, base + section3Y, "每日明细",
@@ -191,11 +193,14 @@ internal open class ReadingRecordView(
         )
     }
 
-    private fun offset(r: RectF, base: Float) = RectF(r.left, r.top + base, r.right, r.bottom + base)
+    private fun shift(r: RectF, base: Float): RectF {
+        shiftedRect.set(r.left, r.top + base, r.right, r.bottom + base)
+        return shiftedRect
+    }
 
     private fun drawHero(canvas: Canvas, colors: IntArray, d: Float, base: Float) {
         val state = model.state.value
-        val r = offset(hero, base)
+        val r = shift(hero, base)
         card.color = colors[Ui.C_PRIMARY_CONTAINER]
         canvas.drawRoundRect(r, Ui.xlRadius(context), Ui.xlRadius(context), card)
 
@@ -267,7 +272,7 @@ internal open class ReadingRecordView(
 
     private fun drawMetrics(canvas: Canvas, colors: IntArray, d: Float, base: Float) {
         val state = model.state.value
-        val r = offset(metrics, base)
+        val r = shift(metrics, base)
         card.color = colors[Ui.C_SURFACE_HIGH]
         canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
         val labels = arrayOf("今日", "本周", "速度")
@@ -334,32 +339,66 @@ internal open class ReadingRecordView(
         val plotRight = r.right - 14 * d
         val plotTop = r.top + 16 * d
         val baseY = r.bottom - 17 * d
-        val maxSeconds = days.maxOf { it.seconds }.coerceAtLeast(1)
+        var maxSeconds = 0
+        var maxIndex = 0
+        for (index in days.indices) {
+            val seconds = days[index].seconds
+            if (seconds > maxSeconds) {
+                maxSeconds = seconds
+                maxIndex = index
+            }
+        }
+        val maxValue = maxSeconds.coerceAtLeast(1)
         val slot = (plotRight - plotLeft) / days.size
         val barWidth = minOf(11 * d, slot * 0.46f)
-        for ((index, day) in days.withIndex()) {
+        for (index in days.indices) {
+            val day = days[index]
             val cx = plotLeft + slot * (index + 0.5f)
             val today = index == days.lastIndex
+            val highest = maxSeconds > 0 && index == maxIndex
             if (day.seconds > 0) {
-                val height = max(3 * d, (baseY - plotTop) * day.seconds / maxSeconds)
-                bar.color = if (today) colors[Ui.C_PRIMARY] else Ui.withAlpha(colors[Ui.C_SECONDARY], 190)
-                canvas.drawRoundRect(
-                    cx - barWidth / 2, baseY - height, cx + barWidth / 2, baseY,
-                    barWidth / 2, barWidth / 2, bar,
-                )
-                tiny.color = if (today) colors[Ui.C_PRIMARY] else colors[Ui.C_ON_SURFACE_VARIANT]
+                val height = max(3 * d, (baseY - plotTop) * day.seconds / maxValue)
+                bar.color = when {
+                    today -> colors[Ui.C_PRIMARY]
+                    highest -> Ui.withAlpha(colors[Ui.C_PRIMARY], 190)
+                    else -> Ui.withAlpha(colors[Ui.C_SECONDARY], 170)
+                }
+                drawTopBar(canvas, cx - barWidth / 2, baseY - height, cx + barWidth / 2, baseY, barWidth / 2)
+                tiny.color = when {
+                    today -> colors[Ui.C_PRIMARY]
+                    highest -> Ui.withAlpha(colors[Ui.C_PRIMARY], 200)
+                    else -> colors[Ui.C_ON_SURFACE_VARIANT]
+                }
                 tiny.textSize = Ui.sp(context, 8f)
                 val minutes = (day.seconds / 60).coerceAtLeast(1).toString()
                 canvas.drawText(minutes, cx - tiny.measureText(minutes) / 2f, baseY - height - 3 * d, tiny)
             }
-            hint.color = if (today) colors[Ui.C_PRIMARY] else colors[Ui.C_ON_SURFACE_VARIANT]
+            hint.color = when {
+                today -> colors[Ui.C_PRIMARY]
+                highest -> Ui.withAlpha(colors[Ui.C_PRIMARY], 190)
+                else -> colors[Ui.C_ON_SURFACE_VARIANT]
+            }
             hint.textSize = Ui.sp(context, 9f)
             val label = day.weekday.takeLast(1)
             canvas.drawText(label, cx - hint.measureText(label) / 2f, r.bottom - 5 * d, hint)
         }
-        divider.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 80)
+        divider.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 52)
         divider.strokeWidth = max(1f, d * 0.8f)
         canvas.drawLine(plotLeft, baseY, plotRight, baseY, divider)
+    }
+
+    private fun drawTopBar(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, radius: Float) {
+        val height = bottom - top
+        val r = minOf(radius, height)
+        barPath.reset()
+        barPath.moveTo(left, bottom)
+        barPath.lineTo(left, top + r)
+        barPath.quadTo(left, top, left + r, top)
+        barPath.lineTo(right - r, top)
+        barPath.quadTo(right, top, right, top + r)
+        barPath.lineTo(right, bottom)
+        barPath.close()
+        canvas.drawPath(barPath, bar)
     }
 
     private fun drawSpeed(canvas: Canvas, colors: IntArray, d: Float, r: RectF) {
@@ -390,43 +429,44 @@ internal open class ReadingRecordView(
         fun x(index: Int) = plotLeft + slot * (index + 0.5f)
         fun y(value: Int) = baseY - (baseY - plotTop) * value / peakV.toFloat()
 
-        var run = ArrayList<Pair<Float, Float>>()
-        fun flush() {
-            if (run.size >= 2) {
-                val fill = Path()
-                fill.moveTo(run.first().first, baseY)
-                for (point in run) fill.lineTo(point.first, point.second)
-                fill.lineTo(run.last().first, baseY)
-                fill.close()
-                bar.shader = LinearGradient(
-                    0f, plotTop, 0f, baseY,
-                    Ui.withAlpha(colors[Ui.C_PRIMARY], 80), Ui.withAlpha(colors[Ui.C_PRIMARY], 0),
-                    Shader.TileMode.CLAMP,
-                )
-                canvas.drawPath(fill, bar)
-                bar.shader = null
-
-                val path = Path()
-                path.moveTo(run.first().first, run.first().second)
-                for (point in run.drop(1)) path.lineTo(point.first, point.second)
-                line.strokeWidth = 2 * d
-                line.color = colors[Ui.C_PRIMARY]
-                canvas.drawPath(path, line)
-            }
-            run = ArrayList()
-        }
-
-        for ((index, day) in days.withIndex()) {
+        speedFillPath.reset()
+        speedLinePath.reset()
+        var inRun = false
+        var runLastX = 0f
+        for (index in days.indices) {
+            val day = days[index]
             val speed = day.speed
             if (speed != null && day.seconds > 0) {
-                run.add(x(index) to y(speed))
-            } else {
-                flush()
+                val px = x(index)
+                val py = y(speed)
+                if (!inRun) {
+                    speedFillPath.moveTo(px, baseY)
+                    speedLinePath.moveTo(px, py)
+                    inRun = true
+                } else {
+                    speedLinePath.lineTo(px, py)
+                }
+                speedFillPath.lineTo(px, py)
+                runLastX = px
+            } else if (inRun) {
+                speedFillPath.lineTo(runLastX, baseY)
+                speedFillPath.close()
+                inRun = false
             }
         }
-        flush()
+        if (inRun) {
+            speedFillPath.lineTo(runLastX, baseY)
+            speedFillPath.close()
+        }
+        bar.shader = null
+        bar.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 36)
+        canvas.drawPath(speedFillPath, bar)
+        line.strokeWidth = 2 * d
+        line.color = colors[Ui.C_PRIMARY]
+        canvas.drawPath(speedLinePath, line)
 
-        for ((index, day) in days.withIndex()) {
+        for (index in days.indices) {
+            val day = days[index]
             val speed = day.speed ?: continue
             val isToday = index == days.lastIndex
             dot.color = if (isToday) colors[Ui.C_PRIMARY] else colors[Ui.C_SURFACE_HIGH]
@@ -452,7 +492,7 @@ internal open class ReadingRecordView(
     private fun drawDailyRows(canvas: Canvas, colors: IntArray, d: Float, base: Float) {
         val rows = model.state.value.rows
         if (rows.isEmpty()) {
-            val r = offset(rowsCard, base)
+            val r = shift(rowsCard, base)
             card.color = colors[Ui.C_SURFACE_HIGH]
             canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -461,10 +501,12 @@ internal open class ReadingRecordView(
             canvas.drawText(empty, r.centerX() - hint.measureText(empty) / 2f, r.centerY() + 3 * d, hint)
             return
         }
-        for ((index, day) in rows.withIndex()) {
+        for (index in rows.indices) {
+            val day = rows[index]
             val top = rowsCard.top + base + index * 36 * d
             if (top + 36 * d < viewportTop || top > viewportBottom) continue
-            val r = RectF(rowsCard.left, top, rowsCard.right, top + 36 * d)
+            val r = shiftedRect
+            r.set(rowsCard.left, top, rowsCard.right, top + 36 * d)
             card.color = colors[Ui.C_SURFACE_HIGH]
             Ui.drawSurface(context, canvas, r, card, index == 0, index == rows.lastIndex)
 
@@ -497,8 +539,9 @@ internal open class ReadingRecordView(
 
     private fun drawVolumes(canvas: Canvas, colors: IntArray, d: Float, base: Float) {
         val volumes = model.state.value.volumes
-        for ((index, volume) in volumes.withIndex()) {
-            val r = offset(volumeHits[index].first, base)
+        for (index in volumes.indices) {
+            val volume = volumes[index]
+            val r = shift(volumeHits[index].first, base)
             card.color = colors[Ui.C_SURFACE_HIGH]
             Ui.drawSurface(context, canvas, r, card, index == 0, index == volumes.lastIndex)
             val left = r.left + 12 * d

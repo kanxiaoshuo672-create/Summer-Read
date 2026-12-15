@@ -63,6 +63,42 @@ internal class BackupExportCoordinator(
         }
     }
 
+    /** 生成备份后留在本机，由调用方交给 Summer Link 的蓝牙发送队列。 */
+    fun exportForLink(
+        selection: BackupSelection,
+        onProgress: BackupProgressListener?,
+    ): FullBackupExportResult = synchronized(gate.lock) {
+        gate.begin("正在备份到 Summer Link")
+        var target: File? = null
+        try {
+            gate.cleanupStaleTemps()
+            gate.checkpointAndRecover()
+            val snapshot = snapshotter.snapshot(selection, onProgress = onProgress)
+            val file = fileStore.createLinkOutboxFile(selection.ordered())
+            target = file
+            val exported = FullBackupExporter.export(
+                snapshot = snapshot,
+                target = file,
+                appVersion = fileStore.appVersion(),
+                onProgress = onProgress,
+            )
+            val name = file.name
+            resultOf(
+                exported.manifest,
+                name,
+                exported.file.length(),
+                location = "Summer Link 待发送",
+                filePath = exported.file.absolutePath,
+            )
+        } catch (error: Exception) {
+            target?.delete()
+            AppLog.w("Backup", "link export failed ${AppLog.errorClass(error)}")
+            throw asBackupException(error, "生成 Summer Link 备份失败")
+        } finally {
+            gate.end()
+        }
+    }
+
     fun exportToDownloads(
         selection: BackupSelection,
         onProgress: BackupProgressListener?,
@@ -97,6 +133,7 @@ internal class BackupExportCoordinator(
         name: String,
         size: Long,
         location: String,
+        filePath: String? = null,
     ): FullBackupExportResult = FullBackupExportResult(
         ok = true,
         message = buildString {
@@ -116,6 +153,7 @@ internal class BackupExportCoordinator(
         bookCount = manifest.counts[BackupCategory.BOOKS] ?: 0,
         counts = manifest.counts,
         location = location,
+        filePath = filePath,
     )
 
     private fun asBackupException(error: Exception, fallback: String): ReadingBackupException =

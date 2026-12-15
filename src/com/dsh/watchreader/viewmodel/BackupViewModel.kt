@@ -14,15 +14,18 @@ import com.dsh.watchreader.backup.BackupSelection
 import com.dsh.watchreader.backup.FullRestorePreparation
 import com.dsh.watchreader.backup.FullRestorePreview
 import com.dsh.watchreader.backup.FullRestoreResult
+import com.dsh.watchreader.backup.LinkBackupService
 import com.dsh.watchreader.backup.ReadingBackupException
 import com.dsh.watchreader.backup.ReadingBackupPreview
 import com.dsh.watchreader.backup.ReadingRestorePreparation
 import com.dsh.watchreader.backup.ReadingRestoreResult
 import com.dsh.watchreader.backup.ReadingBackupStore
+import com.dsh.srbt.model.BtConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
+import java.io.File
 
 internal fun restoreFailureDetail(result: ReadingRestoreResult): String =
     BackupResultFormatter.restoreFailureDetail(result)
@@ -30,7 +33,11 @@ internal fun restoreFailureDetail(result: ReadingRestoreResult): String =
 internal fun fullRestoreFailureDetail(result: FullRestoreResult): String =
     BackupResultFormatter.fullRestoreFailureDetail(result)
 
-internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewModel() {
+internal class BackupViewModel(
+    private val backup: ReadingBackupStore,
+    /** 生成 Summer Link 备份后的发送动作；默认不发送，测试和旧构建可省略。 */
+    private val sendToLink: ((File) -> Unit)? = null,
+) : ViewModel() {
     enum class Phase { IDLE, SELECT, REVIEW_BACKUP, PREVIEW, CONFIRM, DONE, ERROR }
 
     data class State(
@@ -48,6 +55,10 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
         val legacy: Boolean = false,
         /** 恢复已成功写入，书架缓存必须整体失效。 */
         val restored: Boolean = false,
+        /** 本次导出已交给 Summer Link 的蓝牙队列。 */
+        val linkQueued: Boolean = false,
+        /** 当前选择 / 预览流程的目标是 Summer Link，而不是本地文件。 */
+        val linkTarget: Boolean = false,
     )
 
     private val mutableState = MutableStateFlow(State())
@@ -71,6 +82,19 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
             phase = Phase.SELECT,
             message = "选择要备份的类别",
             selection = BackupCategory.entries.toSet(),
+        )
+    }
+
+    /** 备份到 Summer Link：先选类别（默认全选），预览后再发送。 */
+    fun openLinkSelection() {
+        if (busy()) return
+        prepared = null
+        discardFull()
+        mutableState.value = State(
+            phase = Phase.SELECT,
+            message = "选择要发送到 Summer Link 的备份类别",
+            selection = BackupCategory.entries.toSet(),
+            linkTarget = true,
         )
     }
 
@@ -116,7 +140,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
             mutableState.value = current.copy(message = "请至少选择一个备份类别", error = true)
             return
         }
-        previewSelection(BackupSelection.of(current.selection))
+        previewSelection(BackupSelection.of(current.selection), current.linkTarget)
     }
 
     fun previewAll() {
@@ -124,7 +148,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
         previewSelection(BackupSelection.all())
     }
 
-    private fun previewSelection(selection: BackupSelection) {
+    private fun previewSelection(selection: BackupSelection, linkTarget: Boolean = false) {
         if (busy()) return
         lastProgress = null
         discardFull()
@@ -134,6 +158,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
             phase = Phase.REVIEW_BACKUP,
             message = "正在统计备份内容…",
             selection = selection.categories,
+            linkTarget = linkTarget,
         )
         viewModelScope.launch {
             try {
@@ -146,6 +171,7 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
                     details = backupPreviewLines(preview),
                     preview = preview,
                     selection = selection.categories,
+                    linkTarget = linkTarget,
                 )
             } catch (cancelled: CancellationException) {
                 idle()
@@ -232,6 +258,94 @@ internal class BackupViewModel(private val backup: ReadingBackupStore) : ViewMod
                 throw cancelled
             } catch (error: Exception) {
                 failure(error, "备份失败")
+            }
+        }
+    }
+
+    /**
+     * 一键生成当前全部备份数据，并交给 Summer Link 的蓝牙发送队列。
+     * 文件仍留在本机缓存，传输重试时继续读取同一份 ZIP。
+     */
+    fun exportAllForLink() {
+        if (busy()) return
+        exportToLink(BackupSelection.all())
+    }
+
+    /** 按当前勾选的类别生成备份并发送到 Summer Link。 */
+    fun exportSelectedForLink() {
+        if (busy()) return
+        val selection = BackupSelection.of(mutableState.value.selection)
+        if (selection.isEmpty) {
+            val current = mutableState.value
+            mutableState.value = current.copy(message = "请至少选择一个备份类别", error = true)
+            return
+        }
+        exportToLink(selection)
+    }
+
+    private fun exportToLink(selection: BackupSelection) {
+        if (busy()) return
+        val service = backup as? LinkBackupService
+        if (service == null) {
+            mutableState.value = State(phase = Phase.ERROR, message = "当前构建不支持发送到 Summer Link", error = true)
+            return
+        }
+        lastProgress = null
+        mutableState.value = State(
+            busy = true,
+            phase = Phase.REVIEW_BACKUP,
+            message = "正在生成 Summer Link 备份…",
+            selection = selection.categories,
+            linkTarget = true,
+        )
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    service.exportBackupForLink(selection) { progress -> publishProgress(progress) }
+                }
+                val path = result.filePath
+                if (!result.ok || path.isNullOrBlank()) {
+                    failure(IllegalStateException(result.message), "生成 Summer Link 备份失败")
+                    return@launch
+                }
+                if (result.sizeBytes > BtConstants.MAX_FILE_BYTES) {
+                    runCatching { File(path).delete() }
+                    failure(
+                        IllegalStateException("备份超过蓝牙单文件 256 MiB 上限，请改用全量备份保存到文件"),
+                        "无法发送到 Summer Link",
+                    )
+                    return@launch
+                }
+                val sender = sendToLink
+                if (sender == null) {
+                    runCatching { File(path).delete() }
+                    failure(IllegalStateException("当前构建没有 Summer Link 发送入口"), "无法发送到 Summer Link")
+                    return@launch
+                }
+                try {
+                    sender(File(path))
+                } catch (error: Exception) {
+                    failure(error, "无法发送到 Summer Link")
+                    return@launch
+                }
+                val includesStats = BackupCategory.READING_STATS in selection.categories
+                mutableState.value = State(
+                    phase = Phase.DONE,
+                    message = "已交给 Summer Link",
+                    details = listOf(
+                        result.message,
+                        "在 蓝牙传书 → 传输任务 查看进度；未连接请先连接手机",
+                        if (includesStats) "手机端会保存这份备份并显示阅读记录"
+                        else "手机端会保存这份备份；本次未包含阅读时长",
+                    ),
+                    linkTarget = true,
+                    linkQueued = true,
+                )
+            } catch (cancelled: CancellationException) {
+                idle()
+                throw cancelled
+            } catch (error: Exception) {
+                failure(error, "生成 Summer Link 备份失败")
             }
         }
     }

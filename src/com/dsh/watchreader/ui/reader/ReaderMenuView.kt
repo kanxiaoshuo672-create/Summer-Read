@@ -71,6 +71,8 @@ internal open class ReaderMenuView(
     }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val drawRect = RectF()
 
     private val layout = ReaderMenuLayout()
     private val rects get() = layout.rects
@@ -238,7 +240,31 @@ internal open class ReaderMenuView(
         drawM3Stepper(c, colors, d, SPEED, "滚动速度")
         drawM3Stepper(c, colors, d, FONT_SIZE, context.getString(R.string.font_size))
         drawM3Stepper(c, colors, d, CROWN, context.getString(R.string.crown_sensitivity))
+        drawPress(c, colors)
         c.restore()
+    }
+
+    /**
+     * Canvas 行没有系统涟漪，按下时叠一层 primary 低透明度蒙版，
+     * 和 MaterialButton 的涟漪/缩放保持同一种跟手感。滑动后立即撤掉。
+     */
+    private fun drawPress(c: Canvas, colors: IntArray) {
+        if (downItem < 0 || dragged) return
+        if (downItem == SETTINGS || downItem == LIBRARY) return
+        val r: RectF = when {
+            isStepper(downItem) && downDirection != 0 -> {
+                val stepper = stepper(downItem)
+                layout.shift(if (downDirection < 0) stepper.minus else stepper.plus, scroll, drawRect)
+            }
+            downItem in rects.indices -> layout.shift(rects[downItem], scroll, drawRect)
+            else -> return
+        }
+        if (r.isEmpty) return
+        pressedPaint.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 30)
+        val pill = downItem == SEARCH || downItem == 6 || downItem == 7 ||
+            downItem == ORIGIN || downItem == 9 || isStepper(downItem)
+        val radius = if (pill) Ui.buttonRadius(context, r.height()) else Ui.cardRadius(context)
+        c.drawRoundRect(r, radius, radius, pressedPaint)
     }
 
     private fun drawM3Tile(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, subtitle: String) {
@@ -279,17 +305,17 @@ internal open class ReaderMenuView(
     }
 
     private fun drawStepperButtons(c: Canvas, stepper: ReaderMenuLayout.Stepper, background: Int, foreground: Int) {
-        val minus = shifted(stepper.minus)
-        val plus = shifted(stepper.plus)
-        val radius = Ui.buttonRadius(context, minus.height())
         chip.color = background
-        c.drawRoundRect(minus, radius, radius, chip)
-        c.drawRoundRect(plus, radius, radius, chip)
         valuePaint.color = foreground
-        c.drawText("−", minus.centerX() - valuePaint.measureText("−") / 2f,
-            minus.centerY() + valuePaint.textSize * .35f, valuePaint)
-        c.drawText("+", plus.centerX() - valuePaint.measureText("+") / 2f,
-            plus.centerY() + valuePaint.textSize * .35f, valuePaint)
+        var r = shifted(stepper.minus)
+        val radius = Ui.buttonRadius(context, r.height())
+        c.drawRoundRect(r, radius, radius, chip)
+        c.drawText("−", r.centerX() - valuePaint.measureText("−") / 2f,
+            r.centerY() + valuePaint.textSize * .35f, valuePaint)
+        r = shifted(stepper.plus)
+        c.drawRoundRect(r, radius, radius, chip)
+        c.drawText("+", r.centerX() - valuePaint.measureText("+") / 2f,
+            r.centerY() + valuePaint.textSize * .35f, valuePaint)
     }
 
     private fun drawM3Small(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, arrow: String) {
@@ -312,7 +338,7 @@ internal open class ReaderMenuView(
             r.centerY() + row.textSize * .35f, row)
     }
 
-    private fun shifted(r: RectF): RectF = layout.shifted(r, scroll)
+    private fun shifted(r: RectF): RectF = layout.shift(r, scroll, drawRect)
 
     private fun isStepper(type: Int) = layout.isStepper(type)
 
@@ -337,6 +363,7 @@ internal open class ReaderMenuView(
         dragged = false
         downItem = indexAt(e.x, e.y)
         downDirection = if (isStepper(downItem)) stepperAt(downItem, e.x, e.y) else 0
+        invalidate()
     }
 
     private fun moveTouch(e: MotionEvent) {
@@ -345,6 +372,7 @@ internal open class ReaderMenuView(
         if (!dragged && max(dx, dy) > 8 * Ui.unit(context)) {
             dragged = true
             verticalDrag = dy >= dx
+            invalidate()
         }
         if (dragged && verticalDrag) {
             setMenuScroll(downScroll + (downY - e.y) * host.settings.current.touchGain)
@@ -369,9 +397,15 @@ internal open class ReaderMenuView(
                 moveTouch(e)
                 dragged
             }
-            MotionEvent.ACTION_UP -> !isTap(e)
+            MotionEvent.ACTION_UP -> {
+                val tap = isTap(e)
+                resetTouch()
+                invalidate()
+                !tap
+            }
             MotionEvent.ACTION_POINTER_DOWN -> {
                 resetTouch()
+                invalidate()
                 true
             }
             else -> super.onInterceptTouchEvent(e)
@@ -397,8 +431,12 @@ internal open class ReaderMenuView(
                     }
                 }
                 resetTouch()
+                invalidate()
             }
-            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> resetTouch()
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
+                resetTouch()
+                invalidate()
+            }
         }
         return true
     }

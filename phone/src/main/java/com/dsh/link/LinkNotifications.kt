@@ -79,10 +79,14 @@ internal object LinkNotifications {
                 .putExtra(LinkActionReceiver.EXTRA_TASK, task.id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val backup = BtUtil.isBackupArchive(task.fileName)
         return Notification.Builder(context, CHANNEL_OFFERS)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("接收《${task.fileName}》")
-            .setContentText("${BtUtil.formatBytes(task.size)} · 来自 ${task.peerName.ifBlank { "手表" }}")
+            .setContentTitle(if (backup) "接收 Summer Read 备份" else "接收《${task.fileName}》")
+            .setContentText(
+                "${BtUtil.formatBytes(task.size)} · 来自 ${task.peerName.ifBlank { "手表" }}" +
+                    if (backup) " · 含阅读时长" else "",
+            )
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .setTimeoutAfter(60_000L)

@@ -7,6 +7,7 @@ import kotlin.math.roundToLong
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dsh.watchreader.data.ReadingDays
+import com.dsh.watchreader.data.preferences.DayBookReading
 import com.dsh.watchreader.repository.BookCatalog
 import com.dsh.watchreader.repository.ReadingStatisticsSource
 import java.time.LocalDate
@@ -23,6 +24,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
  * 字数来自「当天新增百分点 × 已缓存全书字数」：只有进度向前时累计，
  * 回看/跳章不会重复算字数；全书字数未统计时先显示“—”，后台补齐后再刷新。
  */
+/** 详情页只聚合当前书籍身份；旧数据没有身份时才回退按文件名匹配。 */
+internal fun filterReadingDays(
+    days: List<DayBookReading>,
+    targetNames: Set<String>,
+    targetIds: Set<String>,
+): List<DayBookReading> = days.filter { record ->
+    if (record.bookId.isNotBlank()) record.bookId in targetIds else record.book in targetNames
+}
+
 internal class ReadingRecordViewModel(
     private val catalog: BookCatalog,
     private val stats: ReadingStatisticsSource,
@@ -88,7 +98,8 @@ internal class ReadingRecordViewModel(
         val all = catalog.books().filter { it.name in targets }.associateBy { it.name }
         val books = names.mapNotNull { all[it] }
         val words = books.associate { it.name to catalog.cachedWordCount(it.name) }
-        val days = stats.dayBookStats().filter { it.book in targets }
+        val targetIds = names.mapNotNull { stats.bookIdFor(it) }.toHashSet()
+        val days = filterReadingDays(stats.dayBookStats(), targets, targetIds)
         val today = LocalDate.now()
 
         val secondsByDay = HashMap<String, Int>()

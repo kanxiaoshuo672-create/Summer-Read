@@ -47,6 +47,40 @@ internal object LibraryLayout {
         val count = labelWidths.size
         if (count == 0) return TabStrip(left, right, top, height, gap, 0f, 0f, 0)
         val minCell = labelWidths.max() + 8 * d
+        return finishTabStrip(left, right, top, height, gap, available, count, minCell)
+    }
+
+    /** Canvas 绘制用的零分配版本：宽度数组由调用方复用一个 FloatArray。 */
+    fun tabStrip(
+        width: Int,
+        d: Float,
+        leftInset: Float,
+        labelWidths: FloatArray,
+        scroll: Float,
+        top: Float = 49 * d,
+        height: Float = 28 * d,
+        gap: Float = 4 * d,
+    ): TabStrip {
+        val left = leftInset
+        val right = width - left
+        val available = (right - left).coerceAtLeast(0f)
+        val count = labelWidths.size
+        if (count == 0) return TabStrip(left, right, top, height, gap, 0f, 0f, 0)
+        var widest = labelWidths[0]
+        for (i in 1 until count) if (labelWidths[i] > widest) widest = labelWidths[i]
+        return finishTabStrip(left, right, top, height, gap, available, count, widest + 8 * d)
+    }
+
+    private fun finishTabStrip(
+        left: Float,
+        right: Float,
+        top: Float,
+        height: Float,
+        gap: Float,
+        available: Float,
+        count: Int,
+        minCell: Float,
+    ): TabStrip {
         val cell = max(minCell, (available - (count - 1) * gap) / count)
         val maxScroll = max(0f, cell * count + gap * (count - 1) - available)
         return TabStrip(left, right, top, height, gap, cell, maxScroll, count)

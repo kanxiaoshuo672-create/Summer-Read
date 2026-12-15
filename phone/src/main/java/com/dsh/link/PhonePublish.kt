@@ -17,6 +17,9 @@ import java.io.File
  */
 object PhonePublish {
     fun publish(context: Context, task: TransferTask, temp: File): FileTransferManager.PublishResult {
+        if (BtUtil.isBackupArchive(task.fileName)) {
+            return LinkBackups.publish(context, task, temp)
+        }
         val name = BtUtil.sanitizeFileName(task.fileName)
             ?: return FileTransferManager.PublishResult(false, reason = "文件名无效")
         if (temp.length() > task.size && task.size > 0) {

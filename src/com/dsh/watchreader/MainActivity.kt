@@ -54,6 +54,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import java.io.File
 
 @Suppress("DEPRECATION")
 internal open class MainActivity : ComponentActivity(), ScreenHost {
@@ -86,7 +87,9 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
         }
     }
     override val importModel by lazy { model { ImportViewModel(repository.imports) } }
-    override val backupModel by lazy { model { BackupViewModel(composition.backup) } }
+    override val backupModel by lazy {
+        model { BackupViewModel(composition.backup) { file -> sendBackupToLink(file) } }
+    }
     override fun libraryModel() = model {
         LibraryViewModel(
             repository.catalog,
@@ -366,6 +369,16 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
         } catch (error: Exception) {
             Toast.makeText(this, "无法打开蓝牙开关", Toast.LENGTH_SHORT).show()
         }
+    }
+
+    /** 备份页一键发送：队列里保留本地 ZIP，连接手机后自动续传。 */
+    private fun sendBackupToLink(file: File) {
+        val engine = BtEngine.get(applicationContext)
+        if (engine.isAdapterEnabled() && BtPermissions.canConnect(this)) {
+            BtService.start(this)
+            if (!engine.snapshot().listening) engine.startListening()
+        }
+        engine.enqueueBackup(file)
     }
 
     private fun setupBluetooth() {

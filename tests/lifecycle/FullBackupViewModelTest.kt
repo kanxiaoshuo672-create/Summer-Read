@@ -14,6 +14,7 @@ import com.dsh.watchreader.backup.FullBackupManifest
 import com.dsh.watchreader.backup.FullRestorePreparation
 import com.dsh.watchreader.backup.FullRestorePreview
 import com.dsh.watchreader.backup.FullRestoreResult
+import com.dsh.watchreader.backup.LinkBackupService
 import com.dsh.watchreader.backup.ParsedFullBackup
 import com.dsh.watchreader.backup.RestoreRecoveryResult
 import com.dsh.watchreader.backup.ReadingBackupPreview
@@ -35,9 +36,10 @@ class FullBackupViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(Dispatchers.Unconfined)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private class FakeFullBackup : ReadingBackupStore {
+    private class FakeFullBackup : ReadingBackupStore, LinkBackupService {
         var previewSelections = mutableListOf<BackupSelection>()
         var exported: BackupSelection? = null
+        var linked: BackupSelection? = null
         var applied: BackupSelection? = null
         val archive: File = File.createTempFile("vm-backup-", ".zip").apply { writeText("zip") }
 
@@ -76,6 +78,24 @@ class FullBackupViewModelTest {
         ): FullBackupExportResult {
             exported = selection
             return FullBackupExportResult(true, "已保存", "a.zip", 1L, 2L, 1, emptyMap(), "Download/a.zip")
+        }
+
+        override fun exportBackupForLink(
+            selection: BackupSelection,
+            onProgress: BackupProgressListener?,
+        ): FullBackupExportResult {
+            linked = selection
+            return FullBackupExportResult(
+                ok = true,
+                message = "备份成功",
+                fileName = archive.name,
+                createdAt = 1L,
+                sizeBytes = 2L,
+                bookCount = 1,
+                counts = mapOf(BackupCategory.BOOKS to 1),
+                location = "Summer Link 待发送",
+                filePath = archive.absolutePath,
+            )
         }
 
         override fun prepareAnyRestore(
@@ -189,6 +209,63 @@ class FullBackupViewModelTest {
         assertEquals(BackupViewModel.Phase.DONE, model.state.value.phase)
         assertEquals(setOf(BackupCategory.BOOKS, BackupCategory.READING_STATS, BackupCategory.READING_PROGRESS),
             store.exported!!.categories)
+    }
+
+    @Test
+    fun linkSelectionFlowPreviewsAndSendsOnlyChosenCategories() {
+        val store = FakeFullBackup()
+        val sent = mutableListOf<File>()
+        val model = BackupViewModel(store) { sent += it }
+        model.openLinkSelection()
+        assertEquals(BackupViewModel.Phase.SELECT, model.state.value.phase)
+        assertTrue(model.state.value.linkTarget)
+        model.toggleCategory(BackupCategory.BOOKS)
+        model.toggleCategory(BackupCategory.BOOKMARKS)
+        val chosen = setOf(
+            BackupCategory.READING_STATS, BackupCategory.READING_PROGRESS, BackupCategory.SETTINGS,
+        )
+        model.reviewSelection()
+        waitUntil { !model.state.value.busy }
+        assertEquals(BackupViewModel.Phase.REVIEW_BACKUP, model.state.value.phase)
+        assertEquals(chosen, store.previewSelections.last().categories)
+        assertTrue(model.state.value.linkTarget)
+        model.exportSelectedForLink()
+        waitUntil { !model.state.value.busy }
+        assertEquals(BackupViewModel.Phase.DONE, model.state.value.phase)
+        assertTrue(model.state.value.linkQueued)
+        assertEquals(chosen, store.linked?.categories)
+        assertEquals(listOf(store.archive), sent)
+    }
+
+    @Test
+    fun linkSelectionWithoutReadingStatsIsStillSentAndExplained() {
+        val store = FakeFullBackup()
+        val model = BackupViewModel(store) { }
+        model.openLinkSelection()
+        model.clearSelection()
+        model.toggleCategory(BackupCategory.READING_PROGRESS)
+        model.reviewSelection()
+        waitUntil { !model.state.value.busy }
+        model.exportSelectedForLink()
+        waitUntil { !model.state.value.busy }
+        assertEquals(BackupViewModel.Phase.DONE, model.state.value.phase)
+        assertEquals(setOf(BackupCategory.READING_PROGRESS), store.linked?.categories)
+        assertTrue(model.state.value.details.any { it.contains("未包含阅读时长") })
+    }
+
+    @Test
+    fun exportAllForLinkQueuesOneFullBackupAndReportsQueued() {
+        val store = FakeFullBackup()
+        val sent = mutableListOf<File>()
+        val model = BackupViewModel(store) { sent += it }
+        model.exportAllForLink()
+        waitUntil { !model.state.value.busy }
+        assertEquals(BackupViewModel.Phase.DONE, model.state.value.phase)
+        assertTrue(model.state.value.linkQueued)
+        assertEquals(setOf(BackupCategory.BOOKS, BackupCategory.READING_STATS,
+            BackupCategory.BOOKMARKS, BackupCategory.READING_PROGRESS, BackupCategory.SETTINGS),
+            store.linked?.categories)
+        assertEquals(listOf(store.archive), sent)
     }
 
     private fun waitUntil(predicate: () -> Boolean) {

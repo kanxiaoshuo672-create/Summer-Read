@@ -28,7 +28,7 @@ internal class ReadingBackupManager(
     storeRoot: ReaderStores? = null,
     auxiliaryRoot: AuxiliaryStores? = null,
     onSettingsRestored: () -> Unit = {},
-) : ReadingBackupStore, PendingRestoreRecovery {
+) : ReadingBackupStore, LinkBackupService, PendingRestoreRecovery {
     private val stores: ReaderStores = storeRoot ?: ReaderStores(app)
     private val auxiliary: AuxiliaryStores = auxiliaryRoot ?: AuxiliaryStores(app)
     private val readerStore: ReadingKeyValueStore = SharedPreferencesReadingStore(stores.access)
@@ -100,6 +100,11 @@ internal class ReadingBackupManager(
         selection: BackupSelection,
         onProgress: BackupProgressListener?,
     ): FullBackupExportResult = export.exportToDownloads(selection, onProgress)
+
+    override fun exportBackupForLink(
+        selection: BackupSelection,
+        onProgress: BackupProgressListener?,
+    ): FullBackupExportResult = export.exportForLink(selection, onProgress)
 
     // ------------------------------------------------------------ 新版恢复
 

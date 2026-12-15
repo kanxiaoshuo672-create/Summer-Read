@@ -11,7 +11,6 @@ import com.dsh.watchreader.ui.searchButton
 import com.dsh.watchreader.ui.searchField
 import android.app.Dialog
 import android.content.Context
-import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.text.Editable
 import android.text.TextWatcher
@@ -100,8 +99,11 @@ internal class BookSearchDialog private constructor(
         root.addView(status)
         val list = ListView(host.appContext).apply {
             isVerticalScrollBarEnabled = false
+            isVerticalFadingEdgeEnabled = true
+            setFadingEdgeLength(Ui.dp(host.appContext, 20f).toInt())
             divider = null
-            cacheColorHint = Color.TRANSPARENT
+            cacheColorHint = colors[Ui.C_BG]
+            setBackgroundColor(colors[Ui.C_BG])
             adapter = results
             setOnItemClickListener { _, _, position, _ ->
                 val hit = results.getItem(position)

@@ -136,9 +136,11 @@ internal class SettingsMaterialControls(private val page: FrameLayout, private v
         if (selected) {
             button.backgroundTintList = ColorStateList.valueOf(colors[Ui.C_PRIMARY])
             button.setTextColor(colors[Ui.C_ON_PRIMARY])
+            button.rippleColor = ColorStateList.valueOf(Ui.withAlpha(colors[Ui.C_ON_PRIMARY], 40))
         } else {
             button.backgroundTintList = ColorStateList.valueOf(colors[Ui.C_SECONDARY_CONTAINER])
             button.setTextColor(colors[Ui.C_ON_SECONDARY_CONTAINER])
+            button.rippleColor = ColorStateList.valueOf(Ui.withAlpha(colors[Ui.C_ON_SECONDARY_CONTAINER], 40))
         }
     }
 

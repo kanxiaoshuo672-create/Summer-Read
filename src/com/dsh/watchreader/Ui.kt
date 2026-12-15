@@ -91,6 +91,11 @@ class Ui private constructor() {
         const val C_ON_ERROR = 18
         const val C_SCRIM = 19
 
+        // 描边透明度的统一阶梯：分割线、列表边界、悬浮层各用一档，避免随手填 40/55/90。
+        const val OUTLINE_FAINT = 48
+        const val OUTLINE_DIVIDER = 64
+        const val OUTLINE_STRONG = 112
+
         /** 尺寸单位：以 233dp 宽（466px 圆屏）为基准，按屏幕实际宽度归一。 */
         @JvmStatic
         fun unit(c: Context): Float {
@@ -119,6 +124,12 @@ class Ui private constructor() {
          */
         private val paletteCache = arrayOfNulls<IntArray>(6)
 
+        // 列表/卡片绘制路径的复用对象。onDraw 里禁止每次 new Path/Paint。
+        private val surfacePath = Path()
+        private val surfaceRadii = FloatArray(8)
+        private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
         @JvmStatic
         fun palette(c: Context): IntArray {
             val themeIndex = SettingsRepository.get(c).current.theme
@@ -131,6 +142,10 @@ class Ui private constructor() {
 
         @JvmStatic
         fun cardRadius(c: Context): Float = R_CARD * unit(c)
+
+        /** 卡片内嵌元素（开关行、分卷行、提示卡）的次级圆角，与卡片外圆角同族。 */
+        @JvmStatic
+        fun innerCardRadius(c: Context): Float = R_INNER * unit(c)
 
         @JvmStatic
         fun xlRadius(c: Context): Float = R_XL * unit(c)
@@ -151,12 +166,20 @@ class Ui private constructor() {
         @JvmStatic
         fun drawSurface(ctx: Context, canvas: Canvas, r: RectF, paint: Paint, first: Boolean, last: Boolean) {
             val outer = cardRadius(ctx)
-            val inner = 4 * unit(ctx)
+            val inner = innerCardRadius(ctx)
             val a = if (first) outer else inner
             val b = if (last) outer else inner
-            val path = Path()
-            path.addRoundRect(r, floatArrayOf(a, a, a, a, b, b, b, b), Path.Direction.CW)
-            canvas.drawPath(path, paint)
+            if (a == b) {
+                canvas.drawRoundRect(r, a, a, paint)
+                return
+            }
+            surfaceRadii[0] = a; surfaceRadii[1] = a
+            surfaceRadii[2] = a; surfaceRadii[3] = a
+            surfaceRadii[4] = b; surfaceRadii[5] = b
+            surfaceRadii[6] = b; surfaceRadii[7] = b
+            surfacePath.reset()
+            surfacePath.addRoundRect(r, surfaceRadii, Path.Direction.CW)
+            canvas.drawPath(surfacePath, paint)
         }
 
         @JvmStatic
@@ -189,35 +212,35 @@ class Ui private constructor() {
         @JvmStatic
         fun theme(t: Int): IntArray = when (t) {
             1 -> intArrayOf(
-                0xFF111318.toInt(), 0xFFD4D2CA.toInt(), 0xFFB5B6BE.toInt(), 0xFF1B1B20.toInt(), 0xFF94B5EC.toInt(),
-                0xFF003063.toInt(), 0xFF244A7A.toInt(), 0xFFD6E3FF.toInt(), 0xFFBFC6DC.toInt(), 0xFF3A4055.toInt(),
-                0xFFDBE2F9.toInt(), 0xFF8FD5C9.toInt(), 0xFF1F4B45.toInt(), 0xFFB0F0E4.toInt(), 0xFF111518.toInt(),
-                0xFF252A30.toInt(), 0xFF8C9199.toInt(), 0xFFFFB4AB.toInt(), 0xFF690005.toInt(), 0x99000000.toInt(),
+                0xFF0F1116.toInt(), 0xFFCECCC5.toInt(), 0xFFACADB5.toInt(), 0xFF191B21.toInt(), 0xFF8FB0E6.toInt(),
+                0xFF003063.toInt(), 0xFF224675.toInt(), 0xFFD6E3FF.toInt(), 0xFFBEC4DA.toInt(), 0xFF363C50.toInt(),
+                0xFFDBE2F9.toInt(), 0xFF8FD5C9.toInt(), 0xFF1F4B45.toInt(), 0xFFB0F0E4.toInt(), 0xFF141920.toInt(),
+                0xFF282D35.toInt(), 0xFF878C96.toInt(), 0xFFFFB4AB.toInt(), 0xFF690005.toInt(), 0x99000000.toInt(),
             )
             2 -> intArrayOf(
                 0xFFFFF8F2.toInt(), 0xFF211A14.toInt(), 0xFF5C4A3E.toInt(), 0xFFF4E9DC.toInt(), 0xFF8A4F00.toInt(),
                 0xFFFFFFFF.toInt(), 0xFFFFDDBB.toInt(), 0xFF2C1600.toInt(), 0xFF735A3F.toInt(), 0xFFF6DFC4.toInt(),
-                0xFF291806.toInt(), 0xFF006B60.toInt(), 0xFF9EF2E4.toInt(), 0xFF00201C.toInt(), 0xFFFFF8F2.toInt(),
+                0xFF291806.toInt(), 0xFF006B60.toInt(), 0xFF9EF2E4.toInt(), 0xFF00201C.toInt(), 0xFFFBF2E8.toInt(),
                 0xFFEADFD2.toInt(), 0xFF897468.toInt(), 0xFFBA1A1A.toInt(), 0xFFFFFFFF.toInt(), 0x99000000.toInt(),
             )
             3 -> intArrayOf(
                 0xFFFEF7FF.toInt(), 0xFF1D1B20.toInt(), 0xFF49454F.toInt(), 0xFFF3EDF7.toInt(), 0xFF6750A4.toInt(),
                 0xFFFFFFFF.toInt(), 0xFFEADDFF.toInt(), 0xFF21005D.toInt(), 0xFF625B71.toInt(), 0xFFE8DEF8.toInt(),
-                0xFF1D192B.toInt(), 0xFF7D5260.toInt(), 0xFFFFD8E4.toInt(), 0xFF31111D.toInt(), 0xFFFEF7FF.toInt(),
+                0xFF1D192B.toInt(), 0xFF7D5260.toInt(), 0xFFFFD8E4.toInt(), 0xFF31111D.toInt(), 0xFFF8F2FB.toInt(),
                 0xFFECE6F0.toInt(), 0xFF79747E.toInt(), 0xFFB3261E.toInt(), 0xFFFFFFFF.toInt(), 0x99000000.toInt(),
             )
             // 青瓷：参考状态卡片/开关的浅灰底、白卡、青绿主色
             4 -> intArrayOf(
                 0xFFF5FAF8.toInt(), 0xFF171D1B.toInt(), 0xFF3F4946.toInt(), 0xFFE9EFEC.toInt(), 0xFF006B60.toInt(),
                 0xFFFFFFFF.toInt(), 0xFF9CF0E2.toInt(), 0xFF00201C.toInt(), 0xFF4A635F.toInt(), 0xFFD0E8E3.toInt(),
-                0xFF10201D.toInt(), 0xFF3D6373.toInt(), 0xFFC0E8F5.toInt(), 0xFF001F28.toInt(), 0xFFF2F7F5.toInt(),
+                0xFF10201D.toInt(), 0xFF3D6373.toInt(), 0xFFC0E8F5.toInt(), 0xFF001F28.toInt(), 0xFFF0F6F3.toInt(),
                 0xFFE3EAE6.toInt(), 0xFF6F7975.toInt(), 0xFFBA1A1A.toInt(), 0xFFFFFFFF.toInt(), 0x99000000.toInt(),
             )
             else -> intArrayOf(
-                0xFF101016.toInt(), 0xFFD8D2C9.toInt(), 0xFFB9B3BF.toInt(), 0xFF1B1B22.toInt(), 0xFFBFAEE8.toInt(),
-                0xFF381E72.toInt(), 0xFF4F378B.toInt(), 0xFFEADDFF.toInt(), 0xFFCCC2DC.toInt(), 0xFF4A4458.toInt(),
-                0xFFE8DEF8.toInt(), 0xFFEFB8C8.toInt(), 0xFF633B48.toInt(), 0xFFFFD9E2.toInt(), 0xFF14111A.toInt(),
-                0xFF26222F.toInt(), 0xFF938F99.toInt(), 0xFFFFB4AB.toInt(), 0xFF690005.toInt(), 0x99000000.toInt(),
+                0xFF0E0E14.toInt(), 0xFFD2CCC3.toInt(), 0xFFB0AAB7.toInt(), 0xFF191820.toInt(), 0xFFB8A6E4.toInt(),
+                0xFF2F165F.toInt(), 0xFF4A3385.toInt(), 0xFFE8DDFF.toInt(), 0xFFC5BBD6.toInt(), 0xFF463F55.toInt(),
+                0xFFE6DDF5.toInt(), 0xFFEAB4C5.toInt(), 0xFF5E3744.toInt(), 0xFFFFD9E2.toInt(), 0xFF15131C.toInt(),
+                0xFF27232F.toInt(), 0xFF8E8A99.toInt(), 0xFFFFB4AB.toInt(), 0xFF690005.toInt(), 0x99000000.toInt(),
             )
         }
 
@@ -234,6 +257,7 @@ class Ui private constructor() {
         // M3E 形状令牌
         const val R_XL = 28f
         const val R_CARD = 20f
+        const val R_INNER = 12f
         const val R_SHEET = 28f
         const val R_MEDIUM = 16f
         const val R_SMALL = 10f
@@ -313,7 +337,7 @@ class Ui private constructor() {
         }
 
         @JvmStatic
-        fun scrollBlurEdge(c: Context): Float = 18f * unit(c)
+        fun scrollBlurEdge(c: Context): Float = 20f * unit(c)
 
         /** 统一卡片文本省略：超宽时截断并追加省略号，绝不越出给定宽度。 */
         @JvmStatic
@@ -359,12 +383,12 @@ class Ui private constructor() {
             val progress = Math.max(0f, Math.min(1f, fraction))
             val h = bottom - top
             val r = h / 2f
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            val p = progressPaint
 
             // 1. 绘制底轨
             p.style = Paint.Style.FILL
             p.color = trackColor
-            c!!.drawRoundRect(RectF(left, top, right, bottom), r, r, p)
+            c!!.drawRoundRect(left, top, right, bottom, r, r, p)
 
             if (progress <= 0.001f) return
 
@@ -372,7 +396,7 @@ class Ui private constructor() {
             val fillW = (right - left) * progress
             val fillRight = left + fillW
             p.color = progressColor
-            c.drawRoundRect(RectF(left, top, fillRight, bottom), r, r, p)
+            c.drawRoundRect(left, top, fillRight, bottom, r, r, p)
         }
 
         /**
@@ -385,25 +409,27 @@ class Ui private constructor() {
         fun drawDivider(ctx: Context?, c: Canvas?, left: Float, y: Float, right: Float, color: Int) {
             if (right <= left) return
             val d = unit(ctx!!)
-            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            val p = dividerPaint
 
             val strokeH = Math.max(1f, 0.8f * d)
             val fadeLen = Math.min((right - left) * 0.22f, 18 * d)
             val alpha = color ushr 24
             val baseAlpha = if (alpha == 0) 255 else alpha
             val cEdge = withAlpha(color, (baseAlpha * 0.08f).toInt())
+            val cFade = withAlpha(color, (baseAlpha * 0.45f).toInt())
             val cMid = withAlpha(color, baseAlpha)
 
-            p.setShader(LinearGradient(
-                left, y, right, y,
-                intArrayOf(cEdge, cMid, cMid, cEdge),
-                floatArrayOf(0f, fadeLen / (right - left), 1f - fadeLen / (right - left), 1f),
-                Shader.TileMode.CLAMP,
-            ))
+            // 用五段等宽实线模拟两端消融，避免每帧创建 LinearGradient/Paint。
             p.style = Paint.Style.STROKE
             p.strokeWidth = strokeH
-            c!!.drawLine(left, y, right, y, p)
-            p.setShader(null)
+            p.color = cMid
+            c!!.drawLine(left + fadeLen, y, right - fadeLen, y, p)
+            p.color = cFade
+            c.drawLine(left + fadeLen * 0.5f, y, left + fadeLen, y, p)
+            c.drawLine(right - fadeLen, y, right - fadeLen * 0.5f, y, p)
+            p.color = cEdge
+            c.drawLine(left, y, left + fadeLen * 0.5f, y, p)
+            c.drawLine(right - fadeLen * 0.5f, y, right, y, p)
 
             // 中心表现力微珠点缀（微型轻质点），提升材质层次
             p.style = Paint.Style.FILL

@@ -15,6 +15,14 @@ internal interface ReadingBackupStore :
     CategoryBackupService,
     RestoreRecoveryService
 
+/** 直接把备份交给 Summer Link 发送时使用的扩展入口；测试替身可以只实现最小契约。 */
+internal interface LinkBackupService {
+    fun exportBackupForLink(
+        selection: BackupSelection,
+        onProgress: BackupProgressListener? = null,
+    ): FullBackupExportResult
+}
+
 /** 旧版 JSON/CSV：只负责历史格式的导入导出，不参与新版 ZIP 事务。 */
 internal interface LegacyBackupService {
     fun exportToDownload(): String

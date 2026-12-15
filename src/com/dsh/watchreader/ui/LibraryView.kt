@@ -61,6 +61,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     private val listTop get() = renderer.listTop
     private var listBottom = 0f
     private var scroll = 0
+    private var pressedIndex = -1
     private val layoutCache = ShelfLayoutCache()
     private var laidOutOffsets = FloatArray(0)
     private var laidOutKeys: List<String>? = null
@@ -103,6 +104,11 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             override fun tabRight() = renderer.tabRight
             override fun emptyButtonVisible() = emptyButton?.visibility == View.VISIBLE
             override fun emptyRectContains(x: Float, y: Float) = emptyRect.contains(x, y)
+            override fun onPress(index: Int) {
+                if (pressedIndex == index) return
+                pressedIndex = index
+                invalidate()
+            }
             override fun onLongPress(index: Int) {
                 val row = rows.getOrNull(index) ?: return
                 // 合集行没有自己的详情页，长按进第一卷的书籍详情（可关闭自动合并、
@@ -324,6 +330,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             expanded = model.state.value.expanded,
             loading = loading,
             loadFailed = loadFailed,
+            pressedIndex = pressedIndex,
         ))
     }
 

@@ -191,24 +191,41 @@ class FileTransferManager(
 
     fun enqueueFiles(files: List<File>) {
         if (files.isEmpty()) return
-        val accepted = files.filter { BtUtil.supportedBook(it.name) && it.isFile }
+        val accepted = files.filter { it.isFile && BtUtil.supportedBook(it.name) }
         accepted.take(BtConstants.MAX_FILES_PER_QUEUE).forEach { file ->
-            val task = TransferTask(
-                id = UUID.randomUUID().toString(),
-                direction = TaskDirection.SEND,
-                peerId = connection?.peer?.deviceId ?: "",
-                peerName = connection?.peer?.name ?: "",
-                fileName = BtUtil.sanitizeFileName(file.name) ?: return@forEach,
-                size = file.length(),
-                sha256 = "",
-                mime = mimeFor(file.name),
-                state = TaskState.PREPARING,
-                localPath = file.absolutePath,
-            )
-            store.upsert(task)
-            listener.onTaskChanged(task)
-            preparePool.execute { prepareLocal(task, file) }
+            enqueueLocalFile(file, allowBackup = false, requireBackup = false)
         }
+    }
+
+    /** 发送一枚 Summer Read 备份 ZIP；和书籍共用同一套校验、续传与保存流程。 */
+    fun enqueueBackup(file: File) {
+        enqueueLocalFile(file, allowBackup = true, requireBackup = true)
+    }
+
+    private fun enqueueLocalFile(file: File, allowBackup: Boolean, requireBackup: Boolean) {
+        if (!file.isFile) return
+        val clean = if (allowBackup) {
+            BtUtil.sanitizeTransferFileName(file.name)
+        } else {
+            BtUtil.sanitizeFileName(file.name)
+        } ?: return
+        if (requireBackup && !BtUtil.isBackupArchive(clean)) return
+        if (!requireBackup && !BtUtil.supportedBook(clean)) return
+        val task = TransferTask(
+            id = UUID.randomUUID().toString(),
+            direction = TaskDirection.SEND,
+            peerId = connection?.peer?.deviceId ?: "",
+            peerName = connection?.peer?.name ?: "",
+            fileName = clean,
+            size = file.length(),
+            sha256 = "",
+            mime = mimeFor(clean),
+            state = TaskState.PREPARING,
+            localPath = file.absolutePath,
+        )
+        store.upsert(task)
+        listener.onTaskChanged(task)
+        preparePool.execute { prepareLocal(task, file) }
     }
 
     fun enqueueUris(uris: List<Uri>) {
@@ -451,8 +468,11 @@ class FileTransferManager(
         -1L
     } ?: -1L
 
-    private fun mimeFor(name: String): String =
-        if (name.endsWith(".epub", ignoreCase = true)) "application/epub+zip" else "text/plain"
+    private fun mimeFor(name: String): String = when {
+        name.endsWith(".epub", ignoreCase = true) -> "application/epub+zip"
+        name.endsWith(".zip", ignoreCase = true) -> "application/zip"
+        else -> "text/plain"
+    }
 
     private fun deleteSendCache(task: TransferTask) {
         val path = task.localPath ?: return

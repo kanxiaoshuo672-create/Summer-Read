@@ -16,6 +16,8 @@ import android.text.TextPaint
 import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec
+import android.view.ViewConfiguration
+import kotlin.math.abs
 import com.dsh.watchreader.backup.BackupCategory
 import com.dsh.watchreader.viewmodel.BackupViewModel
 
@@ -44,6 +46,18 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
     private var unit = 0f
     private var lastPhase: BackupViewModel.Phase? = null
     private var cacheInvalidated = false
+    private var homeScroll = 0f
+    private var homeDownY = 0f
+    private var homeStartScroll = 0f
+    private var homeDragging = false
+    private val homeTouchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val homeEntries = listOf(
+        "备份到 Summer Link" to "选择类别，经蓝牙发送到手机",
+        "全量备份" to "五类数据 + 真实书籍文件",
+        "自定义备份" to "自由勾选任意类别",
+        "从文件恢复" to "选择 ZIP 或旧版 JSON",
+        "备份预览" to "先看内容，不写文件",
+    )
 
     private val model = host.backupModel
     private val state get() = model.state.value
@@ -72,6 +86,7 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         val phase = state.phase
         if (phase != lastPhase) {
             lastPhase = phase
+            if (phase == BackupViewModel.Phase.IDLE) homeScroll = 0f
             if (phase != BackupViewModel.Phase.DONE) cacheInvalidated = false
             requestLayout()
         }
@@ -113,7 +128,7 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
 
     private fun primaryLabel(phase: BackupViewModel.Phase): String = when (phase) {
         BackupViewModel.Phase.SELECT -> "下一步：预览"
-        BackupViewModel.Phase.REVIEW_BACKUP -> "开始备份"
+        BackupViewModel.Phase.REVIEW_BACKUP -> if (state.linkTarget) "发送到手机" else "开始备份"
         BackupViewModel.Phase.CONFIRM -> if (state.legacy) "确认恢复旧版" else "开始恢复"
         BackupViewModel.Phase.DONE, BackupViewModel.Phase.ERROR -> "完成"
         else -> "确定"
@@ -132,7 +147,9 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         if (busy) return
         when (state.phase) {
             BackupViewModel.Phase.SELECT -> model.reviewSelection()
-            BackupViewModel.Phase.REVIEW_BACKUP -> host.pickBackupDestination()
+            BackupViewModel.Phase.REVIEW_BACKUP -> {
+                if (state.linkTarget) model.exportSelectedForLink() else host.pickBackupDestination()
+            }
             BackupViewModel.Phase.CONFIRM -> {
                 if (state.legacy) model.confirmRestore() else model.confirmFullRestore()
             }
@@ -237,14 +254,15 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         if (state.error) return state.message
         return when (phase) {
             BackupViewModel.Phase.IDLE -> state.message
-            BackupViewModel.Phase.SELECT -> "至少选一个；可任意组合"
+            BackupViewModel.Phase.SELECT -> if (state.linkTarget) "至少选一个；发送到 Summer Link"
+            else "至少选一个；可任意组合"
             BackupViewModel.Phase.REVIEW_BACKUP -> {
                 val p = state.preview
                 if (p == null) state.message
                 else "书籍 ${p.bookCount} 本 · ${bytes(p.bookBytes)} · 预计数据 ${bytes(p.dataBytesEstimate)}"
             }
             BackupViewModel.Phase.CONFIRM -> "仅恢复勾选类别，其他类别保持不变"
-            BackupViewModel.Phase.DONE -> "已写入并校验"
+            BackupViewModel.Phase.DONE -> if (state.linkQueued) "已交给蓝牙 · 可在传输任务查看" else "已写入并校验"
             BackupViewModel.Phase.ERROR -> state.message
             BackupViewModel.Phase.PREVIEW -> state.message
         }
@@ -260,34 +278,47 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
     }
 
     private fun drawHome(canvas: Canvas, colors: IntArray) {
-        val entries = listOf(
-            "全量备份" to "五类数据 + 真实书籍文件",
-            "自定义备份" to "自由勾选任意类别",
-            "从文件恢复" to "选择 ZIP 或旧版 JSON",
-            "备份预览" to "先看内容，不写文件",
-        )
         val left = 40 * unit
         val right = width - 40 * unit
-        val top = 56 * unit
-        val height = 38 * unit
-        val gap = 7 * unit
+        val top = homeTop()
+        val height = homeHeight()
+        val gap = homeGap()
+        homeScroll = homeScroll.coerceIn(0f, maxHomeScroll())
         val radius = Ui.cardRadius(context)
-        for ((index, entry) in entries.withIndex()) {
-            val y = top + index * (height + gap)
+        canvas.save()
+        canvas.clipRect(0f, top, width.toFloat(), homeVisibleBottom())
+        for ((index, entry) in homeEntries.withIndex()) {
+            val y = top + index * (height + gap) - homeScroll
             card.color = if (index == 0) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, colors)
             canvas.drawRoundRect(left, y, right, y + height, radius, radius, card)
             label.color = if (index == 0) colors[Ui.C_ON_PRIMARY_CONTAINER] else colors[Ui.C_ON_SURFACE]
-            label.textSize = 13.5f * unit
-            canvas.drawText(entry.first, left + 16 * unit, y + 24 * unit, label)
+            label.textSize = 13f * unit
+            canvas.drawText(entry.first, left + 16 * unit, y + 23 * unit, label)
             body.textSize = 9.5f * unit
             body.color = if (index == 0) Ui.withAlpha(colors[Ui.C_ON_PRIMARY_CONTAINER], 200)
             else colors[Ui.C_ON_SURFACE_VARIANT]
-            canvas.drawText(Ui.ellipsis(body, entry.second, right - left - 40 * unit), left + 16 * unit, y + 35 * unit, body)
+            canvas.drawText(
+                Ui.ellipsis(body, entry.second, right - left - 40 * unit),
+                left + 16 * unit,
+                y + 34 * unit,
+                body,
+            )
         }
-        body.textSize = 9f * unit
-        body.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        val hint = "左上角返回设置"
-        canvas.drawText(hint, (width - body.measureText(hint)) / 2f, 250 * unit, body)
+        canvas.restore()
+    }
+
+    private fun homeTop(): Float = 52 * unit
+
+    private fun homeHeight(): Float = 38 * unit
+
+    private fun homeGap(): Float = 4 * unit
+
+    private fun homeVisibleBottom(): Float = height - 46 * unit
+
+    private fun maxHomeScroll(): Float {
+        val last = homeEntries.lastIndex
+        val contentBottom = homeTop() + last * (homeHeight() + homeGap()) + homeHeight()
+        return (contentBottom - homeVisibleBottom()).coerceAtLeast(0f)
     }
 
     private fun drawCategories(
@@ -435,8 +466,9 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
     private var lastTouchX = 0f
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked != MotionEvent.ACTION_UP) return true
         if (busy) return true
+        if (state.phase == BackupViewModel.Phase.IDLE) return handleHomeTouch(event)
+        if (event.actionMasked != MotionEvent.ACTION_UP) return true
         val x = event.x
         val y = event.y
         lastTouchX = x
@@ -445,23 +477,62 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
             return true
         }
         when (state.phase) {
-            BackupViewModel.Phase.IDLE -> {
-                val top = 56 * unit
-                val height = 38 * unit
-                val gap = 7 * unit
-                if (x !in 40 * unit..width - 40 * unit) return true
-                val index = ((y - top) / (height + gap)).toInt()
-                if (y < top || index !in 0..3) return true
-                when (index) {
-                    0 -> model.openFullBackup()
-                    1 -> model.openSelection()
-                    2 -> host.pickBackupFile()
-                    3 -> model.previewAll()
-                }
-            }
             BackupViewModel.Phase.SELECT -> toggleAt(y, BackupCategory.entries)
             BackupViewModel.Phase.CONFIRM -> if (!state.legacy) toggleAt(y, state.available.toList())
             else -> Unit
+        }
+        return true
+    }
+
+    private fun handleHomeTouch(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                homeDownY = event.y
+                homeStartScroll = homeScroll
+                homeDragging = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (abs(event.y - homeDownY) > homeTouchSlop) homeDragging = true
+                if (homeDragging) {
+                    homeScroll = (homeStartScroll - (event.y - homeDownY))
+                        .coerceIn(0f, maxHomeScroll())
+                    invalidate()
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (homeDragging) {
+                    homeDragging = false
+                    return true
+                }
+                val x = event.x
+                val y = event.y
+                if (y < 52 * unit && x in 55 * unit..108 * unit) {
+                    onBack()
+                    return true
+                }
+                if (x !in 40 * unit..width - 40 * unit) return true
+                val top = homeTop()
+                if (y < top || y > homeVisibleBottom()) return true
+                val contentY = y + homeScroll
+                val index = ((contentY - top) / (homeHeight() + homeGap())).toInt()
+                if (index !in homeEntries.indices) return true
+                val offset = (contentY - top) % (homeHeight() + homeGap())
+                if (offset > homeHeight()) return true
+                when (index) {
+                    0 -> model.openLinkSelection()
+                    1 -> model.openFullBackup()
+                    2 -> model.openSelection()
+                    3 -> host.pickBackupFile()
+                    4 -> model.previewAll()
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                homeDragging = false
+                return true
+            }
         }
         return true
     }

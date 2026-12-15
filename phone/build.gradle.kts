@@ -13,8 +13,8 @@ android {
         applicationId = "github.summer_moon.link"
         minSdk = 29
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 6
+        versionName = "1.5"
     }
 
     compileOptions {
@@ -55,6 +55,8 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     implementation(project(":btcore"))
     implementation("androidx.core:core-ktx:1.16.0")
     implementation("androidx.activity:activity:1.8.0")

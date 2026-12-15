@@ -48,8 +48,28 @@ internal object M3eControls {
         return MaterialButton(context(host)).apply {
             text = title
             setAllCaps(false)
+            // Material 默认圆角来自系统主题，和 Canvas 的胶囊/卡片圆角不是同一套。
+            // 这里统一成设计令牌里的胶囊半径，并补上按压缩放与主题涟漪。
+            cornerRadius = Ui.dp(host.appContext, Ui.R_PILL).roundToInt()
+            insetTop = 0
+            insetBottom = 0
+            isSoundEffectsEnabled = false
             backgroundTintList = ColorStateList.valueOf(colors[Ui.C_PRIMARY])
             setTextColor(colors[Ui.C_ON_PRIMARY])
+            rippleColor = ColorStateList.valueOf(Ui.withAlpha(colors[Ui.C_ON_PRIMARY], 40))
+            setOnTouchListener { view, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        view.animate().cancel()
+                        view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        view.animate().cancel()
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                    }
+                }
+                false
+            }
             setOnClickListener(onClick)
         }
     }

@@ -44,7 +44,7 @@ echo "== android lint =="
 "$GRADLE" lintStandardDebug :btcore:lintDebug :phone:lintDebug "${GRADLE_ARGS[@]}"
 
 echo "== host unit tests =="
-"$GRADLE" :btcore:testDebugUnitTest :phone:compileDebugKotlin testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
+"$GRADLE" :btcore:testDebugUnitTest :phone:testDebugUnitTest testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
 
 echo "== instrumented smoke APK =="
 "$GRADLE" assembleStandardDebugAndroidTest "${GRADLE_ARGS[@]}"

@@ -72,6 +72,12 @@ internal class ReaderMenuLayout {
     fun shifted(rect: RectF, scroll: Int): RectF =
         RectF(rect.left, rect.top - scroll, rect.right, rect.bottom - scroll)
 
+    /** 绘制路径用的零分配版本：把滚动后的矩形写入调用方复用对象。 */
+    fun shift(rect: RectF, scroll: Int, out: RectF): RectF {
+        out.set(rect.left, rect.top - scroll, rect.right, rect.bottom - scroll)
+        return out
+    }
+
     fun stepper(type: Int): Stepper = when (type) {
         ReaderMenuSection.SPEED -> speed
         ReaderMenuSection.FONT -> font

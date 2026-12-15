@@ -175,7 +175,12 @@ object BtUtil {
      * Produces a single safe file name. Path separators are removed rather than escaped so a
      * peer can never address a directory outside the receive folder.
      */
-    fun sanitizeFileName(raw: String): String? {
+    fun sanitizeFileName(raw: String): String? = sanitizeName(raw, allowBackup = false)
+
+    /** 蓝牙任务文件名：书籍之外，还允许 Summer Read 的备份 ZIP。 */
+    fun sanitizeTransferFileName(raw: String): String? = sanitizeName(raw, allowBackup = true)
+
+    private fun sanitizeName(raw: String, allowBackup: Boolean): String? {
         val leaf = raw.replace('\\', '/').substringAfterLast('/')
         val stripped = java.text.Normalizer.normalize(
             buildString {
@@ -192,7 +197,8 @@ object BtUtil {
         ).trim().trim('.')
         if (stripped.isEmpty() || stripped == "." || stripped == "..") return null
         val lower = stripped.lowercase(Locale.ROOT)
-        if (!lower.endsWith(".txt") && !lower.endsWith(".epub")) return null
+        val book = lower.endsWith(".txt") || lower.endsWith(".epub")
+        if (!book && !(allowBackup && isBackupArchive(stripped))) return null
         if (stripped.length <= 160) return stripped
         val dot = stripped.lastIndexOf('.')
         val ext = if (dot > 0) stripped.substring(dot) else ""
@@ -203,6 +209,18 @@ object BtUtil {
         val lower = name.lowercase(Locale.ROOT)
         return lower.endsWith(".txt") || lower.endsWith(".epub")
     }
+
+    /** Summer Read 全量/单项备份 ZIP；文件名前缀避免把普通 ZIP 当作备份接收。 */
+    fun isBackupArchive(name: String): Boolean {
+        val leaf = name.replace('\\', '/').substringAfterLast('/')
+        if (leaf.length <= BACKUP_PREFIX.length + 4) return false
+        return leaf.startsWith(BACKUP_PREFIX, ignoreCase = true) &&
+            leaf.endsWith(".zip", ignoreCase = true)
+    }
+
+    fun supportedTransfer(name: String): Boolean = supportedBook(name) || isBackupArchive(name)
+
+    private const val BACKUP_PREFIX = "SummerRead-"
 
     fun freeBytes(context: Context): Long = try {
         android.os.StatFs(context.filesDir.absolutePath).availableBytes

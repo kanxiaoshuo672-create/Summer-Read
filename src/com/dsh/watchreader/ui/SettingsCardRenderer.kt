@@ -40,6 +40,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         typeface = Ui.TITLE_FACE
     }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardRect = RectF()
     private val accent = Paint(Paint.ANTI_ALIAS_FLAG)
     private val link = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Ui.BODY_FACE
@@ -95,12 +96,17 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         val left = spec.bounds.left
         val right = spec.bounds.right
         val height = spec.bounds.height
-        card.color = if (type == SettingsCardSpec.T_PREVIEW) Ui.cardHighColor(context, colors) else Ui.cardColor(context, colors)
-        Ui.drawSurface(context, canvas, RectF(left, top, right, top + height), card, spec.first, spec.last)
+        card.color = if (type == SettingsCardSpec.T_PREVIEW) {
+            Ui.cardHighColor(context, colors)
+        } else {
+            colors[Ui.C_SURFACE_LOW]
+        }
+        cardRect.set(left, top, right, top + height)
+        Ui.drawSurface(context, canvas, cardRect, card, spec.first, spec.last)
         if (!spec.last) {
             Ui.drawDivider(
                 context, canvas, left + 14 * d, top + height - maxOf(1f, 0.5f * d) / 2f,
-                right - 14 * d, Ui.withAlpha(colors[Ui.C_OUTLINE], 55),
+                right - 14 * d, Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_FAINT),
             )
         }
         canvas.save()

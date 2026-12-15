@@ -8,11 +8,9 @@ import com.dsh.watchreader.data.ReadingDays
 import com.dsh.watchreader.data.ReadingDuration
 import com.dsh.watchreader.data.SeriesTitle
 import android.graphics.Canvas
-import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
-import android.graphics.Shader
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -46,7 +44,6 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = Ui.unit(context) }
-    private val scrim = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chevron = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.5f * Ui.unit(context)
@@ -55,6 +52,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
     private val arrow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val arrowPath = Path()
+    private val barPath = Path()
     private val rect = RectF()
 
     private data class Entry(
@@ -157,18 +155,13 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         else drawRows(canvas, colors, d, w, base)
         canvas.restore()
 
-        val transparent = background and 0x00FFFFFF
-        if (scroll > 0) {
-            val bottom = viewportTop + 16 * d
-            scrim.shader = LinearGradient(0f, viewportTop, 0f, bottom, background, transparent, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, viewportTop, w, bottom, scrim)
-        }
         val max = maxScroll()
+        // 与书架/设置共用同一套缓存渐变，避免滚动时每帧新建 LinearGradient。
+        Ui.drawScrollBlur(
+            canvas, 0f, viewportTop, w, viewportBottom, background,
+            scroll.toFloat(), max.toFloat(), Ui.scrollBlurEdge(context),
+        )
         if (max > 10 * d && scroll < max - 1) {
-            val top = viewportBottom - 20 * d
-            scrim.shader = LinearGradient(0f, top, 0f, viewportBottom, transparent, background, Shader.TileMode.CLAMP)
-            canvas.drawRect(0f, top, w, viewportBottom, scrim)
-
             val cx = w / 2
             val cy = viewportBottom - 8 * d
             chevron.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -192,13 +185,17 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val innerLeft = left + 8 * d
         val innerRight = right - 8 * d
         val columnWidth = (innerRight - innerLeft) / 3
-        val values = arrayOf(ReadingDuration.short(todaySeconds), ReadingDuration.short(weekTotal), ReadingDuration.short(totalSeconds))
-        for ((index, label) in METRIC_LABELS.withIndex()) {
+        for (index in METRIC_LABELS.indices) {
             val cx = innerLeft + columnWidth * (index + 0.5f)
+            val label = METRIC_LABELS[index]
             metricLabel.color = colors[Ui.C_ON_SURFACE_VARIANT]
             canvas.drawText(label, cx - metricLabel.measureText(label) / 2, top + 14 * d, metricLabel)
 
-            val value = values[index]
+            val value = when (index) {
+                0 -> ReadingDuration.short(todaySeconds)
+                1 -> ReadingDuration.short(weekTotal)
+                else -> ReadingDuration.short(totalSeconds)
+            }
             var size = if (index == 0) 20f else 14.5f
             metricValue.textSize = Ui.sp(context, size)
             while (size > 10 && metricValue.measureText(value) > columnWidth - 6 * d) {
@@ -209,38 +206,84 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             canvas.drawText(value, cx - metricValue.measureText(value) / 2, top + 38 * d, metricValue)
 
             if (index < METRIC_LABELS.lastIndex) {
-                line.color = colors[Ui.C_OUTLINE]
-                line.alpha = 70
+                line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 56)
                 val x = innerLeft + columnWidth * (index + 1)
                 canvas.drawLine(x, top + 10 * d, x, top + 40 * d, line)
             }
         }
-        line.color = colors[Ui.C_OUTLINE]
-        line.alpha = 60
+        line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 44)
         canvas.drawLine(innerLeft + 12 * d, top + 44 * d, innerRight - 12 * d, top + 44 * d, line)
 
+        val week = weekSeconds
+        if (week.isEmpty()) {
+            canvas.restore()
+            return
+        }
         val chartLeft = innerLeft + 14 * d
         val chartRight = innerRight - 14 * d
-        val barBase = top + 63 * d
-        val max = (weekSeconds.maxOrNull() ?: 0).coerceAtLeast(1)
-        val slot = (chartRight - chartLeft) / weekSeconds.size
+        val barBase = top + 80 * d
+        var max = 0
+        var maxIndex = 0
+        for (index in week.indices) {
+            val seconds = week[index]
+            if (seconds > max) {
+                max = seconds
+                maxIndex = index
+            }
+        }
+        val maxValue = max.coerceAtLeast(1)
+        val slot = (chartRight - chartLeft) / week.size
         val barWidth = minOf(11 * d, slot * 0.55f)
-        for ((index, seconds) in weekSeconds.withIndex()) {
+        // 只保留一条低对比基线；柱体本身承担数据层级，不再画满格参考线。
+        line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 48)
+        canvas.drawLine(chartLeft, barBase, chartRight, barBase, line)
+        for (index in week.indices) {
+            val seconds = week[index]
             val cx = chartLeft + slot * (index + 0.5f)
             val today = index == todayIndex
+            val highest = max > 0 && index == maxIndex
             if (seconds > 0) {
-                val height = maxOf(2 * d, 16 * d * seconds / max)
-                bar.color = colors[if (today) Ui.C_PRIMARY else Ui.C_SECONDARY]
-                bar.alpha = if (today) 255 else 95
-                rect.set(cx - barWidth / 2, barBase - height, cx + barWidth / 2, barBase)
-                canvas.drawRoundRect(rect, 2 * d, 2 * d, bar)
+                val height = maxOf(3 * d, 20 * d * seconds / maxValue)
+                val barTop = barBase - height
+                bar.color = when {
+                    today -> colors[Ui.C_PRIMARY]
+                    highest -> Ui.withAlpha(colors[Ui.C_PRIMARY], 190)
+                    else -> Ui.withAlpha(colors[Ui.C_SECONDARY], 150)
+                }
+                drawTopBar(canvas, cx - barWidth / 2, barTop, cx + barWidth / 2, barBase, barWidth / 2)
+                if (today || highest) {
+                    val minutes = (seconds / 60).coerceAtLeast(1)
+                    val value = "${minutes}分"
+                    tiny.textSize = Ui.sp(context, 7.5f)
+                    tiny.color = if (today) colors[Ui.C_PRIMARY] else Ui.withAlpha(colors[Ui.C_PRIMARY], 200)
+                    canvas.drawText(value, cx - tiny.measureText(value) / 2f, barTop - 3 * d, tiny)
+                }
             }
-            dayLabel.color = colors[if (today) Ui.C_PRIMARY else Ui.C_ON_SURFACE_VARIANT]
-            dayLabel.typeface = if (today) Ui.LABEL_FACE else Ui.BODY_FACE
+            dayLabel.color = when {
+                today -> colors[Ui.C_PRIMARY]
+                highest -> Ui.withAlpha(colors[Ui.C_PRIMARY], 190)
+                else -> colors[Ui.C_ON_SURFACE_VARIANT]
+            }
+            dayLabel.typeface = if (today || highest) Ui.LABEL_FACE else Ui.BODY_FACE
             val label = ReadingDays.weekLabel(index)
-            canvas.drawText(label, cx - dayLabel.measureText(label) / 2, top + 77 * d, dayLabel)
+            canvas.drawText(label, cx - dayLabel.measureText(label) / 2, top + 91 * d, dayLabel)
         }
         canvas.restore()
+    }
+
+    /** 仅顶部圆角的柱形，底部贴住基线，视觉上比整根圆角更像数据柱。 */
+    private fun drawTopBar(canvas: Canvas, left: Float, top: Float, right: Float, bottom: Float, radius: Float) {
+        val height = bottom - top
+        val r = minOf(radius, height)
+        barPath.reset()
+        barPath.moveTo(left, bottom)
+        barPath.lineTo(left, top + r)
+        barPath.quadTo(left, top, left + r, top)
+        barPath.lineTo(right - r, top)
+        barPath.quadTo(right, top, right, top + r)
+        barPath.lineTo(right, bottom)
+        barPath.close()
+        canvas.drawPath(barPath, bar)
     }
 
     private fun drawSection(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
@@ -249,6 +292,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         section.color = Ui.sectionColor(context, colors)
         canvas.drawText(heading, rowPad + 8 * d, y, section)
         val info = "共 ${model.state.value.bookCount} 本 · 已读 ${model.state.value.readCount} 本 · 双击看记录"
+        tiny.textSize = Ui.sp(context, 9f)
         tiny.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val infoRight = w - rowPad - 8 * d
         val infoMax = infoRight - (rowPad + 16 * d + section.measureText(heading))
@@ -484,9 +528,9 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
 
     private companion object {
         const val CARD_TOP = 2f
-        const val CARD_HEIGHT = 80f
-        const val SECTION_BASELINE = 94f
-        const val ROWS_TOP = 104f
+        const val CARD_HEIGHT = 96f
+        const val SECTION_BASELINE = 110f
+        const val ROWS_TOP = 120f
         const val ROW_HEIGHT = 44f
         const val CHILD_HEIGHT = 32f
         const val BOTTOM_PAD = 26f

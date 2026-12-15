@@ -164,9 +164,13 @@ internal class LegacyBackupCoordinator(
         val entries = LinkedHashMap<String, LocalBookSnapshot>()
         val source = snapshot.bookList.ifEmpty { snapshot.books.values.toList() }
         for (local in source) entries.putIfAbsent(local.bookId ?: local.name, local)
-        for ((name, local) in snapshot.books) {
-            if (entries.values.any { it.name == name }) continue
-            entries[local.bookId ?: name] = local
+        // 有 id 视图时 source 已覆盖当前书目；旧书名兼容键可能指向已删除/改名书，
+        // 再合并会把同一段历史时长导出两次。只有纯旧数据才回退到 snapshot.books。
+        if (snapshot.bookList.isEmpty()) {
+            for ((name, local) in snapshot.books) {
+                if (entries.values.any { it.name == name }) continue
+                entries[local.bookId ?: name] = local
+            }
         }
         snapshot.lastBookName?.let { name ->
             if (entries.values.none { it.name == name }) {

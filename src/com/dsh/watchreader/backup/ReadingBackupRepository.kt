@@ -76,6 +76,8 @@ internal object ReadingKeys {
             key.startsWith(ReadingPreferenceKeys.BOOK_ID_LAST_PERCENT_PREFIX) ||
             key == ReadingPreferenceKeys.PENDING_PROTECTION ||
             key.startsWith(ReadingPreferenceKeys.APPLIED_CHUNK_PREFIX) ||
+            key == ReadingPreferenceKeys.STATS_IDENTITY_MIGRATION ||
+            key.startsWith(ReadingPreferenceKeys.LEGACY_MIGRATED_PREFIX) ||
             key.startsWith(CHAPTER) ||
             key.startsWith(OFFSET) ||
             key.startsWith(PERCENT) ||
@@ -108,6 +110,7 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
         val all = store.snapshot()
         val days = LinkedHashMap<String, Int>()
         val names = LinkedHashSet<String>()
+        val legacyNames = LinkedHashSet<String>()
         val legacySeconds = HashMap<String, Int>()
         val booksById = HashMap<String, Int>()
         val titles = HashMap<String, String>()
@@ -125,7 +128,7 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
                 key.startsWith(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX) -> {
                     val name = key.substring(ReadingPreferenceKeys.BOOK_SECONDS_PREFIX.length)
                     if (name.isNotEmpty()) {
-                        names.add(name)
+                        legacyNames.add(name)
                         if (value is Int && value >= 0) legacySeconds[name] = value
                     }
                 }
@@ -143,13 +146,13 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
                 }
                 key.startsWith(ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX) -> {
                     parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_SECONDS_PREFIX)?.let { entry ->
-                        names.add(entry.second)
+                        legacyNames.add(entry.second)
                         if (value is Int && value >= 0) daySeconds[entry] = value
                     }
                 }
                 key.startsWith(ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX) -> {
                     parseDayBookKey(key, ReadingPreferenceKeys.DAY_BOOK_PROGRESS_PREFIX)?.let { entry ->
-                        names.add(entry.second)
+                        legacyNames.add(entry.second)
                         if (value is Int && value >= 0) dayProgress[entry] = value
                     }
                 }
@@ -174,13 +177,17 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
                 val title = titles[id]
                 if (title != null) names.add(title)
             }
+        } else {
+            names.addAll(legacyNames)
         }
         val keys = all.keys
         val books = LinkedHashMap<String, LocalBookSnapshot>()
         for (name in names) {
             val id = nameToId[name]
-            val seconds = if (usesIds && id != null) {
-                booksById[id] ?: 0
+            // 迁移后旧书名键仍为回滚保留；id 模式导出只认 id 统计，避免同一段
+            // 时长又以旧书名出现一次，导致 JSON/CSV 预览与导出重复累计。
+            val seconds = if (usesIds) {
+                id?.let { booksById[it] } ?: 0
             } else {
                 (legacySeconds[name] ?: 0).coerceAtLeast(0)
             }
@@ -257,12 +264,9 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
             entries[id] = LocalBookSnapshot(title, existing?.progress, booksById[id] ?: 0, id)
         }
         for ((name, book) in books) {
-            val id = nameToId[name]
-            when {
-                id != null && entries.containsKey(id) -> Unit
-                id != null -> entries[id] = book.copy(bookId = id)
-                else -> entries[name] = book
-            }
+            // id 模式只导出身份统计；旧书名兼容键不再生成额外的幽灵书目。
+            val id = nameToId[name] ?: continue
+            if (!entries.containsKey(id)) entries[id] = book.copy(bookId = id)
         }
         return entries.values.toList()
     }
@@ -284,6 +288,8 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
                     key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_SECONDS_PREFIX) ||
                     key.startsWith(ReadingPreferenceKeys.BOOK_ID_DAY_PROGRESS_PREFIX) ||
                     key.startsWith(ReadingPreferenceKeys.BOOK_ID_LAST_PERCENT_PREFIX) ||
+                    key == ReadingPreferenceKeys.STATS_IDENTITY_MIGRATION ||
+                    key.startsWith(ReadingPreferenceKeys.LEGACY_MIGRATED_PREFIX) ||
                     key == ReadingPreferenceKeys.TOTAL_SECONDS
             }
         }
@@ -293,14 +299,20 @@ internal class ReadingBackupRepository(private val store: ReadingKeyValueStore) 
             plan.dayBooks.any { !it.bookId.isNullOrBlank() }
         val targetById = HashMap<String, String>()
         val targetByName = HashMap<String, String>()
+        val duplicateNames = plan.books.groupBy { it.name }.filter { it.value.size > 1 }.keys
         for (book in plan.books) {
-            if (usesIds && !book.bookId.isNullOrBlank()) {
-                val target = (before[ReadingPreferenceKeys.BOOK_ID_BY_NAME_PREFIX + book.name] as? String)
-                    ?: book.bookId
-                targetById[book.bookId] = target
+            val backupId = book.bookId
+            if (usesIds && !backupId.isNullOrBlank()) {
+                val alias = before[ReadingPreferenceKeys.BOOK_ID_BY_NAME_PREFIX + book.name] as? String
+                // 同一显示名只能绑定一个本地别名；恢复里带不同 bookId 的同名书必须按
+                // 各自身份落盘，不能都折到当前文件上导致两次恢复互相覆盖。
+                val target = if (book.name in duplicateNames) backupId else alias ?: backupId
+                targetById[backupId] = target
                 targetByName[book.name] = target
                 puts[ReadingPreferenceKeys.BOOK_ID_SECONDS_PREFIX + target] = book.seconds.coerceAtLeast(0)
-                if (target != before[ReadingPreferenceKeys.BOOK_ID_BY_NAME_PREFIX + book.name]) {
+                if (book.name in duplicateNames) {
+                    puts[ReadingPreferenceKeys.BOOK_ID_TITLE_PREFIX + target] = book.name
+                } else if (target != alias) {
                     puts[ReadingPreferenceKeys.BOOK_ID_BY_NAME_PREFIX + book.name] = target
                     puts[ReadingPreferenceKeys.BOOK_ID_TITLE_PREFIX + target] = book.name
                 }

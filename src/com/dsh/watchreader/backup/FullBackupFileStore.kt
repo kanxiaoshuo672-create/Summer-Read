@@ -32,11 +32,36 @@ internal class FullBackupFileStore(private val app: Context) {
             throw ReadingBackupException("无法创建备份临时目录")
         }
         // 进程被杀留下的旧临时 ZIP 不必永久占空间；只清理一天前的文件。
-        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        // 与传输任务的断点保留窗口一致，避免清理仍在等待重连的备份源文件。
+        val cutoff = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
         directory.listFiles()?.forEach { file ->
             if (file.isFile && file.lastModified() < cutoff) file.delete()
         }
         return File.createTempFile("summer-read-", ".zip", directory)
+    }
+
+    /**
+     * 给 Summer Link 发送用的本地 ZIP：放在缓存目录，传输期间可读，下次备份时清理
+     * 过期文件。文件名保留 SummerRead-*.zip 前缀，手机端据此识别为备份。
+     */
+    fun createLinkOutboxFile(categories: List<BackupCategory>): File {
+        val directory = File(app.cacheDir, "link-outbox")
+        if (!directory.exists() && !directory.mkdirs()) {
+            throw ReadingBackupException("无法创建 Summer Link 备份目录")
+        }
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        directory.listFiles()?.forEach { file ->
+            if (file.isFile && file.lastModified() < cutoff) file.delete()
+        }
+        val name = suggestedName(categories)
+        var target = File(directory, name)
+        var index = 1
+        while (target.exists() && index <= 99) {
+            target = File(directory, name.removeSuffix(".zip") + "-$index.zip")
+            index++
+        }
+        if (target.exists()) throw ReadingBackupException("Summer Link 备份文件过多")
+        return target
     }
 
     fun timestamp(): String =
