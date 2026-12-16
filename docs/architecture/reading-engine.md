@@ -1,0 +1,72 @@
+# 阅读引擎与格式边界
+
+本文记录当前 TXT / EPUB 解析、排版和格式限制的实现边界。用户操作见[阅读指南](../user-guide/reading-guide.md)，模块关系见[架构总览](overview.md)，与源码无关的安装和备份说明见对应用户指南。
+
+## 入口和统一模型
+
+`ReadingEngine` 按扩展名选择 `TxtBook` 或 `EpubBook`，两者实现同一套 `Book` 接口。`Chapter` 保存标题、字符数、权重、块列表和章节级错误；`Block` 表示正文、标题、图片、分隔线、章节导航卡片、全书结束和错误提示。TXT 与 EPUB 不共用解析器，只共用 `Book`、`Chapter`、`Block`、字符坐标和 `BookLease` 生命周期。
+
+`BookLease` 让读取和关闭使用同一把互斥锁。阅读页持有一个租约，搜索和字数统计通过同一租约复用当前书；一次性路径使用 `use()`，关闭会等待正在进行的读取结束，避免在排版或搜索过程中释放底层资源。
+
+## TXT
+
+### 编码和加载
+
+- 支持 UTF-8、UTF-8 BOM、UTF-16LE、UTF-16BE 和 GB18030 的探测结果；没有手动指定编码的入口。
+- 无 BOM 的 UTF-16 通过文件头部采样和 NUL 结构判断；UTF-8 会做全文合法性扫描，少量坏字节保留为替换字符，其余情况回退 GB18030。
+- 单文件上限 32 MiB。打开时保留整本文本，章节读取不会重新解码整本文件；超大文件仍会占用较多内存。
+- 这不是任意编码检测器：没有 BOM、缺少 NUL 结构线索的纯 CJK UTF-16，或混合编码文件，可能被误判或在坏点处显示替换字符。
+
+### 章节索引
+
+章节标题按行识别，要求标题独占一行，长度不超过 40 字符。支持“第 N 章 / 节 / 回 / 卷 / 集 / 部 / 篇”、序章、楔子、引子、前言、后记、尾声、番外、终章和 `Chapter N`；卷和章写在同一行时按一行标题处理。
+
+索引器会对缩进、标题长度、句末/句中标点和叙述性后续文本做保守过滤，避免把“第一章讲述了……”这类正文误判为标题。识别不到标题时按固定段回退。TXT 目录是扁平的章节列表，没有“卷 → 章”两级结构。
+
+章节识别规则变化会影响旧数据的章节下标。阅读进度会尝试按保存的章节标题在当前位置附近 ±4 章内重定位；书签仍按原章节和字符偏移读取，不会自动重算章节号。
+
+### 内容与搜索
+
+单章超过 2,000,000 字符或 20,000 个内容块时截断，并在章节末尾给出提示。搜索不建立全文索引，每次扫描当前书的可见文本，结果上限 200 条；搜索和排版使用同一套 UTF-16 字符坐标。
+
+## EPUB
+
+### 容器、目录和章节
+
+支持 EPUB2 / EPUB3，读取 OPF、spine、NCX / nav 目录、书名和作者。一个 spine 项对应一章；同一 XHTML 内的多个锚点只取第一个标题，暂不映射章内 anchor 偏移。
+
+`EpubBook` 组合 `EpubArchive`、`EpubPackageParser`、`EpubNavigation`、`EpubContentParser`、`EpubCssParser`、`EpubStyleResolver` 和 `EpubImageLoader`。章节按需解析，同一章的并发读取由 `SingleFlight` 合并。整本书塞进单个 XHTML 时，首次排版会明显变慢。
+
+### 内容和样式
+
+支持标题、粗体、斜体、下划线、缩进、对齐、字号、行距和图片。CSS 支持标签、`id`、`.class`、后代选择器、特异性、`!important`、继承和内联样式；当前只解析引擎认识的有限属性集合，未知属性会被忽略。
+
+`font-size` 以用户字号为基准缩放，并限制在相对倍率范围内；用户行距是下限，书籍的 `line-height` 不能把正文压得比用户设置更密。这些处理只影响显示，不改写保存和搜索使用的原文。
+
+### 资源与防御性边界
+
+- 单章同样受 2,000,000 字符和 20,000 个块限制，超出后截断并提示。
+- XHTML 嵌套超过 256 层时跳过该子树；外部 CSS 源文件超过 512 KiB 时跳过，内联 `<style>` 超过 256 KiB 时截断；单章超过 4096 条 CSS 规则后停止追加。
+- CSS 不支持子选择器、伪类、属性选择器、`@media` 内部规则、`padding`、`border`、背景、多栏和复杂盒模型。SVG 只提取 `<image>` 引用，不渲染矢量图形。
+- 图片按章节按需解码，并受像素预算限制；具体阈值以 `EpubBook` 和 `EpubImageLoader` 的常量为准。
+
+## 排版与生命周期
+
+`ReaderChapterLayout` 根据当前字号、行距、宽度、排版净化、纯净阅读和搜索高亮生成布局，并调用 `ChineseTypography` 处理显示层的中文避头尾和连续标点挤压；原文坐标不变。TXT 和 EPUB 共用坐标、块和布局模型，但解析器互不调用。
+
+阅读位置、章节标题和最近阅读时间自动保存；切章、退出阅读器和生命周期节点会同步落盘，滚动等高频率操作先写入同一份 SharedPreferences。阅读会话按自然日拆分，跨午夜时间分别记入两天；暂停、切后台、退出和进程恢复都会结算会话。无法结算的日志会被隔离，不会静默覆盖其他阅读数据。
+
+## 源码入口
+
+- 引擎入口：[ReadingEngine.kt](../../src/com/dsh/watchreader/engine/ReadingEngine.kt)
+- 统一模型：[Book.kt](../../src/com/dsh/watchreader/Book.kt)
+- TXT：[TxtBook.kt](../../src/com/dsh/watchreader/reading/TxtBook.kt)、[TxtEncoding.kt](../../src/com/dsh/watchreader/reading/TxtEncoding.kt)、[TxtChapterRules.kt](../../src/com/dsh/watchreader/reading/TxtChapterRules.kt)
+- EPUB：[EpubBook.kt](../../src/com/dsh/watchreader/epub/EpubBook.kt)、[EpubCssParser.kt](../../src/com/dsh/watchreader/epub/EpubCssParser.kt)、[EpubContentParser.kt](../../src/com/dsh/watchreader/epub/EpubContentParser.kt)
+- 排版：[ReaderChapterLayout.kt](../../src/com/dsh/watchreader/engine/ReaderChapterLayout.kt)、[ChineseTypography.kt](../../src/com/dsh/watchreader/engine/ChineseTypography.kt)
+
+## 相关文档
+
+- [阅读指南](../user-guide/reading-guide.md)：用户操作、菜单、统计和合集；
+- [安装指南](../user-guide/installation.md)：导入方式、文件和章节级大小限制；
+- [架构总览](overview.md)：进程装配、持久化和数据流；
+- [安全模型](../security/security-model.md)：本地数据与传输边界。

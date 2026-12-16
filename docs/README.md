@@ -11,10 +11,12 @@
 | 用户 | [Summer Link 与蓝牙](user-guide/summer-link.md) | 手机端、配对、收发、备份接收、排障 |
 | 用户 | [备份与恢复指南](user-guide/backup-guide.md) | 五类数据、ZIP、恢复事务、冲突和兼容性 |
 | 架构 | [架构总览](architecture/overview.md) | 运行模块、阅读引擎、持久化、数据流 |
+| 架构 | [阅读引擎与格式边界](architecture/reading-engine.md) | TXT/EPUB 编码、章节、CSS、图片和排版边界 |
 | 架构 | [模块依赖](architecture/module-dependencies.md) | Gradle 与源码层级的实际依赖约束 |
 | 开发 | [构建指南](development/build-guide.md) | 环境、构建命令、签名、输出、Windows |
 | 开发 | [测试指南](development/testing-guide.md) | Host、AndroidTest、静态检查和设备验收 |
 | 安全 | [安全模型](security/security-model.md) | 本地数据、蓝牙安全、HTTPS、备份加密、隐私 |
+| 维护 | [第三方依赖与许可证](third-party-licenses.md) | 运行时、测试、构建依赖及许可证归属 |
 | 维护 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 提交、兼容性、功能变更和文档规范 |
 | 维护 | [项目 README](../README.md) | 项目概览和快速开始 |
 | 维护 | [CHANGELOG.md](../CHANGELOG.md) | 版本变化 |
@@ -35,11 +37,13 @@
 - 蓝牙架构、身份和加密：[9.3 蓝牙架构](9.3-bluetooth-architecture.md)、[9.3 蓝牙安全](9.3-bluetooth-security.md)、[蓝牙协议](bt/protocol.md)；
 - 设备反馈与验证边界：[9.3.2 已知问题](9.3.2-known-issues.md)、[蓝牙兼容性](bt/compatibility.md)、[蓝牙测试报告](bt/test-report.md)。
 
-这些链接保留历史细节；它们包含旧版本号和当轮未完成项，不能替代当前README、安全模型和用户指南。
+这些链接保留历史细节；它们包含旧版本号和当轮未完成项，不能替代当前 README、安全模型和用户指南。
 
 ## 文档维护规则
 
 - 用户行为变化时，先更新对应指南，再更新 README 摘要。
+- 阅读格式边界、编码、章节规则或 CSS 支持变化时，同步更新[阅读引擎与格式边界](architecture/reading-engine.md)和[阅读指南](user-guide/reading-guide.md)。
+- 依赖或许可证变化时，更新[第三方依赖与许可证](third-party-licenses.md)与 `build.gradle.kts` / `phone/build.gradle.kts`。
 - 协议、备份格式、数据格式或安全机制变化时，同步更新[安全模型](security/security-model.md)、[架构总览](architecture/overview.md)和[模块依赖](architecture/module-dependencies.md)。
 - 删除或迁移功能时，必须在对应的 CHANGELOG 版本条目中写明原因和替代入口，并同步文档。
 - 文档里的命令应在当前工程上可执行；无法验证的设备场景要标注“尚未验证”，不能把构建或 JVM 测试结果写成真机结论。

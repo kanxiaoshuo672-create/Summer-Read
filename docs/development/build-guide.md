@@ -147,7 +147,7 @@ Windows 上使用仓库自带的 `gradlew.bat`：
 
 Summer Link 当前锁定 Jetpack Compose Material3 `1.5.0-alpha01`，因为它同时提供项目使用的 Expressive API，并与当前的 Android Gradle Plugin 8.12.3 / compileSdk 36 工具链匹配。不要把 Material3 单独升到要求更高 AGP/compileSdk 的版本；这类升级需要同时调整 Gradle、Android SDK 和手表端编译配置，并重新验证 R8、Compose 和两端安装。
 
-ZXing 通过本地 `libs/zxing-core.jar` 打包，不通过 Gradle 依赖解析。升级它应同时检查二维码生成、许可证和打包体积。运行时依赖版本来自 `build.gradle.kts` / `phone/build.gradle.kts`，文档不复制整份版本清单，避免与构建文件漂移。
+ZXing 通过本地 `libs/zxing-core.jar` 打包，不通过 Gradle 依赖解析。升级它应同时检查二维码生成、许可证和打包体积。运行时依赖版本来自 `build.gradle.kts` / `phone/build.gradle.kts`，文档不复制整份版本清单，避免与构建文件漂移。 依赖和许可证归属见[第三方依赖与许可证](../third-party-licenses.md)。
 
 ## 特殊工具链与离线构建
 

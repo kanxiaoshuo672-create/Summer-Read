@@ -101,6 +101,8 @@ flowchart TB
 - **排版**：`ReaderChapterLayout` 根据当前字号、行距、宽度、简洁排版开关和搜索高亮生成布局，并调用 `ChineseTypography` 处理显示层的中文避头尾和连续标点挤压；原文坐标不变。TXT 与 EPUB 共用坐标、块和布局模型，但各自解析器不互相调用。
 - **生命周期**：`BookLease` 在读取和关闭之间使用同一把互斥锁。`ReadingViewModel` 持有一个租约，搜索和字数统计通过 `withBook()` 复用；一次性路径使用 `use()`，保证关闭等待正在进行的读取。
 
+更细的编码、章节规则、CSS 支持和资源限制见[阅读引擎与格式边界](reading-engine.md)。
+
 ### 持久化
 
 - **偏好文件**：`ReaderStores` 组合进度、统计、书签、设置、书架、合集、书籍身份和会话 Store；它们共享同一个 `PreferenceAccess` 锁。`AuxiliaryStores` 另外管理字数统计和书架视图偏好。
