@@ -1,6 +1,6 @@
 # Summer Read · 夏阅
 
-在 466×466 圆屏手表上读 TXT / EPUB 的原生阅读器，面向 Wear OS 和 ColorOS 手表。
+在 466×466 圆屏手表上读 TXT / EPUB 的原生本地阅读器，面向 Wear OS 和 ColorOS 手表。
 使用 Kotlin 和 Java，M3E 界面接入 Google Material Components，运行无需 Google Play 服务。
 
 当前版本：**9.4.4**（Summer Link 自定义备份与阅读记录）。
