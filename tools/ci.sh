@@ -26,8 +26,8 @@ ns = '{http://schemas.android.com/apk/res/android}'
 root = ET.parse('AndroidManifest.xml').getroot()
 code = int(root.attrib[ns + 'versionCode'])
 name = root.attrib[ns + 'versionName']
-if code < 103 or not name.startswith('9.4'):
-    sys.exit(f'unexpected version {name} ({code}); expected 9.4/103+')
+if code < 106 or not name.startswith('9.5'):
+    sys.exit(f'unexpected version {name} ({code}); expected 9.5/106+')
 print(f'version {name} code={code}')
 PY
 

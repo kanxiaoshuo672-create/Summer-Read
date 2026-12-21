@@ -33,7 +33,7 @@
 
 重点历史技术记录：
 
-- 阅读引擎坐标、编码、章节和搜索优化：[9.3.2 架构](9.3.2-architecture.md)、[9.3.2 引擎报告](9.3.2-engine-report.md)；
+- 阅读引擎坐标、编码、章节和搜索优化：[9.3.2 架构](9.3.2-architecture.md)、[9.3.2 引擎报告](9.3.2-engine-report.md)、[9.5.1 TXT 流式内核报告](9.5.1-txt-kernel-report.md)；
 - 备份字段、事务和回滚：[9.2 备份格式](9.2-backup-format.md)、[9.3 恢复事务](9.3-backup-recovery.md)；
 - 蓝牙架构、身份和加密：[9.3 蓝牙架构](9.3-bluetooth-architecture.md)、[9.3 蓝牙安全](9.3-bluetooth-security.md)、[蓝牙协议](bt/protocol.md)；
 - 设备反馈与验证边界：[9.3.2 已知问题](9.3.2-known-issues.md)、[蓝牙兼容性](bt/compatibility.md)、[蓝牙测试报告](bt/test-report.md)。

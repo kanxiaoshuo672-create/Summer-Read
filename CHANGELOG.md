@@ -1,6 +1,6 @@
 # Changelog
 
-## 未发布
+## 9.5.1 — 2026-12-21
 
 ### TXT 流式读取内核重构
 
@@ -11,12 +11,33 @@
 - 保留旧 `TxtBook` / `TxtEncoding` / `TxtChapterIndexer` / `TxtBlockReader` 与新内核并存对照；`ReadingEngine` 的 TXT 默认入口切到 `StreamingTxtBook`。EPUB 引擎未改。
 - 删除书籍时清理 `.summer-read-txt` 旁路缓存，避免规范化文件长期占用存储。
 
+### TXT 按需读取、缓存与超长章节深化
+
+- 随机读取从字符检查点或章节起点开始，字节上界收紧到目标字符附近检查点与章节末尾的较小值；`readChapterChars()` 不再为了章节内偏移读取上一章，章节读取也会在声明的字节区间结束。
+- `BoundedInputStream` 补齐 `read(byte[], off, len)` 的边界/零长度语义，预定位不足时用单字节读取补齐，区间内提前 EOF 改为抛出 `IOException`，不再把截断正文当成正常结尾；输入流构造失败也会关闭文件，所有 `Reader` 通过 `use` 释放。
+- `readChars` 每次只创建一个按需定长的字符缓冲（旧实现每次创建两个 8 KiB 缓冲），并检查线程中断。
+- 修复 `TxtChapterReader` 的行内 Tab 被折叠成空格、行尾大量空白参与章节截断判断的问题；行首/行尾只裁剪 `<= ' '` 的 ASCII 空白，行内空白原样保留。行缓冲改为单个有界 `StringBuilder`，不再为尾随空白再分配第二个长缓冲。
+- 对齐 `TxtBlockReader` 的章节上限 EOF 边界：字符/Block 恰好到达上限时，只有确实还有下一行才标记截断错误；章节内容顺序、标题 Block、可见计数、`error` 文本和旧实现一致。
+- `TxtUtf8Counter` 与实际 UTF-8 写入对齐未配对代理项的替换字节数，首个检查点必须为 `(0, 0)`；有效代理对仍按 4 字节、每 64K 字符记录检查点，Emoji 附近不会读偏。
+- 缓存估算改为更保守的 Entry 224 + 标题 48 + 每 Block 128 + 每 Block 文本头 48 字节，字符内容仍按 2 字节/UTF-16 code unit；`chapter.chars` 参与 O(1) 估算。该数值只用于有界淘汰，不是真实 JVM/ART 堆占用。
+- 预加载改为单个守护线程加最新请求合并：新翻页通过 generation 作废旧请求并中断旧读取；只保留最新一组待处理章节；前后台共用 `SingleFlight`，已缓存章节跳过；预加载异常、取消或 OOM 不会暴露成前台 `chapter()` 失败，等待者会自行重试；后台只写缓存，不更新当前章节保护位。`clear()` / `close()` 递增 epoch，旧加载完成后不能回写缓存。
+- `SingleFlight` 失败时先移除 in-flight key 再唤醒等待者，避免前台从失败预加载重试时再次拿到同一个失败结果。
+- `StreamingTxtBook.fitsCache()` 与缓存共用同一估算公式；索引缺少 Block 数时只做单 Block 粗筛，真正的单章限制在读取后由缓存执行。
+- `ReadingEngine`、`Book` / `Chapter` / `Block` 公共接口、EPUB 引擎、旧 `TxtBlockReader`、阅读进度和书签坐标未改；没有引入 WatchReader 源码或依赖，没有提高章节/缓存上限。
+
+### 版本与构建
+
+- 手表端 `9.5.1`（versionCode 106），Summer Link 保持 `1.5`（versionCode 6）。
+- 正式包 `summerread-9.5.1.apk`（1,879,689 字节，SHA-256 `bf898d7ee0e058555a0628e530d6682564fd3160bce11efc7007c83077495350`，v3 签名验证通过）。
+
 ### 测试
 
-- Host：主模块 563 个测试全部通过（新增 25 个 TXT 流式/缓存/性能用例），覆盖 UTF-8/UTF-16LE/BE/GB18030、BOM、CRLF/LF/CR、Emoji 与多字节边界、坏字节、章节规则、固定分段、超长章节、索引持久化/损坏/同 stat 替换、缓存上限、当前章节保护、并发合并、后台预加载、取消、缓存清理和 32 MiB 随机读取。
-- Host JVM 32 MiB 样本：旧内核实测保留约 25.3 MiB；新内核首次建缓存后保留约 0.1 MiB，再次打开约 1–2 ms（首次打开需写规范化缓存，约 0.5 s）。这些数字不是手表真机结果。
-- 本次未编译 APK，也未做真机性能/内存复测；真机验收项保持未执行。
-
+- Host：主模块 **586/586** 通过、btcore **102/102** 通过、phone **5/5** 通过；相对 9.4.4 主模块新增 48 个用例，其中 9.5.1 阶段新增 23 个（随机读取/截断/中断/文件描述符、超长章节边界、缓存预算/当前章节保护、并发合并、预加载取消与失败重试、关闭后停止、主机基准和空白兼容回归）。
+- Host 新增 `TxtKernelOptimizationTest`（21 个）和 `TxtKernelBenchmarkTest`（1 个分项基准），并扩展 `TxtStreamingCoreTest` 的行内空白/尾随空白兼容用例；覆盖 UTF-8/UTF-16LE/BE/GB18030、BOM 与无 BOM、CRLF/LF/CR、Emoji 与代理对、坏字节、章节规则、固定分段、索引持久化/损坏、同 stat 替换、缓存上限、当前章节保护、并发、预加载取消/失败/OOM、关闭、截断、线程中断、文件描述符复用和 32 MiB 随机读取。
+- Host JVM 32 MiB 样本：打开 650 ms、重开 3 ms、末章读取 3 ms、缓存建立后保留约 0.0 MiB；9.4.4 旧内核同机为 639 ms / 3 ms / 3 ms / 0.0 MiB。首次构建规范化正文与索引和重开/章节读取分开记录，这些不是手表真机结果。
+- 分项基准：4 KiB 检查点随机读中位数 175 → 152 µs；无预加载的 440 次顺序缓存读取 56 → 40 ms；预加载等待下一章后 159 页命中率 99.4%（前后相同），但预加载场景总耗时 844 → 887 ms，属于宿主噪声与每轮线程启动成本，不能据此宣称手表上的预加载延迟改善。完整数据见 `docs/9.5.1-txt-kernel-report.md`。
+- `tools/ci.sh` 完整运行通过：版本检查、legacy facade、架构、样式、lint、三模块主机测试、AndroidTest 编译、Release/R8 和签名验证；`git diff --check` 通过。
+- 本次没有连接 Android 手表/手机，真机安装、内存、帧率、温度、后台和预加载耗时未执行；Release APK 能构建不等于真机验收通过。
 
 ## 9.4.4 — 2026-12-15
 

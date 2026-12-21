@@ -59,6 +59,7 @@ internal class TxtNormalizer(
         try {
             decodeInto(writer)
             finishLine()
+            outputBytes += counter.finish()
             flushChunk(writer)
             writer.flush()
             raw.fd.sync()
@@ -150,7 +151,7 @@ internal class TxtNormalizer(
         endLine()
         appendChunk('\n', writer)
         outputChars++
-        outputBytes += 1L
+        outputBytes += counter.add('\n').toLong()
         recordCheckpoint()
         lineStartChar = outputChars
         lineStartByte = outputBytes

@@ -113,9 +113,17 @@ internal class StreamingTxtBook @JvmOverloads constructor(
     internal fun readChapterChars(chapterIndex: Int, offset: Int, maxChars: Int): String =
         store.readChapterChars(chapterIndex, offset, maxChars)
 
+    /**
+     * 预加载前的粗筛。索引只记录可见字数，不记录 Block 数；这里按至少一个 Block
+     * 估算，真正的“单章上限”仍由 TxtChapterCache 在读完章节后按实际 Block 数判断。
+     */
     private fun fitsCache(chapterIndex: Int): Boolean {
         val chapter = index.chapters.getOrNull(chapterIndex) ?: return false
-        val estimate = 128L + chapter.title.length * 2L + chapter.visibleChars * 2L + 512L
+        val estimate = TxtChapterCache.estimateBytes(
+            titleChars = chapter.title.length,
+            textChars = chapter.visibleChars.toLong(),
+            blockCount = 1,
+        )
         return estimate <= cacheConfig.maxChapterBytes
     }
 }

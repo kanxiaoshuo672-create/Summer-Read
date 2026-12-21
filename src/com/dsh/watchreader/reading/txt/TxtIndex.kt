@@ -246,6 +246,9 @@ internal object TxtChapterIndexCodec {
             ) {
                 throw TxtCacheException("TXT 字符检查点错乱")
             }
+            if (order == 0 && (checkpoint.charOffset != 0 || checkpoint.byteOffset != 0L)) {
+                throw TxtCacheException("TXT 字符检查点缺少起点")
+            }
             previousChar = checkpoint.charOffset
             previousByte = checkpoint.byteOffset
             checkpoints.add(checkpoint)

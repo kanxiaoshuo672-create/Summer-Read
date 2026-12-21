@@ -123,7 +123,7 @@ bash tools/ci.sh
 bash tools/ci.sh --quick
 ```
 
-`tools/ci.sh` 依次执行版本检查、旧接口检查、架构检查、样式检查、lint、三个模块的主机测试、AndroidTest 编译和 Release 构建；完整模式还会调用正式签名脚本并验证 APK。脚本默认使用仓库所有者的本机 Java/SDK/Gradle 路径，并在开头检查当前版本为 `9.4` / versionCode 至少 103；在其他版本或机器上使用前要设置环境并更新该版本守卫。脚本默认 `--offline`，首次或依赖变化后需要先在线构建。
+`tools/ci.sh` 依次执行版本检查、旧接口检查、架构检查、样式检查、lint、三个模块的主机测试、AndroidTest 编译和 Release 构建；完整模式还会调用正式签名脚本并验证 APK。脚本默认使用仓库所有者的本机 Java/SDK/Gradle 路径，并在开头检查当前版本为 `9.5` / versionCode 至少 106；在其他版本或机器上使用前要设置环境并更新该版本守卫。脚本默认 `--offline`，首次或依赖变化后需要先在线构建。
 
 `--quick` 不是“跳过测试”：它仍运行 lint、主机测试和 AndroidTest 编译，只是不执行最终的签名与签名验证。
 

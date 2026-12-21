@@ -12,6 +12,10 @@ import java.util.concurrent.CancellationException
  * 每次只解码当前字节区间；章节正文不会先拼成一整份 String，只有最终 Block
  * 文本。超长章节仍按旧 [Limits.MAX_CHAPTER_CHARS] / [Limits.MAX_CHAPTER_BLOCKS]
  * 截断，避免排版层收到不可控的大章节。
+ *
+ * 行首行尾沿用旧 [TxtBlockReader] 的 ASCII 空白裁剪口径：行内空格、Tab 和
+ * 非 ASCII 空白原样保留；行尾空白只在大缓冲中暂存，真正提交时按已确认的可见
+ * 结尾裁剪，因此不会因为一行末尾有大量空格而误判截断。
  */
 internal class TxtChapterReader(private val store: TxtNormalizedStore) {
     fun read(chapterIndex: Int): Chapter {
@@ -20,11 +24,8 @@ internal class TxtChapterReader(private val store: TxtNormalizedStore) {
             title = meta.title
             weight = meta.sourceCharEnd - meta.sourceCharStart
         }
-        val reader = store.reader(meta.byteStart, meta.byteEnd)
-        try {
+        store.reader(meta.byteStart, meta.byteEnd).use { reader ->
             readInto(reader, chapter)
-        } finally {
-            reader.close()
         }
         return chapter
     }
@@ -34,46 +35,40 @@ internal class TxtChapterReader(private val store: TxtNormalizedStore) {
         line.reset(Limits.MAX_CHAPTER_CHARS)
         val buffer = CharArray(16 * 1024)
         var limitReached = false
-        var stop = false
-        while (!stop) {
-            if (Thread.currentThread().isInterrupted) throw CancellationException("TXT chapter read cancelled")
+        while (true) {
+            checkInterrupted()
             val read = reader.read(buffer)
             if (read < 0) break
-            if (limitReached) {
-                chapter.error = TxtBlockReader.TOO_LONG
-                stop = true
-                break
-            }
             var index = 0
             while (index < read) {
-                if (Thread.currentThread().isInterrupted) throw CancellationException("TXT chapter read cancelled")
+                checkInterrupted()
                 if (limitReached) {
                     chapter.error = TxtBlockReader.TOO_LONG
-                    stop = true
-                    break
+                    return
                 }
                 val ch = buffer[index++]
                 if (ch == '\n') {
                     addLine(chapter, line.text())
                     line.reset(Limits.MAX_CHAPTER_CHARS - chapter.chars)
-                    if (chapter.chars >= Limits.MAX_CHAPTER_CHARS ||
+                    limitReached = chapter.chars >= Limits.MAX_CHAPTER_CHARS ||
                         chapter.blocks.size >= Limits.MAX_CHAPTER_BLOCKS
-                    ) {
-                        limitReached = true
-                    }
                 } else {
                     line.feed(ch)
                     if (line.truncated) {
                         val text = line.text()
                         if (text.isNotEmpty()) addBlock(chapter, text)
                         chapter.error = TxtBlockReader.TOO_LONG
-                        stop = true
-                        break
+                        return
                     }
                 }
             }
         }
-        if (!stop && line.hasText()) addLine(chapter, line.text())
+        // 只有文件在下一次读之前结束才不报超限；与旧实现“还有下一行才提示”一致。
+        if (!limitReached && line.hasText()) addLine(chapter, line.text())
+    }
+
+    private fun checkInterrupted() {
+        if (Thread.currentThread().isInterrupted) throw CancellationException("TXT chapter read cancelled")
     }
 
     private fun addLine(chapter: Chapter, text: String) {
@@ -85,19 +80,26 @@ internal class TxtChapterReader(private val store: TxtNormalizedStore) {
         chapter.chars += text.length
     }
 
+    /**
+     * 一行文本的流式缓冲。最多保留传入 limit 个 UTF-16 code unit；行尾空白暂时
+     * 保留在同一个缓冲中，提交时只截到最后一个可见字符，因此仍能保持旧实现的
+     * 行内空白兼容性，又不会为超长尾随空白再分配一个额外缓冲。
+     */
     private class LineBuffer {
         private val text = StringBuilder()
-        private var pendingSpaces = 0
         private var limit = 0
+        private var trimmedLength = 0
         private var started = false
+        private var trailingOverflow = false
         var truncated = false
             private set
 
         fun reset(limit: Int) {
             text.setLength(0)
-            pendingSpaces = 0
             this.limit = maxOf(0, limit)
+            trimmedLength = 0
             started = false
+            trailingOverflow = false
             truncated = false
         }
 
@@ -105,30 +107,30 @@ internal class TxtChapterReader(private val store: TxtNormalizedStore) {
             if (!started) {
                 if (ch <= ' ') return
                 started = true
-                if (limit > 0) text.append(ch) else truncated = true
+                if (limit > 0) {
+                    text.append(ch)
+                    trimmedLength = 1
+                } else {
+                    truncated = true
+                }
                 return
             }
             if (ch <= ' ') {
-                pendingSpaces++
+                if (text.length < limit) text.append(ch) else trailingOverflow = true
                 return
             }
-            val allowed = limit - text.length
-            if (allowed <= 0) {
-                truncated = true
-                return
-            }
-            val spaces = minOf(pendingSpaces, allowed)
-            repeat(spaces) { text.append(' ') }
-            pendingSpaces -= spaces
-            if (text.length >= limit) {
+            if (trailingOverflow || text.length >= limit) {
+                trimmedLength = text.length
                 truncated = true
                 return
             }
             text.append(ch)
+            trimmedLength = text.length
         }
 
-        fun hasText(): Boolean = text.isNotEmpty()
+        fun hasText(): Boolean = trimmedLength > 0
 
-        fun text(): String = text.toString()
+        fun text(): String =
+            if (trimmedLength == text.length) text.toString() else text.substring(0, trimmedLength)
     }
 }

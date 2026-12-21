@@ -67,6 +67,20 @@ class TxtStreamingCoreTest {
     }
 
     @Test
+    fun preservesInternalWhitespaceAndIgnoresHugeTrailingWhitespaceLikeLegacy() {
+        val text = "第一章\n  lead\tmid  tail  \nA" + " ".repeat(200_000) + "\nB\n\n   \n" +
+            "第二章\n x\t y \n"
+        val file = files.newFile("whitespace-exact.txt")
+        file.writeText(text, Charsets.UTF_8)
+        compare(file)
+        StreamingTxtBook(file).use { book ->
+            assertEquals(listOf("第一章", "lead\tmid  tail", "A", "B"), book.chapter(0).blocks.map { it.text })
+            assertEquals("", book.chapter(0).error.orEmpty())
+            assertEquals(listOf("x\t y"), book.chapter(1).blocks.drop(1).map { it.text })
+        }
+    }
+
+    @Test
     fun normalizesCrLfCrAndLfWithoutChangingVisibleText() {
         val lf = files.newFile("lf.txt").apply { writeText("第一章\n正文一\n第二章\n正文二") }
         val crlf = files.newFile("crlf.txt").apply { writeText("第一章\r\n正文一\r\n第二章\r\n正文二") }

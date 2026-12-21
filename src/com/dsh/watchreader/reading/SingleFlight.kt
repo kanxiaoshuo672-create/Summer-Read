@@ -31,6 +31,9 @@ internal class SingleFlight<K, V> {
             future.complete(value)
             return value
         } catch (error: Throwable) {
+            // 失败时先把 key 从表中移除，再唤醒等待者。否则等待者收到异常后立刻
+            // 重试时，可能又拿到同一个已经失败的 future，形成无意义的自旋。
+            synchronized(this) { if (inFlight[key] === future) inFlight.remove(key) }
             future.completeExceptionally(error)
             throw error
         } finally {
