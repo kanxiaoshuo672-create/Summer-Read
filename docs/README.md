@@ -12,6 +12,7 @@
 | 用户 | [备份与恢复指南](user-guide/backup-guide.md) | 五类数据、ZIP、恢复事务、冲突和兼容性 |
 | 架构 | [架构总览](architecture/overview.md) | 运行模块、阅读引擎、持久化、数据流 |
 | 架构 | [阅读引擎与格式边界](architecture/reading-engine.md) | TXT/EPUB 编码、章节、CSS、图片和排版边界 |
+| 架构 | [TXT 流式内核](architecture/txt-streaming.md) | 规范化缓存、章节索引、分块读取与 LRU 缓存 |
 | 架构 | [模块依赖](architecture/module-dependencies.md) | Gradle 与源码层级的实际依赖约束 |
 | 开发 | [构建指南](development/build-guide.md) | 环境、构建命令、签名、输出、Windows |
 | 开发 | [测试指南](development/testing-guide.md) | Host、AndroidTest、静态检查和设备验收 |

@@ -1,0 +1,121 @@
+package com.dsh.watchreader.reading.txt
+
+import android.graphics.Bitmap
+import com.dsh.watchreader.Book
+import com.dsh.watchreader.Chapter
+import com.dsh.watchreader.engine.PositionMapper
+import java.io.Closeable
+import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** 阅读引擎在“真正排版阅读”时发出的章节提示；搜索不会触发预加载。 */
+internal interface TxtReadingHint {
+    fun onReadingChapter(index: Int)
+}
+
+/**
+ * 新的流式 TXT Book 实现。
+ *
+ * 只持有章节索引、有界 LRU 和规范化文件的随机读取入口；正文长度不再影响
+ * 常驻内存。旧 [com.dsh.watchreader.reading.TxtBook] 保留作为对照与回退。
+ */
+internal class StreamingTxtBook @JvmOverloads constructor(
+    private val file: File,
+    private val cacheConfig: TxtCacheConfig = TxtCacheConfig(),
+) : Book, TxtReadingHint, Closeable {
+    private val closed = AtomicBoolean(false)
+    private val artifacts = TxtArtifactStore.load(file)
+    private val index = artifacts.index
+    private val store = TxtNormalizedStore(artifacts.body, index)
+    private val reader = TxtChapterReader(store)
+    private val cache = TxtChapterCache(cacheConfig)
+    private val title = file.name.let { name ->
+        val extension = name.lastIndexOf('.')
+        if (extension > 0) name.substring(0, extension) else name
+    }
+
+    override fun title(): String = title
+
+    override fun author(): String = index.author
+
+    override fun format(): String = "TXT"
+
+    override fun file(): File = file
+
+    override fun chapterCount(): Int = index.chapters.size
+
+    override fun chapterTitle(index: Int): String =
+        this.index.chapters[index.coerceIn(this.index.chapters.indices)].title
+
+    override fun chapter(index: Int): Chapter {
+        check(!closed.get()) { "TXT book already closed" }
+        val clamped = index.coerceIn(0, chapterCount() - 1)
+        return cache.get(clamped) { reader.read(clamped) }
+    }
+
+    override fun image(path: String?, targetWidth: Int): Bitmap? = null
+
+    override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int): Int {
+        if (index.totalSourceChars <= 0 || index.chapters.isEmpty()) return 0
+        val chapter = index.chapters[chapterIndex.coerceIn(index.chapters.indices)]
+        val chars = chapter.visibleChars.takeIf { it > 0 } ?: chapterChars.coerceAtLeast(0)
+        val ratio = PositionMapper.ratio(charOffset, chars)
+        val weight = (chapter.sourceCharEnd - chapter.sourceCharStart).toLong()
+        return PositionMapper.percent(
+            chapter.sourceCharStart.toLong(), weight, ratio, index.totalSourceChars.toLong(),
+        )
+    }
+
+    override fun charCount(): Long = index.totalCharCount
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        cache.close()
+    }
+
+    override fun onReadingChapter(index: Int) {
+        if (closed.get() || this.index.chapters.isEmpty()) return
+        val clamped = index.coerceIn(this.index.chapters.indices)
+        cache.markCurrent(clamped)
+        val keys = ArrayList<Int>()
+        for (distance in 1..cacheConfig.preloadRadius) {
+            if (clamped - distance >= 0) keys.add(clamped - distance)
+            if (clamped + distance < this.index.chapters.size) keys.add(clamped + distance)
+        }
+        if (keys.isEmpty()) return
+        try {
+            cache.prefetch(keys, ::fitsCache) { reader.read(it) }
+        } catch (_: Exception) {
+            // 后台预加载失败不能影响当前章节读取。
+        } catch (_: OutOfMemoryError) {
+            // 低内存设备只放弃预加载，当前章节仍需继续。
+        }
+    }
+
+    internal fun charsetName(): String = index.charsetLabel
+
+    /** 测试/诊断：章内可见字符数（UTF-16 code unit）。 */
+    internal fun visibleChars(index: Int): Int =
+        this.index.chapters[index.coerceIn(this.index.chapters.indices)].visibleChars
+
+    /** 测试/诊断：章节在源文中的半开区间，沿用旧 TxtBook 的字符串坐标口径。 */
+    internal fun rawRange(index: Int): IntRange {
+        val chapter = this.index.chapters[index.coerceIn(this.index.chapters.indices)]
+        return chapter.sourceCharStart until chapter.sourceCharEnd
+    }
+
+    internal fun cachedKeys(): Set<Int> = cache.cachedKeys()
+
+    internal fun cachedBytes(): Long = cache.cachedBytes()
+
+    internal fun readChars(startChar: Int, maxChars: Int): String = store.readChars(startChar, maxChars)
+
+    internal fun readChapterChars(chapterIndex: Int, offset: Int, maxChars: Int): String =
+        store.readChapterChars(chapterIndex, offset, maxChars)
+
+    private fun fitsCache(chapterIndex: Int): Boolean {
+        val chapter = index.chapters.getOrNull(chapterIndex) ?: return false
+        val estimate = 128L + chapter.title.length * 2L + chapter.visibleChars * 2L + 512L
+        return estimate <= cacheConfig.maxChapterBytes
+    }
+}

@@ -5,16 +5,23 @@ import com.dsh.watchreader.Block
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Chapter
 import com.dsh.watchreader.epub.EpubBook
-import com.dsh.watchreader.reading.TxtBook
+import com.dsh.watchreader.reading.txt.StreamingTxtBook
+import com.dsh.watchreader.reading.txt.TxtReadingHint
 import java.io.File
 import kotlinx.coroutines.CancellationException
 
 internal object ReadingEngine {
-    fun open(file: File): Book = if (file.name.endsWith(".epub", ignoreCase = true)) EpubBook(file) else TxtBook(file)
+    fun open(file: File): Book = if (file.name.endsWith(".epub", ignoreCase = true)) {
+        EpubBook(file)
+    } else {
+        StreamingTxtBook(file)
+    }
 
     /** Runs on the book's IO path. The result is owned by a single layout request. */
     fun readChapter(book: Book, index: Int, width: Int, height: Int): Chapter {
         checkInterrupted()
+        // 搜索也通过 Book.chapter() 读取章节，只有排版路径能确定“当前阅读章节”。
+        (book as? TxtReadingHint)?.onReadingChapter(index)
         val source = try {
             book.chapter(index)
         } catch (cancelled: CancellationException) {

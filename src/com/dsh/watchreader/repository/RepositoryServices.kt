@@ -5,6 +5,7 @@ import com.dsh.watchreader.data.ShelfPreferences
 import android.content.Context
 import android.net.Uri
 import com.dsh.watchreader.reading.BookSearch
+import com.dsh.watchreader.reading.txt.TxtArtifactStore
 import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.data.BookFiles
 import com.dsh.watchreader.Bookmark
@@ -175,6 +176,7 @@ internal class CatalogRepository(
         val file = files.bookFile(name) ?: return false
         // 文件删除失败时保留所有元数据；只有确认文件不存在后才清理进度/书签/合集。
         if (!files.delete(file)) return false
+        TxtArtifactStore.discard(file)
         onBookDeleted(name)
         return true
     }
