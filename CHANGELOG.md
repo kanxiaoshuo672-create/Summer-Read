@@ -1,29 +1,12 @@
 # Changelog
 
-## 未发布
-
-### TXT 超长章节截断阈值设置
-
-- 设置页新增「TXT 章节截断」步进卡片：达到用户设定的字数后截断 TXT 章节并显示原有提示；可调范围 **1,000–8,000 字**，默认 **8,000 字**，每步 500 字，超出范围时由存储层夹紧。
-- 新增偏好 `txtChapterLimit`，纳入设置读取、写入、全量备份与恢复范围校验；旧安装没有该键时使用 8,000 字默认值，旧备份缺少该键时保留本机值。
-- `ReadingSettings`、`ReadingEngine.open()` 和 `StreamingTxtBook` 支持实时阈值提供器；阈值变化会清除旧阈值下的章节缓存、作废旧预加载，并重新读取当前章节。
-- `ReaderView` 与 `ReadingViewModel` 把截断阈值纳入布局判断和布局缓存 key，从设置页返回阅读页后当前章节立即按新阈值重排。
-- 底层 2,000,000 字符保护、20,000 Block 上限、旧 `TxtBlockReader` 和 EPUB 引擎保持不变；备份恢复校验继续按原始 2,000,000 字符上限检查旧进度/书签偏移，避免调低阅读阈值后误删仍可恢复的数据。
-- 字号/行距/截断阈值修改后不会改写原文件或章节索引，只影响阅读显示与搜索读取。
-
-### 测试
-
-- Host 主模块 **591/591**、btcore **102/102**、phone **5/5** 通过；新增 5 个用例，覆盖截断默认值、1,000–8,000 范围夹紧、偏好持久化/备份恢复、设置卡片文案与几何、实时阈值切换清缓存、`ReadingEngine` 传参。
-- `tools/ci.sh --quick` 通过：legacy facade、架构、样式、Android Lint、三模块 Host 测试、AndroidTest 编译和未签名 Release/R8 构建。
-- 已按当前仍为 `9.5.1`（versionCode 106）的版本重新构建标准包和 fsc 包；因未升版本号，新包会覆盖旧的同名文件。标准包 SHA-256：`cb03b66c872732fd4817a57d90bdcb574db1177ffb302139053a1af7b7bdf798`；fsc 包 SHA-256：`a556479309242eb884d2109e82d1b3969bc2ecd898408b8de2aab677f86db515`。正式发布前应先另行升级版本号。
-
 ## 9.5.1 — 2026-12-21
 
 ### TXT 流式读取内核重构
 
 - 新增独立 TXT 数据层：`TxtStreamEncoding` 流式探测编码，`TxtNormalizer` 边解码边写“无 BOM、UTF-8、LF”的规范化正文缓存并建立章节索引，不再把整本 TXT 解码成常驻字符串。
 - 索引记录标题、顺序、字节范围、UTF-16 字符范围、源字符范围、可见字数和每章字数；索引文件带版本、源文件身份、正文采样摘要和 CRC，源文件大小/时间/inode+ctime/采样内容变化时在下次打开时自动重建。损坏索引、截断正文和异常退出临时文件都有恢复路径。
-- 章节读取按索引字节范围进行；64K 字符检查点支持章节内分块读取。章节仍遵循 2,000,000 字符 / 20,000 个 Block 的上限。
+- 章节读取按索引字节范围进行；64K 字符检查点支持章节内分块读取。保留 2,000,000 字符 / 20,000 个 Block 的底层安全上限，TXT 的实际字符截断由本版新增的设置项控制（默认 8,000 字，见下）。
 - 新增可配置有界 LRU：默认最多 3 章、单章约 720 KiB、总量约 2 MiB；当前阅读章节不参与淘汰，超限章节不缓存。同一章节的并发请求合并，相邻章节后台预加载，阅读排版路径不会让搜索扫描改变当前章节。
 - 保留旧 `TxtBook` / `TxtEncoding` / `TxtChapterIndexer` / `TxtBlockReader` 与新内核并存对照；`ReadingEngine` 的 TXT 默认入口切到 `StreamingTxtBook`。EPUB 引擎未改。
 - 删除书籍时清理 `.summer-read-txt` 旁路缓存，避免规范化文件长期占用存储。
@@ -42,18 +25,27 @@
 - `StreamingTxtBook.fitsCache()` 与缓存共用同一估算公式；索引缺少 Block 数时只做单 Block 粗筛，真正的单章限制在读取后由缓存执行。
 - `ReadingEngine`、`Book` / `Chapter` / `Block` 公共接口、EPUB 引擎、旧 `TxtBlockReader`、阅读进度和书签坐标未改；没有引入 WatchReader 源码或依赖，没有提高章节/缓存上限。
 
+### TXT 超长章节截断阈值设置
+
+- 设置页新增「TXT 章节截断」步进卡片：达到用户设定的字数后截断 TXT 章节并显示原有提示；可调范围 **1,000–8,000 字**，默认 **8,000 字**，每步 500 字，超出范围时由存储层夹紧。
+- 新增偏好 `txtChapterLimit`，纳入设置读取、写入、全量备份与恢复范围校验；旧安装没有该键时使用 8,000 字默认值，旧备份缺少该键时保留本机值。
+- `ReadingSettings`、`ReadingEngine.open()` 和 `StreamingTxtBook` 支持实时阈值提供器；阈值变化会清除旧阈值下的章节缓存、作废旧预加载，并重新读取当前章节。
+- `ReaderView` 与 `ReadingViewModel` 把截断阈值纳入布局判断和布局缓存 key，从设置页返回阅读页后当前章节立即按新阈值重排。
+- 底层 2,000,000 字符保护、20,000 Block 上限、旧 `TxtBlockReader` 和 EPUB 引擎保持不变；备份恢复校验继续按原始 2,000,000 字符上限检查旧进度/书签偏移，避免调低阅读阈值后误删仍可恢复的数据。
+- 字号/行距/截断阈值修改后不会改写原文件或章节索引，只影响阅读显示与搜索读取。
+
 ### 版本与构建
 
-- 手表端 `9.5.1`（versionCode 106），Summer Link 保持 `1.5`（versionCode 6）。
-- 正式包 `summerread-9.5.1.apk`（1,879,689 字节，SHA-256 `bf898d7ee0e058555a0628e530d6682564fd3160bce11efc7007c83077495350`，v3 签名验证通过）。
+- 手表端 `9.5.1`（versionCode 106），Summer Link 保持 `1.5`（versionCode 6，未变化）。
+- 正式包 `summerread-9.5.1.apk`（1,879,689 字节，SHA-256 `cb03b66c872732fd4817a57d90bdcb574db1177ffb302139053a1af7b7bdf798`，v3 签名验证通过）。
 
 ### 测试
 
-- Host：主模块 **586/586** 通过、btcore **102/102** 通过、phone **5/5** 通过；相对 9.4.4 主模块新增 48 个用例，其中 9.5.1 阶段新增 23 个（随机读取/截断/中断/文件描述符、超长章节边界、缓存预算/当前章节保护、并发合并、预加载取消与失败重试、关闭后停止、主机基准和空白兼容回归）。
-- Host 新增 `TxtKernelOptimizationTest`（21 个）和 `TxtKernelBenchmarkTest`（1 个分项基准），并扩展 `TxtStreamingCoreTest` 的行内空白/尾随空白兼容用例；覆盖 UTF-8/UTF-16LE/BE/GB18030、BOM 与无 BOM、CRLF/LF/CR、Emoji 与代理对、坏字节、章节规则、固定分段、索引持久化/损坏、同 stat 替换、缓存上限、当前章节保护、并发、预加载取消/失败/OOM、关闭、截断、线程中断、文件描述符复用和 32 MiB 随机读取。
+- Host：主模块 **591/591** 通过、btcore **102/102** 通过、phone **5/5** 通过；相对 9.4.4 主模块新增 53 个用例，覆盖 TXT 随机读取/截断/中断/文件描述符、超长章节边界、缓存预算/当前章节保护、并发合并、预加载取消与失败重试、关闭后停止、主机基准、空白兼容回归，以及章节截断设置的默认值、范围夹紧、偏好/备份恢复和实时重排。
+- Host 新增 `TxtKernelOptimizationTest`（24 个）和 `TxtKernelBenchmarkTest`（1 个分项基准），并扩展 `TxtStreamingCoreTest`、`PreferenceStoresTest`、`SettingsCardTextTest` 与备份恢复用例；覆盖 UTF-8/UTF-16LE/BE/GB18030、BOM 与无 BOM、CRLF/LF/CR、Emoji 与代理对、坏字节、章节规则、固定分段、索引持久化/损坏、同 stat 替换、缓存上限、当前章节保护、并发、预加载取消/失败/OOM、关闭、截断、线程中断、文件描述符复用和 32 MiB 随机读取。
 - Host JVM 32 MiB 样本：打开 650 ms、重开 3 ms、末章读取 3 ms、缓存建立后保留约 0.0 MiB；9.4.4 旧内核同机为 639 ms / 3 ms / 3 ms / 0.0 MiB。首次构建规范化正文与索引和重开/章节读取分开记录，这些不是手表真机结果。
 - 分项基准：4 KiB 检查点随机读中位数 175 → 152 µs；无预加载的 440 次顺序缓存读取 56 → 40 ms；预加载等待下一章后 159 页命中率 99.4%（前后相同），但预加载场景总耗时 844 → 887 ms，属于宿主噪声与每轮线程启动成本，不能据此宣称手表上的预加载延迟改善。完整数据见 `docs/9.5.1-txt-kernel-report.md`。
-- `tools/ci.sh` 完整运行通过：版本检查、legacy facade、架构、样式、lint、三模块主机测试、AndroidTest 编译、Release/R8 和签名验证；`git diff --check` 通过。
+- `tools/ci.sh` 完整门禁在 TXT 内核阶段通过；加入章节截断设置后再次通过 `tools/ci.sh --quick`（版本检查、legacy facade、架构、样式、lint、三模块主机测试、AndroidTest 编译和 Release/R8），并用 `build.sh` 完成标准 APK 正式签名与 apksigner v3 验证；`git diff --check` 通过。
 - 本次没有连接 Android 手表/手机，真机安装、内存、帧率、温度、后台和预加载耗时未执行；Release APK 能构建不等于真机验收通过。
 
 ## 9.4.4 — 2026-12-15

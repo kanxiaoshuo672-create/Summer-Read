@@ -8,6 +8,8 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 当前源码版本：手表端 **9.5.1**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
+**9.5.1 已发布**：[Release 页面](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/tag/9.5.1) · [下载标准 APK](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/download/9.5.1/summerread-9.5.1.apk)（1,879,689 字节，SHA-256 `cb03b66c872732fd4817a57d90bdcb574db1177ffb302139053a1af7b7bdf798`）。本版包含独立 TXT 流式内核、按需读取/缓存/预加载优化，以及新增的 TXT 章节截断设置（1,000–8,000 字，默认 8,000）；Summer Link 1.5 未变化。逐条变更见 [CHANGELOG.md](CHANGELOG.md)。
+
 ## 文档导航
 
 | 文档 | 内容 |
