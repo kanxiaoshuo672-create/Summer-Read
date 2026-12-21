@@ -44,7 +44,9 @@ internal class AppCompositionRoot(context: Context) {
 
     private val recovery: PendingRestoreRecovery = backupManager
 
-    val repository: ReaderRepository = ReaderRepository(app, files, stores, auxiliary)
+    val repository: ReaderRepository = ReaderRepository(
+        app, files, stores, auxiliary, SettingsRepository.get(app),
+    )
     val bookFiles: BookFileAccess get() = files
     val backup: ReadingBackupStore = backupManager
     val settings: SettingsRepository get() = SettingsRepository.get(app)

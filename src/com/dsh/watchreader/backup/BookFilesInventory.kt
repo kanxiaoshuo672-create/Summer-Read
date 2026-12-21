@@ -2,6 +2,7 @@ package com.dsh.watchreader.backup
 
 import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.Book
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.engine.ReadingEngine
 import java.io.Closeable
 
@@ -52,7 +53,8 @@ internal class BookFilesInventory(private val files: BookFileAccess) : LocalBook
         opened[name]?.let { return it }
         val file = files.bookFile(name) ?: return null
         return try {
-            ReadingEngine.open(file).also { opened[name] = it }
+            ReadingEngine.open(file, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS })
+                .also { opened[name] = it }
         } catch (_: Exception) {
             null
         }

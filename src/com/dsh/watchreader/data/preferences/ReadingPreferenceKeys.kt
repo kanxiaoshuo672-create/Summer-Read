@@ -20,6 +20,7 @@ internal object ReadingPreferenceKeys {
     const val CROWN_SENSITIVITY = "crownSensitivity"
     const val CROWN_REVERSED = "crownDirectionReversed"
     const val TOUCH_SENSITIVITY = "touchSensitivity"
+    const val TXT_CHAPTER_LIMIT = "txtChapterLimit"
     const val DPI = "dpi"
     const val LEGACY_UI_SCALE = "uiscale"
     const val BRIGHTNESS = "bright"

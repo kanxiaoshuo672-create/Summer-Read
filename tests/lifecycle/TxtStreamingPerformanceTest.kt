@@ -1,5 +1,6 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.reading.txt.StreamingTxtBook
 import java.io.BufferedOutputStream
 import java.io.File
@@ -28,7 +29,7 @@ class TxtStreamingPerformanceTest {
         Thread.sleep(80)
         val before = usedHeap()
         val started = System.nanoTime()
-        val first = StreamingTxtBook(file)
+        val first = StreamingTxtBook(file, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS })
         val openMs = elapsedMs(started)
         val firstCount = first.chapterCount()
         val startedChapter = System.nanoTime()
@@ -52,7 +53,7 @@ class TxtStreamingPerformanceTest {
         System.gc()
         Thread.sleep(80)
         val reopenStarted = System.nanoTime()
-        val second = StreamingTxtBook(file)
+        val second = StreamingTxtBook(file, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS })
         val reopenMs = elapsedMs(reopenStarted)
         second.chapter(second.chapterCount() - 1)
         println("PERF stream_txt_reopen open_ms=$reopenMs chapters=${second.chapterCount()}")

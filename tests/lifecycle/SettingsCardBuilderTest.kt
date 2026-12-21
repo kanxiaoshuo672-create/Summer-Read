@@ -10,11 +10,11 @@ class SettingsCardBuilderTest {
     @Test
     fun buildsTheSameCardOrderAndGroupBoundariesAsTheView() {
         val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
-        assertEquals(20, page.cards.size)
+        assertEquals(21, page.cards.size)
         assertEquals(
             listOf(
                 SettingsCardSpec.T_THEME, SettingsCardSpec.T_TAP, SettingsCardSpec.T_CLEAN,
-                SettingsCardSpec.T_PURE_READING,
+                SettingsCardSpec.T_PURE_READING, SettingsCardSpec.T_TXT_CHAPTER_LIMIT,
                 SettingsCardSpec.T_HAPTIC, SettingsCardSpec.T_HAPTIC_STRENGTH, SettingsCardSpec.T_CROWN,
                 SettingsCardSpec.T_CROWN_REVERSE, SettingsCardSpec.T_TOUCH, SettingsCardSpec.T_FONT,
                 SettingsCardSpec.T_SIZE, SettingsCardSpec.T_BRIGHT, SettingsCardSpec.T_LINE,
@@ -25,13 +25,13 @@ class SettingsCardBuilderTest {
             page.cards.map { it.type },
         )
         assertTrue(page.cards[0].first)
-        assertTrue(page.cards[9].last)
-        assertTrue(page.cards[10].first)
-        assertTrue(page.cards[15].last)
-        assertTrue(page.cards[16].first)
-        assertTrue(page.cards[18].last)
-        assertTrue(page.cards[19].first)
+        assertTrue(page.cards[10].last)
+        assertTrue(page.cards[11].first)
+        assertTrue(page.cards[16].last)
+        assertTrue(page.cards[17].first)
         assertTrue(page.cards[19].last)
+        assertTrue(page.cards[20].first)
+        assertTrue(page.cards[20].last)
     }
 
     @Test
@@ -41,6 +41,10 @@ class SettingsCardBuilderTest {
         assertNotNull(size.minus)
         assertNotNull(size.plus)
         assertNull(size.test)
+        val chapterLimit = page.cards.first { it.type == SettingsCardSpec.T_TXT_CHAPTER_LIMIT }
+        assertNotNull(chapterLimit.minus)
+        assertNotNull(chapterLimit.plus)
+        assertNull(chapterLimit.test)
         val haptic = page.cards.first { it.type == SettingsCardSpec.T_HAPTIC_STRENGTH }
         assertNotNull(haptic.test)
         val modes = page.cards.first { it.type == SettingsCardSpec.T_MODES }

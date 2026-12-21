@@ -10,29 +10,33 @@ import java.util.concurrent.CancellationException
  * 从规范化文件按章节字节范围读取。
  *
  * 每次只解码当前字节区间；章节正文不会先拼成一整份 String，只有最终 Block
- * 文本。超长章节仍按旧 [Limits.MAX_CHAPTER_CHARS] / [Limits.MAX_CHAPTER_BLOCKS]
- * 截断，避免排版层收到不可控的大章节。
+ * 文本。字符上限来自用户设置（默认 8000 字），Block 上限仍沿用旧值；两者都
+ * 避免排版层收到不可控的大章节。
  *
  * 行首行尾沿用旧 [TxtBlockReader] 的 ASCII 空白裁剪口径：行内空格、Tab 和
  * 非 ASCII 空白原样保留；行尾空白只在大缓冲中暂存，真正提交时按已确认的可见
  * 结尾裁剪，因此不会因为一行末尾有大量空格而误判截断。
  */
 internal class TxtChapterReader(private val store: TxtNormalizedStore) {
-    fun read(chapterIndex: Int): Chapter {
+    fun read(
+        chapterIndex: Int,
+        maxChapterChars: Int = Limits.TXT_CHAPTER_CHARS_DEFAULT,
+    ): Chapter {
         val meta = store.chapter(chapterIndex)
+        val charLimit = maxChapterChars.coerceIn(1, Limits.MAX_CHAPTER_CHARS)
         val chapter = Chapter().apply {
             title = meta.title
             weight = meta.sourceCharEnd - meta.sourceCharStart
         }
         store.reader(meta.byteStart, meta.byteEnd).use { reader ->
-            readInto(reader, chapter)
+            readInto(reader, chapter, charLimit)
         }
         return chapter
     }
 
-    private fun readInto(reader: java.io.Reader, chapter: Chapter) {
+    private fun readInto(reader: java.io.Reader, chapter: Chapter, charLimit: Int) {
         val line = LineBuffer()
-        line.reset(Limits.MAX_CHAPTER_CHARS)
+        line.reset(charLimit)
         val buffer = CharArray(16 * 1024)
         var limitReached = false
         while (true) {
@@ -49,8 +53,8 @@ internal class TxtChapterReader(private val store: TxtNormalizedStore) {
                 val ch = buffer[index++]
                 if (ch == '\n') {
                     addLine(chapter, line.text())
-                    line.reset(Limits.MAX_CHAPTER_CHARS - chapter.chars)
-                    limitReached = chapter.chars >= Limits.MAX_CHAPTER_CHARS ||
+                    line.reset(charLimit - chapter.chars)
+                    limitReached = chapter.chars >= charLimit ||
                         chapter.blocks.size >= Limits.MAX_CHAPTER_BLOCKS
                 } else {
                     line.feed(ch)

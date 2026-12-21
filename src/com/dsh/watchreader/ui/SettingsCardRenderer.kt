@@ -165,6 +165,8 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         SettingsCardSpec.T_HAPTIC_STRENGTH -> context.getString(R.string.haptic_strength) to "${current.hapticStrength}%"
         SettingsCardSpec.T_CROWN -> context.getString(R.string.crown_sensitivity) to "${current.crownSensitivity}%"
         SettingsCardSpec.T_TOUCH -> context.getString(R.string.touch_sensitivity) to "${current.touchSensitivity}%"
+        SettingsCardSpec.T_TXT_CHAPTER_LIMIT ->
+            SettingsCardText.txtChapterLimitTitle() to SettingsCardText.txtChapterLimitSubtitle(current.txtChapterLimit)
         SettingsCardSpec.T_FONT -> context.getString(R.string.font) to readingFontName(current.fontFace)
         SettingsCardSpec.T_SIZE -> context.getString(R.string.font_size) to "${current.fontSize} pt"
         SettingsCardSpec.T_BRIGHT -> context.getString(R.string.brightness) to

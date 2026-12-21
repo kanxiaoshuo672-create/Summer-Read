@@ -63,6 +63,12 @@ class Limits private constructor() {
         const val MAX_CHAPTER_CHARS = 2_000_000
         const val MAX_CHAPTER_BLOCKS = 20_000
 
+        /** 设置页中的 TXT 单章截断阈值；2,000,000 字符仍是底层绝对保护。 */
+        const val TXT_CHAPTER_CHARS_MIN = 1_000
+        const val TXT_CHAPTER_CHARS_MAX = 8_000
+        const val TXT_CHAPTER_CHARS_DEFAULT = 8_000
+        const val TXT_CHAPTER_CHARS_STEP = 500
+
         @JvmStatic fun bookBytesFor(filename: String, inputLimit: Long): Long =
             if (filename.lowercase(Locale.ROOT).endsWith(".txt")) minOf(TXT_BYTES, inputLimit) else inputLimit
 

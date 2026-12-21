@@ -39,6 +39,7 @@ internal class CatalogRepository(
     private val wordCounts: WordCountDataStore,
     private val bookmarks: BookmarkStore,
     private val deletionCleanup: BookDeletionCleanup,
+    private val txtChapterLimit: () -> Int,
 ) : BookCatalog, BookSearchStore, TransferBookStore {
     override fun bookExists(name: String) = files.bookFile(name) != null
     override fun bookSize(name: String) = files.bookFile(name)?.let(files::size) ?: 0L
@@ -160,7 +161,8 @@ internal class CatalogRepository(
         )
     }
 
-    override fun openBook(name: String) = ReadingEngine.open(files.bookFile(name) ?: throw FileNotFoundException(name))
+    override fun openBook(name: String) =
+        ReadingEngine.open(files.bookFile(name) ?: throw FileNotFoundException(name), txtChapterLimit)
 
     override fun searchBook(name: String, query: String): List<BookSearch.Result> =
         withOneShotBook(openBook(name)) { book ->

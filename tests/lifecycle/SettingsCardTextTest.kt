@@ -19,6 +19,13 @@ class SettingsCardTextTest {
     }
 
     @Test
+    fun txtChapterLimitCardShowsTheConfiguredThreshold() {
+        assertEquals("TXT 章节截断", SettingsCardText.txtChapterLimitTitle())
+        assertEquals("达到 8000 字", SettingsCardText.txtChapterLimitSubtitle(8000))
+        assertEquals("达到 1000 字", SettingsCardText.txtChapterLimitSubtitle(1000))
+    }
+
+    @Test
     fun pureReadingCardIsNoLongerBlank() {
         assertEquals("纯净阅读", SettingsCardText.toggleTitle(SettingsCardSpec.T_PURE_READING))
         assertEquals("只保留正文", SettingsCardText.toggleSubtitle(SettingsCardSpec.T_PURE_READING))

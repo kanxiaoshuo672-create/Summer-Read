@@ -4,6 +4,7 @@ import android.text.TextPaint
 import com.dsh.watchreader.Block
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Chapter
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.epub.EpubBook
 import com.dsh.watchreader.reading.txt.StreamingTxtBook
 import com.dsh.watchreader.reading.txt.TxtReadingHint
@@ -11,10 +12,13 @@ import java.io.File
 import kotlinx.coroutines.CancellationException
 
 internal object ReadingEngine {
-    fun open(file: File): Book = if (file.name.endsWith(".epub", ignoreCase = true)) {
+    fun open(
+        file: File,
+        chapterCharLimit: () -> Int = { Limits.TXT_CHAPTER_CHARS_DEFAULT },
+    ): Book = if (file.name.endsWith(".epub", ignoreCase = true)) {
         EpubBook(file)
     } else {
-        StreamingTxtBook(file)
+        StreamingTxtBook(file, chapterCharLimit = chapterCharLimit)
     }
 
     /** Runs on the book's IO path. The result is owned by a single layout request. */

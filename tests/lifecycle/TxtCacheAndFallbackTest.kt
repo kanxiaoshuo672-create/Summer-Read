@@ -141,7 +141,7 @@ class TxtCacheAndFallbackTest {
         val giant = files.newFile("giant.txt")
         giant.writeText("第一章\n" + "字".repeat(Limits.MAX_CHAPTER_CHARS + 1000), Charsets.UTF_8)
         val legacyGiant = com.dsh.watchreader.reading.TxtBook(giant)
-        StreamingTxtBook(giant).use { book ->
+        StreamingTxtBook(giant, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS }).use { book ->
             try {
                 val chapter = book.chapter(0)
                 val old = legacyGiant.chapter(0)

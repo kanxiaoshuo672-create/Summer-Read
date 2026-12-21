@@ -1,5 +1,6 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.reading.txt.StreamingTxtBook
 import com.dsh.watchreader.reading.txt.TxtCacheConfig
 import java.io.File
@@ -27,7 +28,7 @@ class TxtKernelBenchmarkTest {
         val longBodyStart = "第一章\n".length
 
         val coldStarted = System.nanoTime()
-        val cold = StreamingTxtBook(file)
+        val cold = StreamingTxtBook(file, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS })
         val coldOpenMs = elapsedMs(coldStarted)
         val coldChapterStarted = System.nanoTime()
         val longChapter = cold.chapter(0)
@@ -36,7 +37,7 @@ class TxtKernelBenchmarkTest {
         cold.close()
 
         val warmStarted = System.nanoTime()
-        val warm = StreamingTxtBook(file)
+        val warm = StreamingTxtBook(file, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS })
         val warmOpenMs = elapsedMs(warmStarted)
         try {
             val checkpointStarted = System.nanoTime()
@@ -94,6 +95,7 @@ class TxtKernelBenchmarkTest {
                 maxChapterBytes = 720L * 1024L,
                 preloadRadius = 0,
             ),
+            chapterCharLimit = { Limits.MAX_CHAPTER_CHARS },
         )
         var hits = 0
         var misses = 0
@@ -128,7 +130,7 @@ class TxtKernelBenchmarkTest {
         val preloadStarted = System.nanoTime()
         var preloadHits = 0
         var preloadMisses = 0
-        StreamingTxtBook(file).use { preloadBook ->
+        StreamingTxtBook(file, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS }).use { preloadBook ->
             for (index in 1 until 160) {
                 if (preloadBook.cachedKeys().contains(index)) preloadHits++ else preloadMisses++
                 preloadBook.onReadingChapter(index)

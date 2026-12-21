@@ -295,6 +295,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
             T_HAPTIC_STRENGTH -> Step.HAPTIC_STRENGTH
             T_CROWN -> Step.CROWN
             T_TOUCH -> Step.TOUCH
+            T_TXT_CHAPTER_LIMIT -> Step.TXT_CHAPTER_LIMIT
             else -> return
         }
         model.step(setting, dir)
@@ -350,6 +351,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
         const val T_CROWN = SettingsCardSpec.T_CROWN
         const val T_TOUCH = SettingsCardSpec.T_TOUCH
         const val T_CROWN_REVERSE = SettingsCardSpec.T_CROWN_REVERSE
+        const val T_TXT_CHAPTER_LIMIT = SettingsCardSpec.T_TXT_CHAPTER_LIMIT
         const val PREVIEW_TEXT = "春江潮水连海平\n海上明月共潮生\n滟滟随波千万里"
         val MODES = intArrayOf(-1, 30, 70, 100)
         val MODE_LABELS = arrayOf("系统", "30%", "70%", "100%")

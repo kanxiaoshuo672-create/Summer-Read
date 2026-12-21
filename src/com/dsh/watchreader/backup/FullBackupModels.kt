@@ -387,4 +387,5 @@ internal object SettingsKeys {
     const val CROWN_SENSITIVITY = ReadingPreferenceKeys.CROWN_SENSITIVITY
     const val CROWN_REVERSED = ReadingPreferenceKeys.CROWN_REVERSED
     const val TOUCH_SENSITIVITY = ReadingPreferenceKeys.TOUCH_SENSITIVITY
+    const val TXT_CHAPTER_LIMIT = ReadingPreferenceKeys.TXT_CHAPTER_LIMIT
 }

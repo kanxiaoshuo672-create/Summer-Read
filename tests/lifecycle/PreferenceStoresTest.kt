@@ -268,6 +268,28 @@ class PreferenceStoresTest {
         assertEquals(listOf(100), stores.bookmarks.list("a.txt").map { it.offset })
     }
 
+
+    @Test
+    fun txtChapterLimitDefaultsClampsPersistsAndRestores() {
+        assertEquals(8000, stores.settings.read().txtChapterLimit)
+
+        stores.settings.setTxtChapterLimit(500)
+        assertEquals(1000, stores.settings.read().txtChapterLimit)
+        stores.settings.setTxtChapterLimit(9000)
+        assertEquals(8000, stores.settings.read().txtChapterLimit)
+        stores.settings.setTxtChapterLimit(3500)
+        assertEquals(3500, stores.settings.read().txtChapterLimit)
+
+        val backup = stores.settings.backupValues()
+        assertEquals(3500, backup[ReadingPreferenceKeys.TXT_CHAPTER_LIMIT])
+        val high = stores.settings.prepareRestore(mapOf(ReadingPreferenceKeys.TXT_CHAPTER_LIMIT to 12000))
+        assertEquals(8000, high.puts[ReadingPreferenceKeys.TXT_CHAPTER_LIMIT])
+        assertTrue(high.warnings.isNotEmpty())
+        val wrongType = stores.settings.prepareRestore(mapOf(ReadingPreferenceKeys.TXT_CHAPTER_LIMIT to "3500"))
+        assertFalse(wrongType.puts.containsKey(ReadingPreferenceKeys.TXT_CHAPTER_LIMIT))
+        assertTrue(wrongType.warnings.isNotEmpty())
+    }
+
     @Test
     fun settingsMigrateAutoSpeedAndLegacyUiScale() {
         val legacy = FakeSharedPreferences(mapOf("autospeed" to 3, "uiscale" to 150))

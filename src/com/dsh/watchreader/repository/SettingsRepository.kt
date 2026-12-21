@@ -22,6 +22,7 @@ internal data class ReadingSettings(
     val crownSensitivity: Int,
     val crownDirectionReversed: Boolean,
     val touchSensitivity: Int,
+    val txtChapterLimit: Int = SettingsDataStore.TXT_CHAPTER_DEFAULT,
 ) {
     val touchGain get() = touchSensitivity / 100f
 
@@ -41,7 +42,7 @@ internal class SettingsRepository private constructor(context: Context) : Reader
             value.fontSize, value.lineSpacing, value.theme, value.dpi, value.fontFace,
             value.cleanText, value.pureReading, value.brightness, value.tapToPage, value.hapticsEnabled,
             value.hapticStrength, value.autoSpeed, value.crownSensitivity,
-            value.crownDirectionReversed, value.touchSensitivity,
+            value.crownDirectionReversed, value.touchSensitivity, value.txtChapterLimit,
         )
     }
 
@@ -69,6 +70,7 @@ internal class SettingsRepository private constructor(context: Context) : Reader
     fun adjustCrownSensitivity(direction: Int) = change { data.adjustCrownSensitivity(direction) }
     fun setCrownDirectionReversed(value: Boolean) = change { data.setCrownDirectionReversed(value) }
     fun adjustTouchSensitivity(direction: Int) = change { data.adjustTouchSensitivity(direction) }
+    fun setTxtChapterLimit(value: Int) = change { data.setTxtChapterLimit(value) }
 
     /** 全量备份恢复写入设置后刷新内存状态；不重新构造单例。 */
     fun refreshFromStore() {

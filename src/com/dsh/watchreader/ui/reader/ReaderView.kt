@@ -67,6 +67,7 @@ internal class ReaderView(
     private var fontFace = 0
     private var cleanText = false
     private var pureReading = false
+    private var txtChapterLimit = 0
     /** 当前缩放下 1dp 的像素数；绘制路径每帧都用，不能每次都查设置。 */
     private var unit = 1f
 
@@ -202,6 +203,7 @@ internal class ReaderView(
         fontFace = preferences.fontFace
         cleanText = preferences.cleanText
         pureReading = preferences.pureReading
+        txtChapterLimit = preferences.txtChapterLimit
         unit = Ui.unit(context)
         nextTextPx = Ui.sp(context, 12f)
     }
@@ -233,7 +235,8 @@ internal class ReaderView(
             uiDpi != preferences.dpi ||
             fontFace != preferences.fontFace ||
             cleanText != preferences.cleanText ||
-            pureReading != preferences.pureReading
+            pureReading != preferences.pureReading ||
+            txtChapterLimit != preferences.txtChapterLimit
         if (changed) {
             saveNow()
             reloadPrefs()

@@ -3,10 +3,13 @@ package com.dsh.watchreader.reading.txt
 import android.graphics.Bitmap
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Chapter
+import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.engine.PositionMapper
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.CancellationException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /** 阅读引擎在“真正排版阅读”时发出的章节提示；搜索不会触发预加载。 */
 internal interface TxtReadingHint {
@@ -22,6 +25,7 @@ internal interface TxtReadingHint {
 internal class StreamingTxtBook @JvmOverloads constructor(
     private val file: File,
     private val cacheConfig: TxtCacheConfig = TxtCacheConfig(),
+    private val chapterCharLimit: () -> Int = { Limits.TXT_CHAPTER_CHARS_DEFAULT },
 ) : Book, TxtReadingHint, Closeable {
     private val closed = AtomicBoolean(false)
     private val artifacts = TxtArtifactStore.load(file)
@@ -29,6 +33,8 @@ internal class StreamingTxtBook @JvmOverloads constructor(
     private val store = TxtNormalizedStore(artifacts.body, index)
     private val reader = TxtChapterReader(store)
     private val cache = TxtChapterCache(cacheConfig)
+    private val appliedChapterLimit = AtomicInteger(Int.MIN_VALUE)
+    private val chapterLimitLock = Any()
     private val title = file.name.let { name ->
         val extension = name.lastIndexOf('.')
         if (extension > 0) name.substring(0, extension) else name
@@ -50,7 +56,19 @@ internal class StreamingTxtBook @JvmOverloads constructor(
     override fun chapter(index: Int): Chapter {
         check(!closed.get()) { "TXT book already closed" }
         val clamped = index.coerceIn(0, chapterCount() - 1)
-        return cache.get(clamped) { reader.read(clamped) }
+        while (true) {
+            val limit = resolveChapterLimit()
+            val chapter = try {
+                cache.get(clamped) { reader.read(clamped, limit) }
+            } catch (cancelled: CancellationException) {
+                // 阈值变化会清空 SingleFlight；这不是调用方取消，重新按新阈值读取。
+                if (Thread.currentThread().isInterrupted) throw cancelled
+                continue
+            }
+            // 设置变化可能发生在前台读取或后台预加载进行中；确认本次结果仍是
+            // 当前阈值下产生，避免把上一个阈值的缓存条目交回排版层。
+            if (resolveChapterLimit() == limit) return chapter
+        }
     }
 
     override fun image(path: String?, targetWidth: Int): Bitmap? = null
@@ -76,6 +94,7 @@ internal class StreamingTxtBook @JvmOverloads constructor(
     override fun onReadingChapter(index: Int) {
         if (closed.get() || this.index.chapters.isEmpty()) return
         val clamped = index.coerceIn(this.index.chapters.indices)
+        val limit = resolveChapterLimit()
         cache.markCurrent(clamped)
         val keys = ArrayList<Int>()
         for (distance in 1..cacheConfig.preloadRadius) {
@@ -84,7 +103,7 @@ internal class StreamingTxtBook @JvmOverloads constructor(
         }
         if (keys.isEmpty()) return
         try {
-            cache.prefetch(keys, ::fitsCache) { reader.read(it) }
+            cache.prefetch(keys, ::fitsCache) { reader.read(it, limit) }
         } catch (_: Exception) {
             // 后台预加载失败不能影响当前章节读取。
         } catch (_: OutOfMemoryError) {
@@ -112,6 +131,22 @@ internal class StreamingTxtBook @JvmOverloads constructor(
 
     internal fun readChapterChars(chapterIndex: Int, offset: Int, maxChars: Int): String =
         store.readChapterChars(chapterIndex, offset, maxChars)
+
+    /**
+     * 取当前设置阈值；变化时清空旧阈值下的章节缓存和预加载。返回本次读取应使用
+     * 的阈值，调用方读取完成后还会再确认一次。
+     */
+    private fun resolveChapterLimit(): Int {
+        val requested = chapterCharLimit().coerceIn(1, Limits.MAX_CHAPTER_CHARS)
+        if (requested == appliedChapterLimit.get()) return requested
+        synchronized(chapterLimitLock) {
+            if (requested != appliedChapterLimit.get()) {
+                appliedChapterLimit.set(requested)
+                cache.clear()
+            }
+        }
+        return requested
+    }
 
     /**
      * 预加载前的粗筛。索引只记录可见字数，不记录 Block 数；这里按至少一个 Block

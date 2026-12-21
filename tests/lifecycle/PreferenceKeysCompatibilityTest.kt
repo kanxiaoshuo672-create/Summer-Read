@@ -21,6 +21,7 @@ class PreferenceKeysCompatibilityTest {
         assertEquals("crownSensitivity", ReadingPreferenceKeys.CROWN_SENSITIVITY)
         assertEquals("crownDirectionReversed", ReadingPreferenceKeys.CROWN_REVERSED)
         assertEquals("touchSensitivity", ReadingPreferenceKeys.TOUCH_SENSITIVITY)
+        assertEquals("txtChapterLimit", ReadingPreferenceKeys.TXT_CHAPTER_LIMIT)
         assertEquals("dpi", ReadingPreferenceKeys.DPI)
         assertEquals("uiscale", ReadingPreferenceKeys.LEGACY_UI_SCALE)
         assertEquals("bright", ReadingPreferenceKeys.BRIGHTNESS)

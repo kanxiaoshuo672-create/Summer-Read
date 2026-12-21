@@ -1,6 +1,7 @@
 package com.dsh.watchreader
 
 import com.dsh.watchreader.data.Limits
+import com.dsh.watchreader.engine.ReadingEngine
 import com.dsh.watchreader.reading.TxtBlockReader
 import com.dsh.watchreader.reading.TxtBook
 import com.dsh.watchreader.reading.txt.StreamingTxtBook
@@ -124,7 +125,7 @@ class TxtKernelOptimizationTest {
         val file = files.newFile("block-limit.txt")
         file.writeText(text, Charsets.UTF_8)
         val legacy = TxtBook(file)
-        StreamingTxtBook(file).use { streaming ->
+        StreamingTxtBook(file, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS }).use { streaming ->
             try {
                 val old = legacy.chapter(0)
                 val fresh = streaming.chapter(0)
@@ -140,6 +141,57 @@ class TxtKernelOptimizationTest {
     }
 
 
+
+
+    @Test
+    fun defaultTxtTruncationIsEightThousandChars() {
+        val file = files.newFile("default-limit.txt")
+        file.writeText("第一章\n" + "字".repeat(12_000), Charsets.UTF_8)
+        StreamingTxtBook(file).use { book ->
+            val chapter = book.chapter(0)
+            assertEquals(Limits.TXT_CHAPTER_CHARS_DEFAULT, chapter.chars)
+            assertEquals(TxtBlockReader.TOO_LONG, chapter.error)
+        }
+    }
+
+    @Test
+    fun changingTxtTruncationLimitInvalidatesOldChapterCache() {
+        val file = files.newFile("live-limit.txt")
+        file.writeText("第一章\n" + "字".repeat(20_000), Charsets.UTF_8)
+        val limit = AtomicInteger(1_000)
+        StreamingTxtBook(file, chapterCharLimit = { limit.get() }).use { book ->
+            val first = book.chapter(0)
+            assertEquals(1_000, first.chars)
+            assertEquals(TxtBlockReader.TOO_LONG, first.error)
+            assertTrue(book.cachedKeys().contains(0))
+
+            limit.set(5_000)
+            val second = book.chapter(0)
+            assertEquals(5_000, second.chars)
+            assertEquals(TxtBlockReader.TOO_LONG, second.error)
+            assertTrue(book.cachedKeys().contains(0))
+
+            limit.set(8_000)
+            val third = book.chapter(0)
+            assertEquals(8_000, third.chars)
+            assertEquals(TxtBlockReader.TOO_LONG, third.error)
+            assertEquals(1_000, first.chars)
+        }
+    }
+
+    @Test
+    fun readingEnginePassesConfiguredLimitToTxtBook() {
+        val file = files.newFile("engine-limit.txt")
+        file.writeText("第一章\n" + "字".repeat(8_000), Charsets.UTF_8)
+        val book = ReadingEngine.open(file, chapterCharLimit = { 1_200 })
+        try {
+            val chapter = book.chapter(0)
+            assertEquals(1_200, chapter.chars)
+            assertEquals(TxtBlockReader.TOO_LONG, chapter.error)
+        } finally {
+            book.close()
+        }
+    }
 
     @Test
     fun utf8CounterMatchesWriterForUnpairedSurrogates() {
@@ -175,14 +227,14 @@ class TxtKernelOptimizationTest {
         val legacyEof = TxtBook(eofFile)
         val legacyBlank = TxtBook(blankLineFile)
         try {
-            StreamingTxtBook(eofFile).use { book ->
+            StreamingTxtBook(eofFile, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS }).use { book ->
                 val chapter = book.chapter(0)
                 assertEquals(Limits.MAX_CHAPTER_CHARS, chapter.chars)
                 assertEquals(null, chapter.error)
                 assertEquals(body.length, chapter.blocks.last().text!!.length)
                 assertEquals(legacyEof.chapter(0).chars, chapter.chars)
             }
-            StreamingTxtBook(blankLineFile).use { book ->
+            StreamingTxtBook(blankLineFile, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS }).use { book ->
                 val chapter = book.chapter(0)
                 assertEquals(Limits.MAX_CHAPTER_CHARS, chapter.chars)
                 assertEquals(TxtBlockReader.TOO_LONG, chapter.error)

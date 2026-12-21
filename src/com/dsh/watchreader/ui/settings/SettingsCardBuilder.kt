@@ -34,9 +34,11 @@ internal data class SettingsCardSpec(
         const val T_CROWN = 17
         const val T_TOUCH = 18
         const val T_CROWN_REVERSE = 19
+        const val T_TXT_CHAPTER_LIMIT = 21
 
         fun isStep(type: Int): Boolean = when (type) {
-            T_SIZE, T_BRIGHT, T_LINE, T_UI, T_HAPTIC_STRENGTH, T_CROWN, T_TOUCH -> true
+            T_SIZE, T_BRIGHT, T_LINE, T_UI, T_HAPTIC_STRENGTH, T_CROWN, T_TOUCH,
+            T_TXT_CHAPTER_LIMIT -> true
             else -> false
         }
 
@@ -107,6 +109,7 @@ internal object SettingsCardBuilder {
         row(SettingsCardSpec.T_TAP, toggleH)
         row(SettingsCardSpec.T_CLEAN, toggleH)
         row(SettingsCardSpec.T_PURE_READING, toggleH)
+        row(SettingsCardSpec.T_TXT_CHAPTER_LIMIT, stepH)
         row(SettingsCardSpec.T_HAPTIC, toggleH)
         row(SettingsCardSpec.T_HAPTIC_STRENGTH, hapticH)
         row(SettingsCardSpec.T_CROWN, stepH)

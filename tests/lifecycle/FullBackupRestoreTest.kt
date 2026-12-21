@@ -63,6 +63,7 @@ class FullBackupRestoreTest {
             ReadingPreferenceKeys.CROWN_SENSITIVITY to 100,
             ReadingPreferenceKeys.CROWN_REVERSED to false,
             ReadingPreferenceKeys.TOUCH_SENSITIVITY to 100,
+            ReadingPreferenceKeys.TXT_CHAPTER_LIMIT to 6000,
             ReadingPreferenceKeys.TOTAL_SECONDS to 600,
             "${ReadingPreferenceKeys.DAY_PREFIX}$today" to 600,
             "${ReadingPreferenceKeys.BOOK_SECONDS_PREFIX}a.txt" to 300,
@@ -161,6 +162,7 @@ class FullBackupRestoreTest {
         ReadingPreferenceKeys.CROWN_SENSITIVITY to 30,
         ReadingPreferenceKeys.CROWN_REVERSED to true,
         ReadingPreferenceKeys.TOUCH_SENSITIVITY to 60,
+        ReadingPreferenceKeys.TXT_CHAPTER_LIMIT to 7000,
         ReadingPreferenceKeys.TOTAL_SECONDS to 111,
         "${ReadingPreferenceKeys.DAY_PREFIX}$today" to 111,
         "${ReadingPreferenceKeys.BOOK_SECONDS_PREFIX}local.txt" to 111,
@@ -225,7 +227,7 @@ class FullBackupRestoreTest {
         assertEquals(1, snapshot.bookmarks!!.bookmarkCount)
         assertEquals(1, snapshot.progress!!.progressCount)
         assertEquals("a.txt", snapshot.progress!!.lastBookName)
-        assertEquals(15, snapshot.settings!!.count)
+        assertEquals(16, snapshot.settings!!.count)
         assertEquals(listOf("b.epub", "a.txt"), snapshot.shelf!!.order)
         assertEquals(true, snapshot.shelf!!.books.first { it.identity.name == "a.txt" }.pinned)
     }
@@ -243,6 +245,7 @@ class FullBackupRestoreTest {
         assertTrue(File(targetBooks, "b.epub").exists())
         assertEquals(600, env.readerFake.getInt("sec_total", 0))
         assertEquals(18, env.readerFake.getInt("font", 0))
+        assertEquals(6000, env.readerFake.getInt(ReadingPreferenceKeys.TXT_CHAPTER_LIMIT, 0))
         assertTrue(env.readerFake.contains("bm:a.txt"))
         assertEquals(1, env.readerFake.getInt("ch:a.txt", 0))
         assertTrue(env.readerFake.getBoolean("pin:a.txt", false))
@@ -281,7 +284,7 @@ class FullBackupRestoreTest {
         assertTrue(snapshot.stats == null)
         assertTrue(snapshot.bookmarks == null)
         assertTrue(snapshot.progress == null)
-        assertEquals(15, snapshot.settings!!.count)
+        assertEquals(16, snapshot.settings!!.count)
     }
 
     @Test
@@ -344,6 +347,7 @@ class FullBackupRestoreTest {
         val result = restore(env, BackupCategory.SETTINGS)
         assertTrue(result.message, result.ok)
         assertEquals(18, env.readerFake.getInt("font", 0))
+        assertEquals(6000, env.readerFake.getInt(ReadingPreferenceKeys.TXT_CHAPTER_LIMIT, 0))
         assertEquals(111, env.readerFake.getInt("sec_total", 0))
         assertNotNull(env.readerFake.getString("bm:local.txt", null))
         assertEquals(2, env.readerFake.getInt("ch:local.txt", 0))
@@ -424,6 +428,7 @@ class FullBackupRestoreTest {
         val result = env.transaction.execute(parsed, plan)
         assertTrue(result.message, result.ok)
         assertEquals(18, env.readerFake.getInt("font", 0))
+        assertEquals(6000, env.readerFake.getInt(ReadingPreferenceKeys.TXT_CHAPTER_LIMIT, 0))
         assertTrue(env.readerFake.contains("bm:a.txt"))
         assertEquals(111, env.readerFake.getInt("sec_total", 0))
         assertEquals(2, env.readerFake.getInt("ch:local.txt", 0))

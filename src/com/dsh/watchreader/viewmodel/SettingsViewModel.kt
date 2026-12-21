@@ -10,7 +10,7 @@ internal class SettingsViewModel(private val repository: SettingsRepository) : V
     val current get() = state.value
 
     enum class Toggle { TAP, CLEAN, PURE_READING, HAPTICS, REVERSE_CROWN }
-    enum class Step { FONT_SIZE, BRIGHTNESS, LINE_SPACING, DPI, HAPTIC_STRENGTH, CROWN, TOUCH }
+    enum class Step { FONT_SIZE, BRIGHTNESS, LINE_SPACING, DPI, HAPTIC_STRENGTH, CROWN, TOUCH, TXT_CHAPTER_LIMIT }
 
     fun checked(toggle: Toggle): Boolean = when (toggle) {
         Toggle.TAP -> current.tapToPage
@@ -52,6 +52,9 @@ internal class SettingsViewModel(private val repository: SettingsRepository) : V
             Step.HAPTIC_STRENGTH -> repository.setHapticStrength(current.hapticStrength + direction * SettingsDataStore.HAPTIC_STEP)
             Step.CROWN -> adjustCrownSensitivity(direction)
             Step.TOUCH -> repository.adjustTouchSensitivity(direction)
+            Step.TXT_CHAPTER_LIMIT -> repository.setTxtChapterLimit(
+                current.txtChapterLimit + direction * SettingsDataStore.TXT_CHAPTER_STEP,
+            )
         }
     }
 

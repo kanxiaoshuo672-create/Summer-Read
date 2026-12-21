@@ -71,7 +71,7 @@ internal class ReadingViewModel(
     private data class LayoutKey(
         val chapter: Int, val width: Int, val height: Int, val unit: Float,
         val color: Int, val highlight: Int, val fontSize: Float, val typeface: android.graphics.Typeface?,
-        val lineSpacing: Int, val clean: Boolean, val search: SearchHighlight?,
+        val lineSpacing: Int, val clean: Boolean, val search: SearchHighlight?, val txtChapterLimit: Int,
     )
 
     private data class CachedLayout(val key: LayoutKey, val layout: ReaderChapterLayout)
@@ -162,7 +162,7 @@ internal class ReadingViewModel(
         val index = current.chapter
         val hit = search?.takeIf { it.chapter == index }
         val key = LayoutKey(index, width, height, unit, body.color, highlight, body.textSize, body.typeface,
-            lineSpacing, clean, hit)
+            lineSpacing, clean, hit, preferences.txtChapterLimit)
         cachedLayout?.takeIf { it.key == key }?.let {
             publishLayout(key, it.layout, callback)
             return

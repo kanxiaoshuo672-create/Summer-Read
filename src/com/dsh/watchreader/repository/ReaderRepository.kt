@@ -34,6 +34,7 @@ internal class ReaderRepository(
     private val files: BookFiles,
     private val stores: ReaderStores,
     private val auxiliary: AuxiliaryStores,
+    private val settings: ReaderSettings,
 ) {
     val reading: ReadingStateStore = ReadingProgressRepository(
         files, stores.progress, stores.sessions, stores.statistics,
@@ -42,6 +43,7 @@ internal class ReaderRepository(
     val catalog: CatalogRepository = CatalogRepository(
         app, files, reading, stores.shelf, stores.shelfMetadata, auxiliary.wordCounts, bookmarks,
         BookDeletionCleanup(reading, bookmarks, stores.collections, auxiliary.wordCounts, stores.shelf, stores.identities),
+        { settings.current.txtChapterLimit },
     )
     val imports: BookImportStore = BookImportRepository(app, files)
     val collections: ReadingCollectionSource = ReadingCollectionRepository(stores.collections)

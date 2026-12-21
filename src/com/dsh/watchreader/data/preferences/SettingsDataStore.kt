@@ -1,6 +1,7 @@
 package com.dsh.watchreader.data.preferences
 
 import android.content.SharedPreferences
+import com.dsh.watchreader.data.Limits
 
 /** 备份恢复时由 SettingsDataStore 校验后得到的写入集合。 */
 internal data class SettingsRestoreWrite(
@@ -35,6 +36,7 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
         val crownSensitivity: Int,
         val crownDirectionReversed: Boolean,
         val touchSensitivity: Int,
+        val txtChapterLimit: Int,
     )
 
     fun read(): Values = access.read { prefs ->
@@ -58,6 +60,10 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
             crownDirectionReversed = prefs.getBoolean(ReadingPreferenceKeys.CROWN_REVERSED, false),
             touchSensitivity = prefs.getInt(ReadingPreferenceKeys.TOUCH_SENSITIVITY, 100)
                 .coerceIn(TOUCH_MIN, TOUCH_MAX),
+            txtChapterLimit = prefs.getInt(
+                ReadingPreferenceKeys.TXT_CHAPTER_LIMIT,
+                TXT_CHAPTER_DEFAULT,
+            ).coerceIn(TXT_CHAPTER_MIN, TXT_CHAPTER_MAX),
         )
     }
 
@@ -104,6 +110,9 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
         return next
     }
 
+    fun setTxtChapterLimit(value: Int) =
+        putInt(ReadingPreferenceKeys.TXT_CHAPTER_LIMIT, value.coerceIn(TXT_CHAPTER_MIN, TXT_CHAPTER_MAX))
+
     fun fontName(value: Int): String = readingFontName(value)
 
     /**
@@ -146,6 +155,10 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
             ReadingPreferenceKeys.CROWN_REVERSED to bool(ReadingPreferenceKeys.CROWN_REVERSED, false),
             ReadingPreferenceKeys.TOUCH_SENSITIVITY to int(ReadingPreferenceKeys.TOUCH_SENSITIVITY, 100)
                 .coerceIn(TOUCH_MIN, TOUCH_MAX),
+            ReadingPreferenceKeys.TXT_CHAPTER_LIMIT to int(
+                ReadingPreferenceKeys.TXT_CHAPTER_LIMIT,
+                TXT_CHAPTER_DEFAULT,
+            ).coerceIn(TXT_CHAPTER_MIN, TXT_CHAPTER_MAX),
         )
     }
 
@@ -190,6 +203,7 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
         int(ReadingPreferenceKeys.CROWN_SENSITIVITY, CROWN_MIN, CROWN_MAX)
         bool(ReadingPreferenceKeys.CROWN_REVERSED)
         int(ReadingPreferenceKeys.TOUCH_SENSITIVITY, TOUCH_MIN, TOUCH_MAX)
+        int(ReadingPreferenceKeys.TXT_CHAPTER_LIMIT, TXT_CHAPTER_MIN, TXT_CHAPTER_MAX)
         return SettingsRestoreWrite(puts, warnings)
     }
 
@@ -243,6 +257,10 @@ internal class SettingsDataStore(private val access: PreferenceAccess) {
         const val TOUCH_MIN = 50
         const val TOUCH_MAX = 200
         const val TOUCH_STEP = 10
+        const val TXT_CHAPTER_MIN = Limits.TXT_CHAPTER_CHARS_MIN
+        const val TXT_CHAPTER_MAX = Limits.TXT_CHAPTER_CHARS_MAX
+        const val TXT_CHAPTER_DEFAULT = Limits.TXT_CHAPTER_CHARS_DEFAULT
+        const val TXT_CHAPTER_STEP = Limits.TXT_CHAPTER_CHARS_STEP
 
         private const val AUTO_SPEED_DEFAULT = 120
         private const val CROWN_MIN = 10
