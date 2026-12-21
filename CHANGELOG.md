@@ -14,7 +14,8 @@
 ### 测试
 
 - Host 主模块 **591/591**、btcore **102/102**、phone **5/5** 通过；新增 5 个用例，覆盖截断默认值、1,000–8,000 范围夹紧、偏好持久化/备份恢复、设置卡片文案与几何、实时阈值切换清缓存、`ReadingEngine` 传参。
-- `tools/ci.sh --quick` 通过：legacy facade、架构、样式、Android Lint、三模块 Host 测试、AndroidTest 编译和未签名 Release/R8 构建；正式签名 APK 未重新生成。
+- `tools/ci.sh --quick` 通过：legacy facade、架构、样式、Android Lint、三模块 Host 测试、AndroidTest 编译和未签名 Release/R8 构建。
+- 已按当前仍为 `9.5.1`（versionCode 106）的版本重新构建标准包和 fsc 包；因未升版本号，新包会覆盖旧的同名文件。标准包 SHA-256：`cb03b66c872732fd4817a57d90bdcb574db1177ffb302139053a1af7b7bdf798`；fsc 包 SHA-256：`a556479309242eb884d2109e82d1b3969bc2ecd898408b8de2aab677f86db515`。正式发布前应先另行升级版本号。
 
 ## 9.5.1 — 2026-12-21
 
