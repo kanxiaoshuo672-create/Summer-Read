@@ -8,6 +8,8 @@
 
 `BookLease` 让读取和关闭使用同一把互斥锁。阅读页持有一个租约，搜索和字数统计通过同一租约复用当前书；一次性路径使用 `use()`，关闭会等待正在进行的读取结束，避免在排版或搜索过程中释放底层资源。
 
+`Book` 的展示章节数/标题与读取入口可以多于物理章节（TXT 长章分段）；`canonicalChapterCount`、`canonicalChapterTitle`、`canonicalChapterChars` 和 `toCanonicalPosition` / `toDisplayPosition` 负责在展示坐标与规范坐标之间换算。EPUB 的默认实现一一对应。
+
 ## TXT
 
 ### 编码和加载
@@ -25,13 +27,15 @@
 
 索引器会对缩进、标题长度、句末/句中标点和叙述性后续文本做保守过滤，避免把“第一章讲述了……”这类正文误判为标题。识别不到标题时按固定段回退，并避免把 UTF-16 代理对切在两章中间。索引按顺序记录标题、字节范围、UTF-16 字符范围、源字符范围和可见字数；64K 字符检查点支持章节内任意字符偏移分块读取。
 
-章节读取只打开索引给出的字节区间，不会从文件开头重复扫描；TXT 默认在 8,000 字处截断，设置页可在 1,000–8,000 字间调整，修改后清除旧阈值缓存并触发当前章节重排，底层仍保留 2,000,000 字符与 20,000 个 Block 保护。有界 LRU 默认最多 3 章、单章约 720 KiB、总量约 2 MiB，当前阅读章节不参与淘汰，章节超限时不缓存；相邻章节由单线程后台预加载。同一章节的并发请求合并为一次读取，搜索不会触发当前章节/预加载提示。
+章节读取只打开索引给出的字节区间，不会从文件开头重复扫描；TXT 默认每 8,000 个可见字符拆成一段展示章节，设置页可在 1,000–8,000 字间调整，修改后清除旧阈值缓存和段起点表并触发当前章节重排。第一个分段保留原标题，后续段追加“第二段/第三段……”；分段只改变展示，不修改物理索引。底层仍保留 2,000,000 字符与 20,000 个 Block 保护，但单段读取不再把用户阈值当作错误。有界 LRU 默认最多 3 章、单章约 720 KiB、总量约 2 MiB，当前阅读章节不参与淘汰，章节超限时不缓存；相邻章节由单线程后台预加载。同一章节的并发请求合并为一次读取，搜索不会触发当前章节/预加载提示。
 
-TXT 目录是扁平的章节列表，没有“卷 → 章”两级结构。章节识别规则变化会影响旧数据的章节下标。阅读进度会尝试按保存的章节标题在当前位置附近 ±4 章内重定位；书签仍按原章节和字符偏移读取，不会自动重算章节号。
+阅读位置和书签持久化的是物理章节下标与整章可见偏移（规范坐标），TOC、上一章/下一章、阅读菜单和搜索使用展示分段下标。阈值变化时，`ReaderView` 先按旧阈值把当前偏移换算为规范坐标，再按新阈值映射到对应分段，同时换算书签返回位置。
+
+TXT 目录是扁平的章节列表，没有“卷 → 章”两级结构；展示目录会列出当前阈值拆出的分段，第一段保留物理章节标题，后续段追加“第N段”。章节识别规则变化会影响物理章节下标。阅读进度按规范章节标题在当前位置附近 ±4 章内尝试重定位；书签按规范章节和整章偏移读取，不随分段阈值变化重新编号。
 
 ### 内容与搜索
 
-TXT 单章达到用户设置的字数（默认 8,000，范围 1,000–8,000）时截断，EPUB 单章超过 2,000,000 字符或两者超过 20,000 个内容块时截断，并在章节末尾给出提示。搜索不建立全文索引，每次通过 `Book.chapter()` 扫描当前书的可见文本，结果上限 200 条；搜索和排版使用同一套 UTF-16 字符坐标。`StreamingTxtBook` 直接把 `charCount` 存在索引中，不再为了字数统计重新扫描全文。
+TXT 超过用户分段阈值（默认 8,000，范围 1,000–8,000）的章节会拆成连续分段，整章内容可继续阅读，不再以“已截断”结束；EPUB 单章超过 2,000,000 字符或两者超过 20,000 个内容块时截断，并在章节末尾给出提示。搜索不建立全文索引，每次通过 `Book.chapter()` 扫描当前书的可见文本，结果上限 200 条，TXT 按展示分段逐段扫描（跨分段边界的连续词不会命中）；搜索和排版使用同一套 UTF-16 字符坐标。`StreamingTxtBook` 直接把 `charCount` 存在索引中，不再为了字数统计重新扫描全文。
 
 ## EPUB
 
@@ -64,7 +68,7 @@ TXT 单章达到用户设置的字数（默认 8,000，范围 1,000–8,000）�
 
 - 引擎入口：[ReadingEngine.kt](../../src/com/dsh/watchreader/engine/ReadingEngine.kt)
 - 统一模型：[Book.kt](../../src/com/dsh/watchreader/Book.kt)
-- TXT 流式内核：[StreamingTxtBook.kt](../../src/com/dsh/watchreader/reading/txt/StreamingTxtBook.kt)、[TxtNormalizer.kt](../../src/com/dsh/watchreader/reading/txt/TxtNormalizer.kt)、[TxtChapterReader.kt](../../src/com/dsh/watchreader/reading/txt/TxtChapterReader.kt)、[TxtChapterCache.kt](../../src/com/dsh/watchreader/reading/txt/TxtChapterCache.kt)；样式规则仍复用 [TxtChapterRules.kt](../../src/com/dsh/watchreader/reading/TxtChapterRules.kt)
+- TXT 流式内核：[StreamingTxtBook.kt](../../src/com/dsh/watchreader/reading/txt/StreamingTxtBook.kt)、[TxtNormalizer.kt](../../src/com/dsh/watchreader/reading/txt/TxtNormalizer.kt)、[TxtChapterReader.kt](../../src/com/dsh/watchreader/reading/txt/TxtChapterReader.kt)、[TxtChapterCache.kt](../../src/com/dsh/watchreader/reading/txt/TxtChapterCache.kt)、[TxtChapterSections.kt](../../src/com/dsh/watchreader/reading/txt/TxtChapterSections.kt)、[TxtPartBounds.kt](../../src/com/dsh/watchreader/reading/txt/TxtPartBounds.kt)；样式规则仍复用 [TxtChapterRules.kt](../../src/com/dsh/watchreader/reading/TxtChapterRules.kt)
 - TXT 旧实现（保留对照）：[TxtBook.kt](../../src/com/dsh/watchreader/reading/TxtBook.kt)、[TxtEncoding.kt](../../src/com/dsh/watchreader/reading/TxtEncoding.kt)
 - EPUB：[EpubBook.kt](../../src/com/dsh/watchreader/epub/EpubBook.kt)、[EpubCssParser.kt](../../src/com/dsh/watchreader/epub/EpubCssParser.kt)、[EpubContentParser.kt](../../src/com/dsh/watchreader/epub/EpubContentParser.kt)
 - 排版：[ReaderChapterLayout.kt](../../src/com/dsh/watchreader/engine/ReaderChapterLayout.kt)、[ChineseTypography.kt](../../src/com/dsh/watchreader/engine/ChineseTypography.kt)

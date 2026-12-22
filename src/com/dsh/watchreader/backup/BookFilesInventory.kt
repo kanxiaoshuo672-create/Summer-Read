@@ -34,7 +34,7 @@ internal class BookFilesInventory(private val files: BookFileAccess) : LocalBook
     override fun chapterCount(name: String): Int? {
         if (chapterCounts.containsKey(name)) return chapterCounts[name]
         val result = try {
-            open(name)?.chapterCount()
+            open(name)?.canonicalChapterCount()
         } catch (_: Exception) {
             null
         }
@@ -44,7 +44,11 @@ internal class BookFilesInventory(private val files: BookFileAccess) : LocalBook
 
     override fun chapterLength(name: String, chapter: Int): Int? = try {
         val book = open(name) ?: return null
-        if (chapter < 0 || chapter >= book.chapterCount()) null else book.chapter(chapter).chars
+        if (chapter < 0 || chapter >= book.canonicalChapterCount()) {
+            null
+        } else {
+            book.canonicalChapterChars(chapter)
+        }
     } catch (_: Exception) {
         null
     }

@@ -8,6 +8,7 @@ import com.dsh.watchreader.data.preferences.FakeSharedPreferences
 import com.dsh.watchreader.data.preferences.PreferenceFiles
 import com.dsh.watchreader.data.preferences.ReaderStores
 import com.dsh.watchreader.reading.ReaderSessionCoordinator
+import com.dsh.watchreader.reading.txt.StreamingTxtBook
 import com.dsh.watchreader.reading.ReadingSessionClock
 import com.dsh.watchreader.reading.ReadingSessionRegistry
 import com.dsh.watchreader.repository.BookmarkStore
@@ -21,7 +22,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
@@ -35,6 +38,7 @@ import java.util.concurrent.atomic.AtomicInteger
  * 用可控的阻塞读取覆盖。
  */
 class ReadingViewModelTest {
+    @get:Rule val files = TemporaryFolder()
     private val events = Collections.synchronizedList(mutableListOf<String>())
     private lateinit var reading: FakeReading
     private lateinit var settings: FakeSettings
@@ -103,6 +107,85 @@ class ReadingViewModelTest {
         assertTrue(awaitClosed())
         runBlocking { model.releaseBook().join() }
         assertEquals(1, book.closeCount.get())
+    }
+
+    @Test
+    fun savedPhysicalProgressRestoresIntoSecondSegmentAndSavesCanonicalCoordinates() {
+        val file = files.newFile("segmented-restore.txt")
+        file.writeText("第一章\n" + "字".repeat(10_000), Charsets.UTF_8)
+        val limit = AtomicInteger(8_000)
+        val sectionedBook = StreamingTxtBook(file, chapterCharLimit = { limit.get() })
+        val sectionReading = FakeReading(ReadingProgress(0, 8_050, 0, "第一章", 0L))
+        val bookmarks = FakeBookmarks()
+        val sectionOwner = ReaderModelStore()
+        val sectionModel = sectionOwner.model {
+            ReadingViewModel(
+                sectionReading,
+                bookmarks,
+                settings,
+                sectionedBook,
+                -1,
+                0,
+                newSession(file.name),
+            )
+        }
+        try {
+            assertEquals(1, sectionModel.current.chapter)
+            assertEquals(50, sectionModel.current.offset)
+
+            sectionModel.saveDurable(60)
+            assertEquals("save:0:8060:true", events.last())
+            assertEquals("第一章", sectionReading.titles.last())
+
+            assertTrue(sectionModel.addBookmark(70, "摘录"))
+            val bookmark = bookmarks.added.single()
+            assertEquals(0, bookmark.chapter)
+            assertEquals(8_070, bookmark.offset)
+            assertEquals("第一章 第二段", bookmark.title)
+
+            assertEquals(70, sectionModel.visitBookmark(0, 8_070))
+            assertEquals(1, sectionModel.current.chapter)
+        } finally {
+            sectionOwner.clear()
+            runBlocking { sectionModel.releaseBook().join() }
+        }
+    }
+
+    @Test
+    fun limitChangeKeepsCanonicalPositionAndRemapsBookmarkOrigin() {
+        val file = files.newFile("segmented-remap.txt")
+        file.writeText("第一章\n" + "字".repeat(10_000), Charsets.UTF_8)
+        val limit = AtomicInteger(8_000)
+        val sectionedBook = StreamingTxtBook(file, chapterCharLimit = { limit.get() })
+        val sectionReading = FakeReading(ReadingProgress(0, 5_000, 0, "第一章", 0L))
+        val sectionOwner = ReaderModelStore()
+        val sectionModel = sectionOwner.model {
+            ReadingViewModel(
+                sectionReading,
+                FakeBookmarks(),
+                settings,
+                sectionedBook,
+                0,
+                8_050,
+                newSession(file.name),
+            )
+        }
+        try {
+            assertEquals(1, sectionModel.current.chapter)
+            assertEquals(50, sectionModel.current.offset)
+
+            limit.set(1_000)
+            assertEquals(50, sectionModel.remapForLimit(50, 8_000, 1_000))
+            assertEquals(8, sectionModel.current.chapter)
+            assertEquals(50, sectionModel.current.offset)
+
+            // 打开书签时的返回位置也随阈值换算，而不是留在旧分段。
+            assertEquals(0, sectionModel.restoreOrigin())
+            assertEquals(5, sectionModel.current.chapter)
+        } finally {
+            sectionOwner.clear()
+            runBlocking { sectionModel.releaseBook().join() }
+        }
     }
 
     @Test
@@ -199,6 +282,16 @@ class ReadingViewModelTest {
         assertEquals(1, noJumpBook.closeCount.get())
     }
 
+    private fun newSession(bookName: String): ReaderSessionCoordinator {
+        val stores = ReaderStores.withAccess(PreferenceFiles.of(FakeSharedPreferences()))
+        return ReaderSessionCoordinator(
+            bookName,
+            stores.statistics,
+            stores.sessions,
+            ReadingSessionClock({ 1_000L }, { 1_000L }),
+        )
+    }
+
     private fun awaitClosed(target: FakeBook = book): Boolean {
         val deadline = System.currentTimeMillis() + 5_000
         while (!target.closed.get() && System.currentTimeMillis() < deadline) Thread.sleep(5)
@@ -231,6 +324,7 @@ class ReadingViewModelTest {
         private val progress: ReadingProgress = ReadingProgress(0, 0, 0, "", 0L),
     ) : ReadingStateStore {
         val percents = Collections.synchronizedList(mutableListOf<Int>())
+        val titles = Collections.synchronizedList(mutableListOf<String?>())
         override fun resumeBook(): String? = null
         override fun clearResume(name: String) = Unit
         override fun progress(name: String): ReadingProgress = progress
@@ -244,17 +338,25 @@ class ReadingViewModelTest {
         ): Boolean {
             events.add("save:$chapter:$offset:$durable")
             percents.add(percent)
+            titles.add(title)
             return true
         }
         override fun bookSeconds(name: String) = 0
     }
 
     private class FakeBookmarks : BookmarkStore {
-        override fun bookmarks(name: String): List<Bookmark> = emptyList()
-        override fun hasBookmark(name: String, chapter: Int, offset: Int) = false
-        override fun addBookmark(name: String, bookmark: Bookmark) = true
-        override fun removeBookmark(name: String, chapter: Int, offset: Int) = Unit
-        override fun clearBookmarks(name: String) = Unit
+        val added = mutableListOf<Bookmark>()
+        override fun bookmarks(name: String): List<Bookmark> = added.toList()
+        override fun hasBookmark(name: String, chapter: Int, offset: Int) =
+            added.any { it.chapter == chapter && kotlin.math.abs(it.offset - offset) <= 20 }
+        override fun addBookmark(name: String, bookmark: Bookmark): Boolean {
+            added.add(bookmark)
+            return true
+        }
+        override fun removeBookmark(name: String, chapter: Int, offset: Int) {
+            added.removeAll { it.chapter == chapter && it.offset == offset }
+        }
+        override fun clearBookmarks(name: String) = added.clear()
     }
 
     private class FakeSettings : ReaderSettings {

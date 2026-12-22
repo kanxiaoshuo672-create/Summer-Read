@@ -143,14 +143,18 @@ class TxtCacheAndFallbackTest {
         val legacyGiant = com.dsh.watchreader.reading.TxtBook(giant)
         StreamingTxtBook(giant, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS }).use { book ->
             try {
+                assertEquals(2, book.chapterCount())
                 val chapter = book.chapter(0)
                 val old = legacyGiant.chapter(0)
                 assertEquals(Limits.MAX_CHAPTER_CHARS, chapter.chars)
-                assertEquals("本章内容超过阅读器上限，已截断", chapter.error)
+                assertEquals(null, chapter.error)
                 assertEquals(old.chars, chapter.chars)
-                assertEquals(old.error, chapter.error)
                 assertEquals(old.blocks.map { it.text }, chapter.blocks.map { it.text })
                 assertEquals("字".repeat(Limits.MAX_CHAPTER_CHARS - 3), chapter.blocks.last().text)
+                val rest = book.chapter(1)
+                assertEquals(1_003, rest.chars)
+                assertEquals("第一章 第二段", rest.title)
+                assertEquals(null, rest.error)
             } finally {
                 legacyGiant.close()
             }

@@ -94,9 +94,9 @@ flowchart TB
 
 ### 阅读引擎
 
-`Book` 是 TXT/EPUB 的统一接口，提供标题、作者、章节数、章节读取、图片解码、进度映射和关闭。`Chapter` 保存标题、字符数、权重、块列表和章节级错误；`Block` 表示正文、标题、图片、分隔线、章节导航卡片、全书结束和错误提示。
+`Book` 是 TXT/EPUB 的统一接口，提供标题、作者、章节数、章节读取、图片解码、进度映射和关闭。展示章节可以多于物理章节（TXT 长章按阈值分段），`canonicalChapterCount` / `canonicalChapterTitle` / `canonicalChapterChars` 与 `toCanonicalPosition` / `toDisplayPosition` 让进度、书签和备份继续使用物理章节坐标。`Chapter` 保存标题、字符数、权重、块列表和章节级错误；`Block` 表示正文、标题、图片、分隔线、章节导航卡片、全书结束和错误提示。
 
-- **TXT**：`StreamingTxtBook` 通过 `TxtStreamEncoding` 做流式编码探测，`TxtNormalizer` 把源文件写成规范化 UTF-8/LF 缓存并同时建立章节索引；章节按索引字节范围由 `TxtChapterReader` 读取，`TxtChapterCache` 提供有界 LRU、并发合并和相邻章节预加载。`ReadingEngine` 读取章节时复制块并计算图片预算；旧 `TxtBook` 仍保留用于对照；如需回退，可由 `ReadingEngine.open()` 切回。
+- **TXT**：`StreamingTxtBook` 通过 `TxtStreamEncoding` 做流式编码探测，`TxtNormalizer` 把源文件写成规范化 UTF-8/LF 缓存并同时建立章节索引；章节按索引字节范围由 `TxtChapterReader` 读取，`TxtChapterCache` 提供有界 LRU、并发合并和相邻章节预加载。`TxtChapterSections` 按用户阈值把长章节映射为连续展示分段，`TxtPartBoundsBuilder` 在首次读取后续段时建立段起点表。`ReadingEngine` 读取章节时复制块并计算图片预算；旧 `TxtBook` 仍保留用于对照；如需回退，可由 `ReadingEngine.open()` 切回。
 - **EPUB**：`EpubBook` 组装 `EpubArchive`、`EpubPackageParser`、`EpubNavigation`、`EpubContentParser`、`EpubCssParser`、`EpubStyleResolver` 和 `EpubImageLoader`。它按 spine 顺序暴露章节，每章解析一个 XHTML；同章并发请求由 `SingleFlight` 合并。
 - **排版**：`ReaderChapterLayout` 根据当前字号、行距、宽度、简洁排版开关和搜索高亮生成布局，并调用 `ChineseTypography` 处理显示层的中文避头尾和连续标点挤压；原文坐标不变。TXT 与 EPUB 共用坐标、块和布局模型，但各自解析器不互相调用。
 - **生命周期**：`BookLease` 在读取和关闭之间使用同一把互斥锁。`ReadingViewModel` 持有一个租约，搜索和字数统计通过 `withBook()` 复用；一次性路径使用 `use()`，保证关闭等待正在进行的读取。

@@ -7,9 +7,9 @@ package com.dsh.watchreader.ui.settings
  * 补了开关类型、另一层没有文案——9.3.2 的「纯净阅读」就是这样变成了一张空白卡片。
  */
 internal object SettingsCardText {
-    fun txtChapterLimitTitle(): String = "TXT 章节截断"
+    fun txtChapterLimitTitle(): String = "TXT 章节分段"
 
-    fun txtChapterLimitSubtitle(limit: Int): String = "达到 $limit 字"
+    fun txtChapterLimitSubtitle(limit: Int): String = "每段 $limit 字"
 
     /** 开关卡片标题；震动反馈的标题来自字符串资源，不在这里。 */
     fun toggleTitle(type: Int): String = when (type) {

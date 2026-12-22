@@ -66,7 +66,7 @@ class TxtKernelOptimizationTest {
                 assertEquals("readChars start=$start max=$maxChars", expected, actual)
                 assertFalse(actual.contains('\uFFFD'))
             }
-            for (chapter in 0 until book.chapterCount()) {
+            for (chapter in 0 until book.canonicalChapterCount()) {
                 val range = book.rawRange(chapter)
                 val chapterText = text.substring(range.first, range.last + 1)
                 val offsets = listOf(0, 1, 65_530, 65_535, 65_536, chapterText.length / 2, chapterText.length - 1)
@@ -144,37 +144,51 @@ class TxtKernelOptimizationTest {
 
 
     @Test
-    fun defaultTxtTruncationIsEightThousandChars() {
+    fun defaultTxtSplitsAtEightThousandChars() {
         val file = files.newFile("default-limit.txt")
         file.writeText("第一章\n" + "字".repeat(12_000), Charsets.UTF_8)
         StreamingTxtBook(file).use { book ->
-            val chapter = book.chapter(0)
-            assertEquals(Limits.TXT_CHAPTER_CHARS_DEFAULT, chapter.chars)
-            assertEquals(TxtBlockReader.TOO_LONG, chapter.error)
+            assertEquals(2, book.chapterCount())
+            val first = book.chapter(0)
+            val second = book.chapter(1)
+            assertEquals("第一章", first.title)
+            assertEquals("第一章 第二段", second.title)
+            assertEquals(Limits.TXT_CHAPTER_CHARS_DEFAULT, first.chars)
+            assertEquals(4_003, second.chars)
+            assertEquals(null, first.error)
+            assertEquals(null, second.error)
+            assertEquals(
+                "第一章" + "字".repeat(12_000),
+                first.blocks.joinToString("") { it.text?.toString().orEmpty() } +
+                    second.blocks.joinToString("") { it.text?.toString().orEmpty() },
+            )
         }
     }
 
     @Test
-    fun changingTxtTruncationLimitInvalidatesOldChapterCache() {
+    fun changingTxtSegmentationLimitInvalidatesOldChapterCache() {
         val file = files.newFile("live-limit.txt")
         file.writeText("第一章\n" + "字".repeat(20_000), Charsets.UTF_8)
         val limit = AtomicInteger(1_000)
         StreamingTxtBook(file, chapterCharLimit = { limit.get() }).use { book ->
             val first = book.chapter(0)
             assertEquals(1_000, first.chars)
-            assertEquals(TxtBlockReader.TOO_LONG, first.error)
+            assertEquals(null, first.error)
+            assertEquals(21, book.chapterCount())
             assertTrue(book.cachedKeys().contains(0))
 
             limit.set(5_000)
             val second = book.chapter(0)
             assertEquals(5_000, second.chars)
-            assertEquals(TxtBlockReader.TOO_LONG, second.error)
+            assertEquals(null, second.error)
+            assertEquals(5, book.chapterCount())
             assertTrue(book.cachedKeys().contains(0))
 
             limit.set(8_000)
             val third = book.chapter(0)
             assertEquals(8_000, third.chars)
-            assertEquals(TxtBlockReader.TOO_LONG, third.error)
+            assertEquals(null, third.error)
+            assertEquals(3, book.chapterCount())
             assertEquals(1_000, first.chars)
         }
     }
@@ -185,9 +199,12 @@ class TxtKernelOptimizationTest {
         file.writeText("第一章\n" + "字".repeat(8_000), Charsets.UTF_8)
         val book = ReadingEngine.open(file, chapterCharLimit = { 1_200 })
         try {
+            assertEquals(7, book.chapterCount())
             val chapter = book.chapter(0)
             assertEquals(1_200, chapter.chars)
-            assertEquals(TxtBlockReader.TOO_LONG, chapter.error)
+            assertEquals(null, chapter.error)
+            assertEquals("第一章 第七段", book.chapterTitle(6))
+            assertEquals(803, book.chapter(6).chars)
         } finally {
             book.close()
         }
@@ -217,7 +234,7 @@ class TxtKernelOptimizationTest {
     }
 
     @Test
-    fun exactChapterCharLimitOnlyFailsWhenAnotherLineExists() {
+    fun exactChapterCharLimitStaysOneSegmentWithoutWarning() {
         val head = "第一章\n"
         val body = "a".repeat(Limits.MAX_CHAPTER_CHARS - 3)
         val eofFile = files.newFile("exact-eof.txt")
@@ -225,9 +242,9 @@ class TxtKernelOptimizationTest {
         val blankLineFile = files.newFile("exact-blank.txt")
         blankLineFile.writeText(head + body + "\n\n", Charsets.UTF_8)
         val legacyEof = TxtBook(eofFile)
-        val legacyBlank = TxtBook(blankLineFile)
         try {
             StreamingTxtBook(eofFile, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS }).use { book ->
+                assertEquals(1, book.chapterCount())
                 val chapter = book.chapter(0)
                 assertEquals(Limits.MAX_CHAPTER_CHARS, chapter.chars)
                 assertEquals(null, chapter.error)
@@ -235,14 +252,13 @@ class TxtKernelOptimizationTest {
                 assertEquals(legacyEof.chapter(0).chars, chapter.chars)
             }
             StreamingTxtBook(blankLineFile, chapterCharLimit = { Limits.MAX_CHAPTER_CHARS }).use { book ->
+                assertEquals(1, book.chapterCount())
                 val chapter = book.chapter(0)
                 assertEquals(Limits.MAX_CHAPTER_CHARS, chapter.chars)
-                assertEquals(TxtBlockReader.TOO_LONG, chapter.error)
-                assertEquals(legacyBlank.chapter(0).error, chapter.error)
+                assertEquals(null, chapter.error)
             }
         } finally {
             legacyEof.close()
-            legacyBlank.close()
         }
     }
 

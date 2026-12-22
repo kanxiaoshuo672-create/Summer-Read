@@ -79,7 +79,7 @@ internal class BackupValidationService(
     private fun chapterCount(file: File): Int? = try {
         val book = ReadingEngine.open(file)
         try {
-            book.chapterCount()
+            book.canonicalChapterCount()
         } finally {
             book.close()
         }

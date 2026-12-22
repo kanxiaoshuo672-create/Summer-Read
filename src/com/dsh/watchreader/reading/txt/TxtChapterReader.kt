@@ -4,71 +4,89 @@ import com.dsh.watchreader.Block
 import com.dsh.watchreader.Chapter
 import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.reading.TxtBlockReader
+import java.io.IOException
 import java.util.concurrent.CancellationException
 
 /**
- * 从规范化文件按章节字节范围读取。
+ * 从规范化文件读取一个展示章节（物理章节的一段）。
  *
- * 每次只解码当前字节区间；章节正文不会先拼成一整份 String，只有最终 Block
- * 文本。字符上限来自用户设置（默认 8000 字），Block 上限仍沿用旧值；两者都
- * 避免排版层收到不可控的大章节。
+ * 段内的可见字数由调用方给出：超长物理章节会被 [TxtChapterSections] 拆成多段，
+ * 每段最多 `maxChars` 个可见字符。这里按可见字数上限停止，不再把超出阈值当作
+ * 错误；只有块数超过底层绝对保护时才保留旧的错误提示。
  *
- * 行首行尾沿用旧 [TxtBlockReader] 的 ASCII 空白裁剪口径：行内空格、Tab 和
- * 非 ASCII 空白原样保留；行尾空白只在大缓冲中暂存，真正提交时按已确认的可见
- * 结尾裁剪，因此不会因为一行末尾有大量空格而误判截断。
+ * 行首行尾仍按 ASCII 空白裁剪，行内空白原样保留。分段可能从一行中间开始，
+ * 此时调用方传入的起点就是该行的一个可见字符，不会再次裁剪掉正文。
  */
 internal class TxtChapterReader(private val store: TxtNormalizedStore) {
-    fun read(
+    fun readPart(
         chapterIndex: Int,
-        maxChapterChars: Int = Limits.TXT_CHAPTER_CHARS_DEFAULT,
+        title: String,
+        startRaw: Int,
+        maxChars: Int,
+        weight: Int = 0,
     ): Chapter {
         val meta = store.chapter(chapterIndex)
-        val charLimit = maxChapterChars.coerceIn(1, Limits.MAX_CHAPTER_CHARS)
+        val limit = maxChars.coerceIn(1, Limits.MAX_CHAPTER_CHARS)
         val chapter = Chapter().apply {
-            title = meta.title
-            weight = meta.sourceCharEnd - meta.sourceCharStart
+            this.title = title
+            this.weight = weight
         }
-        store.reader(meta.byteStart, meta.byteEnd).use { reader ->
-            readInto(reader, chapter, charLimit)
-        }
+        val rawLength = meta.charEnd - meta.charStart
+        if (startRaw >= rawLength || meta.visibleChars <= 0) return chapter
+        readInto(chapter, chapterIndex, startRaw, rawLength, limit)
         return chapter
     }
 
-    private fun readInto(reader: java.io.Reader, chapter: Chapter, charLimit: Int) {
+    private fun readInto(
+        chapter: Chapter,
+        chapterIndex: Int,
+        startRaw: Int,
+        rawLength: Int,
+        limit: Int,
+    ) {
         val line = LineBuffer()
-        line.reset(charLimit)
-        val buffer = CharArray(16 * 1024)
-        var limitReached = false
-        while (true) {
+        line.reset(limit)
+        // startRaw > 0 指向上一段之后的第一个可见字符，可能正好是行内空白。
+        // 此时不能把它当作行首缩进裁掉，否则前后两段拼起来会少字符。
+        if (startRaw > 0) line.markStarted()
+        var position = startRaw
+        var stopped = false
+        while (!stopped && position < rawLength) {
             checkInterrupted()
-            val read = reader.read(buffer)
-            if (read < 0) break
+            val requested = minOf(CHUNK_CHARS, rawLength - position)
+            val chunk = store.readChapterChars(chapterIndex, position, requested)
+            if (chunk.isEmpty()) throw IOException("TXT 章节分段读取失败")
             var index = 0
-            while (index < read) {
+            while (index < chunk.length) {
                 checkInterrupted()
-                if (limitReached) {
-                    chapter.error = TxtBlockReader.TOO_LONG
-                    return
-                }
-                val ch = buffer[index++]
+                val ch = chunk[index++]
                 if (ch == '\n') {
                     addLine(chapter, line.text())
-                    line.reset(charLimit - chapter.chars)
-                    limitReached = chapter.chars >= charLimit ||
-                        chapter.blocks.size >= Limits.MAX_CHAPTER_BLOCKS
+                    if (chapter.blocks.size >= Limits.MAX_CHAPTER_BLOCKS) {
+                        chapter.error = TxtBlockReader.TOO_LONG
+                        stopped = true
+                        break
+                    }
+                    if (chapter.chars >= limit) {
+                        stopped = true
+                        break
+                    }
+                    line.reset(limit - chapter.chars)
                 } else {
                     line.feed(ch)
                     if (line.truncated) {
                         val text = line.text()
                         if (text.isNotEmpty()) addBlock(chapter, text)
-                        chapter.error = TxtBlockReader.TOO_LONG
-                        return
+                        stopped = true
+                        break
                     }
                 }
             }
+            position += chunk.length
         }
-        // 只有文件在下一次读之前结束才不报超限；与旧实现“还有下一行才提示”一致。
-        if (!limitReached && line.hasText()) addLine(chapter, line.text())
+        if (!stopped && line.hasText()) {
+            addLine(chapter, line.text())
+        }
     }
 
     private fun checkInterrupted() {
@@ -87,7 +105,7 @@ internal class TxtChapterReader(private val store: TxtNormalizedStore) {
     /**
      * 一行文本的流式缓冲。最多保留传入 limit 个 UTF-16 code unit；行尾空白暂时
      * 保留在同一个缓冲中，提交时只截到最后一个可见字符，因此仍能保持旧实现的
-     * 行内空白兼容性，又不会为超长尾随空白再分配一个额外缓冲。
+     * 行内空白兼容性，又不会为超长尾随空白再分配一个额外长缓冲。
      */
     private class LineBuffer {
         private val text = StringBuilder()
@@ -105,6 +123,10 @@ internal class TxtChapterReader(private val store: TxtNormalizedStore) {
             started = false
             trailingOverflow = false
             truncated = false
+        }
+
+        fun markStarted() {
+            started = true
         }
 
         fun feed(ch: Char) {
@@ -136,5 +158,9 @@ internal class TxtChapterReader(private val store: TxtNormalizedStore) {
 
         fun text(): String =
             if (trimmedLength == text.length) text.toString() else text.substring(0, trimmedLength)
+    }
+
+    private companion object {
+        const val CHUNK_CHARS = 16 * 1024
     }
 }

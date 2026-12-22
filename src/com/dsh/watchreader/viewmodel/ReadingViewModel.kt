@@ -43,15 +43,18 @@ internal class ReadingViewModel(
 
     private val name = book.file().name
     private val saved = reading.progress(name)
-    private val mutableState = MutableStateFlow(
-        if (initialChapter >= 0) State(boundChapter(initialChapter), initialOffset.coerceAtLeast(0))
-        else State(restoredChapter(saved), saved.offset),
-    )
+    private val savedDisplay = displayForSaved(saved)
+    private val initialPosition = if (initialChapter >= 0) {
+        displayForStored(initialChapter, initialOffset)
+    } else {
+        savedDisplay
+    }
+    private val mutableState = MutableStateFlow(State(initialPosition.first, initialPosition.second))
     val state = mutableState.asStateFlow()
     val current get() = state.value
     val preferences get() = settings.current
     private var search: SearchHighlight? = null
-    private var origin = if (initialChapter >= 0) boundChapter(saved.chapter) to saved.offset else null
+    private var origin = if (initialChapter >= 0) savedDisplay else null
     private var jumpPending = initialChapter >= 0
 
     fun onLayoutPositioned(offset: Int) {
@@ -122,21 +125,32 @@ internal class ReadingViewModel(
 
     private fun boundChapter(chapter: Int) = chapter.coerceIn(0, maxOf(0, book.chapterCount() - 1))
 
+    private fun boundCanonicalChapter(chapter: Int) =
+        chapter.coerceIn(0, maxOf(0, book.canonicalChapterCount() - 1))
+
+    private fun displayForStored(chapter: Int, offset: Int): Pair<Int, Int> =
+        book.toDisplayPosition(boundCanonicalChapter(chapter), offset.coerceAtLeast(0))
+
+    private fun displayForSaved(progress: com.dsh.watchreader.repository.ReadingProgress): Pair<Int, Int> =
+        displayForStored(restoredCanonicalChapter(progress), progress.offset)
+
     /**
      * 旧进度恢复：章节识别规则变化后，持久化的 chapter 下标可能整体偏移。
      * 先看同下标标题是否仍一致；不一致时在附近 ±4 章找相同标题，找到就改用它。
      * 找不到则保留原下标，至少不会因为一次升级把读者扔到另一本书的开头。
+     *
+     * 这里比较的是规范/物理章节标题；TXT 长章分段只影响展示，不会改动持久化下标。
      */
-    private fun restoredChapter(progress: com.dsh.watchreader.repository.ReadingProgress): Int {
-        val base = boundChapter(progress.chapter)
+    private fun restoredCanonicalChapter(progress: com.dsh.watchreader.repository.ReadingProgress): Int {
+        val base = boundCanonicalChapter(progress.chapter)
         val title = progress.title
         if (title.isBlank()) return base
-        if (book.chapterTitle(base) == title) return base
+        if (book.canonicalChapterTitle(base) == title) return base
         for (delta in 1..4) {
             val before = base - delta
-            if (before >= 0 && book.chapterTitle(before) == title) return before
+            if (before >= 0 && book.canonicalChapterTitle(before) == title) return before
             val after = base + delta
-            if (after < book.chapterCount() && book.chapterTitle(after) == title) return after
+            if (after < book.canonicalChapterCount() && book.canonicalChapterTitle(after) == title) return after
         }
         return base
     }
@@ -242,12 +256,13 @@ internal class ReadingViewModel(
         rememberOffset(offset)
         val pct = percent(offset, atEnd)
         session.notePercent(pct)
+        val canonical = book.toCanonicalPosition(current.chapter, offset)
         reading.saveProgress(
             name,
-            current.chapter,
-            offset,
+            canonical.first,
+            canonical.second,
             pct,
-            book.chapterTitle(current.chapter).orEmpty(),
+            book.canonicalChapterTitle(canonical.first).orEmpty(),
             durable,
         )
     }
@@ -316,17 +331,61 @@ internal class ReadingViewModel(
 
     fun readingSeconds(): Int = session.readingSeconds(reading.bookSeconds(name))
 
-    fun bookmarkExists(offset: Int) = bookmarks.hasBookmark(name, current.chapter, offset)
+    fun bookmarkExists(offset: Int): Boolean {
+        val canonical = book.toCanonicalPosition(current.chapter, offset)
+        return bookmarks.hasBookmark(name, canonical.first, canonical.second)
+    }
 
-    fun addBookmark(offset: Int, snippet: String) = bookmarks.addBookmark(name,
-        Bookmark(current.chapter, offset, percent(offset), book.chapterTitle(current.chapter).orEmpty(), snippet, System.currentTimeMillis()))
+    fun addBookmark(offset: Int, snippet: String): Boolean {
+        val canonical = book.toCanonicalPosition(current.chapter, offset)
+        return bookmarks.addBookmark(name,
+            Bookmark(
+                canonical.first,
+                canonical.second,
+                percent(offset),
+                book.chapterTitle(current.chapter).orEmpty(),
+                snippet,
+                System.currentTimeMillis(),
+            ))
+    }
 
     fun bookmarkCount() = bookmarks.bookmarks(name).size
     fun hasOrigin() = origin != null
 
-    fun visitBookmark(chapter: Int, currentOffset: Int) {
-        if (origin == null) origin = current.chapter to currentOffset
+    private fun rememberOrigin() {
+        if (origin == null) origin = current.chapter to current.offset
+    }
+
+    /**
+     * 书签保存的是规范章节坐标；这里换算成当前阈值下的展示章节并返回段内偏移。
+     */
+    fun visitBookmark(chapter: Int, offset: Int): Int {
+        rememberOrigin()
+        val target = displayForStored(chapter, offset)
+        selectChapter(target.first)
+        return target.second
+    }
+
+    /** 搜索结果本身已经是当前展示章节坐标，不能再做规范坐标换算。 */
+    fun visitSearchResult(chapter: Int) {
+        rememberOrigin()
         selectChapter(chapter)
+    }
+
+    /**
+     * 设置里改写了 TXT 分段阈值：保持同一处正文，换算到新阈值下的展示章节。
+     * 书签返回位置和搜索高亮都按旧阈值产生，前者一并换算，后者直接丢弃。
+     */
+    fun remapForLimit(offset: Int, oldLimit: Int, newLimit: Int): Int {
+        val stored = book.toCanonicalPosition(current.chapter, offset, oldLimit)
+        val target = book.toDisplayPosition(stored.first, stored.second, newLimit)
+        origin?.let { (chapter, currentOffset) ->
+            val canonical = book.toCanonicalPosition(chapter, currentOffset, oldLimit)
+            origin = book.toDisplayPosition(canonical.first, canonical.second, newLimit)
+        }
+        search = null
+        selectChapter(target.first, target.second)
+        return target.second
     }
 
     fun restoreOrigin(): Int {

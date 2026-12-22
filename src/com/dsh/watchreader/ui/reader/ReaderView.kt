@@ -229,16 +229,15 @@ internal class ReaderView(
     override fun onShown() {
         model.startSession()
         val preferences = model.preferences
-        val changed = fontSize != preferences.fontSize ||
-            linePct != preferences.lineSpacing ||
-            themeIndex != preferences.theme ||
-            uiDpi != preferences.dpi ||
-            fontFace != preferences.fontFace ||
-            cleanText != preferences.cleanText ||
-            pureReading != preferences.pureReading ||
-            txtChapterLimit != preferences.txtChapterLimit
+        val changed = fontSize != preferences.fontSize || linePct != preferences.lineSpacing || themeIndex != preferences.theme ||
+            uiDpi != preferences.dpi || fontFace != preferences.fontFace || cleanText != preferences.cleanText ||
+            pureReading != preferences.pureReading || txtChapterLimit != preferences.txtChapterLimit
+        var remappedOffset = -1
         if (changed) {
-            saveNow()
+            if (txtChapterLimit != preferences.txtChapterLimit) {
+                val offset = charOffset()
+                if (offset != Int.MAX_VALUE) remappedOffset = model.remapForLimit(offset, txtChapterLimit, preferences.txtChapterLimit)
+            } else saveNow()
             reloadPrefs()
             if (width > 0 && height > 0) {
                 metrics(width, height)
@@ -250,7 +249,8 @@ internal class ReaderView(
             autoOnReturn = false
             startAuto()
         }
-        if (changed || chapterLayout == null) requestChapter()
+        if (remappedOffset >= 0) jumpAfterLayout(remappedOffset)
+        else if (changed || chapterLayout == null) requestChapter()
         invalidate()
     }
 
@@ -294,17 +294,18 @@ internal class ReaderView(
     }
 
     fun openBookmark(chapter: Int, offset: Int) {
-        model.visitBookmark(chapter, charOffset())
+        val targetOffset = model.visitBookmark(chapter, offset)
         stopAuto()
         autoOnReturn = false
-        jumpAfterLayout(offset)
+        jumpAfterLayout(targetOffset)
     }
 
     fun openSearchResult(ch: Int, offset: Int, length: Int) {
         stopAuto()
         autoOnReturn = false
         model.highlightSearch(ch, offset, length)
-        openBookmark(ch, offset)
+        model.visitSearchResult(ch)
+        jumpAfterLayout(offset)
     }
 
     /** 当前位置往后取一小段正文，去掉换行，作为书签摘录。 */

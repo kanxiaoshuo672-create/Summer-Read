@@ -20,9 +20,9 @@ class SettingsCardTextTest {
 
     @Test
     fun txtChapterLimitCardShowsTheConfiguredThreshold() {
-        assertEquals("TXT 章节截断", SettingsCardText.txtChapterLimitTitle())
-        assertEquals("达到 8000 字", SettingsCardText.txtChapterLimitSubtitle(8000))
-        assertEquals("达到 1000 字", SettingsCardText.txtChapterLimitSubtitle(1000))
+        assertEquals("TXT 章节分段", SettingsCardText.txtChapterLimitTitle())
+        assertEquals("每段 8000 字", SettingsCardText.txtChapterLimitSubtitle(8000))
+        assertEquals("每段 1000 字", SettingsCardText.txtChapterLimitSubtitle(1000))
     }
 
     @Test

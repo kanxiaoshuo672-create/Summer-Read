@@ -152,7 +152,8 @@ internal open class BookmarkView(
         canvas.save()
         canvas.clipRect(inset, y, width - inset, y + rowHeight)
         val chapter = bookmark.title.takeUnless { it.trim { char -> char <= ' ' }.isEmpty() }
-            ?: book.chapterTitle(bookmark.chapter).takeUnless { it.trim { char -> char <= ' ' }.isEmpty() }
+            ?: book.chapterTitle(book.toDisplayPosition(bookmark.chapter, bookmark.offset).first)
+                .takeUnless { it.trim { char -> char <= ' ' }.isEmpty() }
             ?: "第 ${bookmark.chapter + 1} 章"
         rowTitle.color = colors[Ui.C_ON_SURFACE]
         rowSub.color = colors[Ui.C_ON_SURFACE_VARIANT]
