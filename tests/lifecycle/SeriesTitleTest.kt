@@ -22,6 +22,25 @@ class SeriesTitleTest {
     }
 
     @Test
+    fun stripsChinesePeriodVolumeSuffixes() {
+        for (index in 1..3) {
+            val candidate = SeriesTitle.of("朔与茉莉。$index.epub")
+            assertEquals("朔与茉莉", candidate.title)
+            assertTrue(candidate.volume)
+            assertEquals(index, candidate.index)
+        }
+    }
+
+    @Test
+    fun chineseAndAsciiPeriodsShareTheSameSeriesKey() {
+        val chinese = SeriesTitle.of("朔与茉莉。1.epub")
+        val ascii = SeriesTitle.of("朔与茉莉.2.epub")
+        assertEquals("朔与茉莉", chinese.title)
+        assertEquals("朔与茉莉", ascii.title)
+        assertEquals(SeriesTitle.keyOf(chinese), SeriesTitle.keyOf(ascii))
+    }
+
+    @Test
     fun stripsChineseAndJapaneseVolumeWords() {
         assertEquals("刀剑神域", title("刀剑神域 卷2.epub"))
         assertEquals("刀剑神域", title("刀剑神域 2卷.epub"))

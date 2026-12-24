@@ -85,7 +85,10 @@ internal open class ReaderMenuView(
             SETTINGS, "${context.getString(R.string.settings)}与外观", Ui.C_SURFACE_LOW, Ui.C_ON_SURFACE,
         ),
         LIBRARY to addMaterialAction(
-            LIBRARY, context.getString(R.string.return_library), Ui.C_SECONDARY_CONTAINER, Ui.C_ON_SECONDARY_CONTAINER,
+            LIBRARY,
+            context.getString(if (host.readingFromLibrary) R.string.return_library else R.string.return_parent),
+            Ui.C_SECONDARY_CONTAINER,
+            Ui.C_ON_SECONDARY_CONTAINER,
         ),
     )
 
@@ -200,7 +203,7 @@ internal open class ReaderMenuView(
         card.color = colors[Ui.C_PRIMARY_CONTAINER]
         c.drawRoundRect(hero.left, hy, hero.right, hy + hero.height(), Ui.xlRadius(context), Ui.xlRadius(context), card)
         tiny.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
-        c.drawText("正在阅读", hero.left + 14 * d, hy + 17 * d, tiny)
+        c.drawText(if (reader.readOnlyProgress) "书签预览" else "正在阅读", hero.left + 14 * d, hy + 17 * d, tiny)
 
         val duration = "已读 ${ReadingDuration.duration(reader.bookReadingSeconds())}"
         val durationX = hero.right - 14 * d - tiny.measureText(duration)

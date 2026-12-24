@@ -39,7 +39,7 @@ internal class ReaderView(
     private val book: Book,
     private val model: ReadingViewModel,
     private val nextStates: StateFlow<NextBookState>,
-    autoStart: Boolean,
+    autoStart: Boolean, val readOnlyProgress: Boolean = false,
 ) : Screen(screenHost) {
     /** 合集续读信息可能晚于当前书到达，也可能在阅读中被清空，因此保持可变。 */
     private var nextBook: String? = nextStates.value.book?.name
@@ -846,7 +846,7 @@ internal class ReaderView(
         saveNow()
         model.endSession()
         model.leaveReading()
-        host.showLibrary()
+        host.leaveReading()
     }
 
     override fun onBack(): Boolean {

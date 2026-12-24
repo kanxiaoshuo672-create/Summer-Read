@@ -126,6 +126,13 @@ internal interface ReaderSettings {
 
 internal interface ReadingStateStore {
     fun resumeBook(): String?
+
+    /**
+     * 最近打开/阅读过的书名，不要求阅读会话仍处于活跃状态。
+     * 默认回落续读书名，兼容只实现续读的测试替身。
+     */
+    fun recentBook(): String? = resumeBook()
+
     fun clearResume(name: String)
 
     /** 书籍删除后清理位置键；默认实现只清续读标记，测试替身可保持兼容。 */

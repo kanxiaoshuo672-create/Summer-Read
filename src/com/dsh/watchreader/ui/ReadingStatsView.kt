@@ -20,6 +20,8 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import com.dsh.watchreader.repository.ShelfBook
 import com.dsh.watchreader.viewmodel.ReadingStatsViewModel
+import com.dsh.watchreader.viewmodel.StatsFilter
+import com.dsh.watchreader.viewmodel.StatsGroups
 import com.dsh.watchreader.viewmodel.StatsRow
 import kotlin.math.abs
 
@@ -51,6 +53,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         strokeCap = Paint.Cap.ROUND
     }
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val filterBg = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val filterRect = RectF()
     private val barPath = Path()
     private val rect = RectF()
 
@@ -62,6 +66,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     )
 
     private val rows get() = model.state.value.rows
+    private val visibleRows get() = model.state.value.visibleRows
+    private val filter get() = model.state.value.filter
     private val expandedKeys get() = model.state.value.expanded
     private val weekSeconds get() = model.state.value.week
     private val todayIndex get() = model.state.value.todayIndex
@@ -132,9 +138,9 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private fun rebuild() {
         if (width <= 0) return
         val d = Ui.unit(context)
-        val list = ArrayList<Entry>(rows.size)
+        val list = ArrayList<Entry>(visibleRows.size)
         var y = ROWS_TOP * d
-        for (row in rows) {
+        for (row in visibleRows) {
             list.add(Entry(row, null, y, ROW_HEIGHT * d))
             y += ROW_HEIGHT * d
             if (row.isGroup && row.key in expandedKeys) {
@@ -173,7 +179,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val base = viewportTop - scroll
         drawDashboard(canvas, colors, d, w, base)
         drawSection(canvas, colors, d, w, base)
-        if (rows.isEmpty()) drawEmpty(canvas, colors, d, w, base)
+        if (visibleRows.isEmpty()) drawEmpty(canvas, colors, d, w, base)
         else drawRows(canvas, colors, d, w, base)
         canvas.restore()
 
@@ -207,10 +213,12 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val innerLeft = left + 8 * d
         val innerRight = right - 8 * d
         val totalWidth = innerRight - innerLeft
+        val weightSum = METRIC_WEIGHTS.sum()
         var columnLeft = innerLeft
         for (index in METRIC_LABELS.indices) {
             // 中间列更宽：日期范围（12/07–12/13）在小圆屏上也不被省略。
-            val columnWidth = totalWidth * METRIC_WEIGHTS[index]
+            // 按权重和归一化，保证三列严格填满 totalWidth，右侧两列不会被裁掉。
+            val columnWidth = totalWidth * (METRIC_WEIGHTS[index] / weightSum)
             val cx = columnLeft + columnWidth / 2f
             val label = when (index) {
                 1 -> if (weekOffset == 0) "本周" else weekRangeLabel
@@ -260,14 +268,17 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             }
         }
         drawSummary(canvas, colors, d, chartLeft, chartRight, summaryCenter, max, maxIndex)
-        drawWeekChevron(canvas, chartLeft, summaryCenter, left = true,
+        // 箭头相对柱图边缘外移，避免视觉上贴压首尾柱子。
+        val leftArrowX = chartLeft - ARROW_OUTSET * d
+        val rightArrowX = chartRight + ARROW_OUTSET * d
+        drawWeekChevron(canvas, leftArrowX, summaryCenter, left = true,
             colors[Ui.C_ON_SURFACE_VARIANT].let { Ui.withAlpha(it, 160) }, d)
         val rightColor = if (weekOffset < 0) {
             Ui.withAlpha(colors[Ui.C_PRIMARY], 220)
         } else {
             Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 64)
         }
-        drawWeekChevron(canvas, chartRight, summaryCenter, left = false, rightColor, d)
+        drawWeekChevron(canvas, rightArrowX, summaryCenter, left = false, rightColor, d)
 
         val maxValue = max.coerceAtLeast(1)
         val slot = (chartRight - chartLeft) / week.size
@@ -378,19 +389,59 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val y = base + SECTION_BASELINE * d
         val heading = "按书籍"
         section.color = Ui.sectionColor(context, colors)
-        canvas.drawText(heading, rowPad + 8 * d, y, section)
-        val info = "共 ${model.state.value.bookCount} 本 · 已读 ${model.state.value.readCount} 本 · 双击看记录"
-        tiny.textSize = Ui.sp(context, 9f)
-        tiny.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        val infoRight = w - rowPad - 8 * d
-        val infoMax = infoRight - (rowPad + 16 * d + section.measureText(heading))
-        val shown = Ui.ellipsis(tiny, info, infoMax.coerceAtLeast(0f))
-        canvas.drawText(shown, infoRight - tiny.measureText(shown), y, tiny)
+        val headingX = rowPad + 8 * d
+        canvas.drawText(heading, headingX, y, section)
+
+        // 筛选胶囊和「按书籍」同一行，不额外占用高度；放不下数字时只显示状态名。
+        val current = filter
+        val label = when (current) {
+            StatsFilter.ALL -> "全部"
+            StatsFilter.READING -> "在读"
+            StatsFilter.FINISHED -> "读完"
+        }
+        val count = StatsGroups.countBooks(rows, current)
+        val height = 19 * d
+        val padH = 10 * d
+        val right = w - rowPad - 8 * d
+        val available = (right - headingX - section.measureText(heading) - 8 * d).coerceAtLeast(0f)
+        small.textSize = Ui.sp(context, 10f)
+        var text = "$label $count"
+        var textWidth = small.measureText(text) + padH * 2
+        if (textWidth > available) {
+            text = label
+            textWidth = small.measureText(text) + padH * 2
+        }
+        val left = right - textWidth
+        val centerY = y - 4 * d
+        val top = centerY - height / 2
+        val bottom = centerY + height / 2
+        if (bottom < viewportTop || top > viewportBottom) filterRect.setEmpty()
+        else filterRect.set(left, top, right, bottom)
+
+        filterBg.color = if (current == StatsFilter.ALL) {
+            Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 28)
+        } else {
+            colors[Ui.C_PRIMARY_CONTAINER]
+        }
+        canvas.drawRoundRect(left, top, right, bottom, height / 2, height / 2, filterBg)
+        small.color = if (current == StatsFilter.ALL) {
+            colors[Ui.C_ON_SURFACE_VARIANT]
+        } else {
+            colors[Ui.C_ON_PRIMARY_CONTAINER]
+        }
+        canvas.drawText(
+            text, left + padH,
+            Ui.baseline(small.ascent(), small.descent(), centerY), small,
+        )
     }
 
     private fun drawEmpty(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
         small.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        val empty = "还没有阅读记录"
+        val empty = when (filter) {
+            StatsFilter.READING -> "暂时没有在读的书籍"
+            StatsFilter.FINISHED -> "还没有读完的书籍"
+            StatsFilter.ALL -> "还没有阅读记录"
+        }
         canvas.drawText(empty, (w - small.measureText(empty)) / 2, base + 150 * d, small)
         tiny.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val tip = "打开一本书开始计时"
@@ -398,6 +449,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     }
 
     private fun drawRows(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
+        if (visibleRows.isEmpty()) return
         for (entry in entries) {
             val y = base + entry.top
             if (y + entry.height < viewportTop || y > viewportBottom) continue
@@ -536,7 +588,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
                     val dx = event.x - downX
                     if (dx > 0f) model.shiftWeek(-1) else if (dx < 0f) model.shiftWeek(1)
                 } else if (!dragged) {
-                    if (touchInCard) handleDashboardTap(event.x, event.y) else handleTap(event.y)
+                    if (touchInCard) handleDashboardTap(event.x, event.y)
+                    else handleTap(event.x, event.y)
                 }
                 dragged = false
                 horizontalSwipe = false
@@ -566,13 +619,16 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val summaryY = top + SUMMARY_Y * d
         val chartLeft = chartLeft(d)
         val chartRight = chartRight(width.toFloat(), d)
+        val leftArrowX = chartLeft - ARROW_OUTSET * d
+        val rightArrowX = chartRight + ARROW_OUTSET * d
+        // 热区只覆盖摘要行，垂直方向不再下探到柱图区域。
         if (abs(y - summaryY) <= ARROW_HIT * d) {
-            if (abs(x - chartLeft) <= ARROW_HIT * d) {
+            if (abs(x - leftArrowX) <= ARROW_HIT * d) {
                 model.shiftWeek(-1)
                 Haptics.tick(context)
                 return true
             }
-            if (abs(x - chartRight) <= ARROW_HIT * d) {
+            if (abs(x - rightArrowX) <= ARROW_HIT * d) {
                 if (weekOffset < 0) {
                     model.shiftWeek(1)
                     Haptics.tick(context)
@@ -580,7 +636,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
                 return true
             }
         }
-        val chartTop = top + 66 * d
+        val chartTop = top + 68 * d
         val chartBottom = top + 108 * d
         if (y >= chartTop && y <= chartBottom && x >= chartLeft && x <= chartRight) {
             val slot = (chartRight - chartLeft) / 7f
@@ -600,7 +656,19 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
      * 双击书籍进入详细记录；单击仍保留原动作（合集展开、分卷/单本打开阅读）。
      * 单击延后到双击窗口结束再执行，第二次点按会取消它，不会先开书再进详情。
      */
-    private fun handleTap(screenY: Float) {
+    private fun handleTap(screenX: Float, screenY: Float) {
+        val d = Ui.unit(context)
+        if (!filterRect.isEmpty &&
+            screenX >= filterRect.left - 6 * d && screenX <= filterRect.right + 6 * d &&
+            screenY >= filterRect.top - 6 * d && screenY <= filterRect.bottom + 6 * d
+        ) {
+            cancelPendingTap()
+            lastTapKey = null
+            lastTapAt = 0L
+            Haptics.tick(context)
+            model.cycleFilter()
+            return
+        }
         val entry = entryAt(screenY) ?: return
         val key = entryKey(entry)
         val now = SystemClock.uptimeMillis()
@@ -627,14 +695,16 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val child = entry.child
         Haptics.tick(context)
         if (child != null) {
-            host.openBook(child.name)
+            host.openBookFrom(child.name, -1, 0) { host.setScreen(ReadingStatsView(host)) }
             return
         }
         if (entry.row.isGroup) {
             model.toggle(entry.row.key)
             return
         }
-        entry.row.books.firstOrNull()?.let { host.openBook(it.name) }
+        entry.row.books.firstOrNull()?.let { book ->
+            host.openBookFrom(book.name, -1, 0) { host.setScreen(ReadingStatsView(host)) }
+        }
     }
 
     private fun openRecord(entry: Entry) {
@@ -689,14 +759,15 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         const val ROW_HEIGHT = 44f
         const val CHILD_HEIGHT = 32f
         const val BOTTOM_PAD = 26f
-        const val SUMMARY_Y = 58f
+        const val SUMMARY_Y = 55f
         const val CHART_PAD = 22f
-        const val CHART_BASE = 93f
-        const val CHART_HEIGHT = 20f
-        const val DAY_LABEL_Y = 104f
-        const val ARROW_HIT = 14f
+        const val CHART_BASE = 96f
+        const val CHART_HEIGHT = 18f
+        const val DAY_LABEL_Y = 107f
+        const val ARROW_HIT = 10f
+        const val ARROW_OUTSET = 10f
         const val DOUBLE_TAP_MS = 300L
         val METRIC_LABELS = listOf("今日", "本周", "累计")
-        val METRIC_WEIGHTS = floatArrayOf(0.9f, 1.3f, 0.8f)
+        val METRIC_WEIGHTS = floatArrayOf(0.30f, 0.43f, 0.27f)
     }
 }

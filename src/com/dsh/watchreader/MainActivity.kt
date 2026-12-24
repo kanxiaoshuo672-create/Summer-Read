@@ -255,6 +255,16 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     override fun openBookAt(name: String, chapter: Int, offset: Int, auto: Boolean) =
         navigator.openBookAt(name, chapter, offset, auto)
 
+    override fun openBookFrom(name: String, chapter: Int, offset: Int, onExit: () -> Unit) =
+        navigator.openBookFrom(name, chapter, offset, onExit)
+
+    override fun openBookmarkPreview(name: String, chapter: Int, offset: Int, onExit: () -> Unit) =
+        navigator.openBookmarkPreview(name, chapter, offset, onExit)
+
+    override val readingFromLibrary: Boolean get() = navigator.readingFromLibrary
+
+    override fun leaveReading() = navigator.leaveReading()
+
     private fun showOpenState(state: OpenState) = navigator.showOpenState(state)
 
     override fun showBookSearch(dialog: Dialog) {

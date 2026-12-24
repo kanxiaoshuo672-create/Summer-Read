@@ -27,6 +27,7 @@ import com.dsh.watchreader.ui.library.ShelfLayout
 import com.dsh.watchreader.ui.library.ShelfLayoutCache
 import com.dsh.watchreader.ui.library.ShelfMetrics
 import com.dsh.watchreader.viewmodel.LibraryViewModel
+import com.dsh.watchreader.viewmodel.ShelfSortMode
 import com.dsh.watchreader.viewmodel.ShelfRow
 import com.dsh.watchreader.viewmodel.ShelfRows
 
@@ -45,6 +46,9 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             host.collections,
             host.libraryExpanded,
             host.libraryCache,
+            sortEnabled = { host.settings.current.recentOnTop },
+            sortMode = { ShelfSortMode.fromOrdinal(host.settings.current.shelfSortMode) },
+            recentBookProvider = { host.reading.recentBook() },
         )
     }
     private val all get() = model.state.value.all

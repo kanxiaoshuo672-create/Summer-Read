@@ -227,7 +227,7 @@ class FullBackupRestoreTest {
         assertEquals(1, snapshot.bookmarks!!.bookmarkCount)
         assertEquals(1, snapshot.progress!!.progressCount)
         assertEquals("a.txt", snapshot.progress!!.lastBookName)
-        assertEquals(16, snapshot.settings!!.count)
+        assertEquals(18, snapshot.settings!!.count)
         assertEquals(listOf("b.epub", "a.txt"), snapshot.shelf!!.order)
         assertEquals(true, snapshot.shelf!!.books.first { it.identity.name == "a.txt" }.pinned)
     }
@@ -284,7 +284,7 @@ class FullBackupRestoreTest {
         assertTrue(snapshot.stats == null)
         assertTrue(snapshot.bookmarks == null)
         assertTrue(snapshot.progress == null)
-        assertEquals(16, snapshot.settings!!.count)
+        assertEquals(18, snapshot.settings!!.count)
     }
 
     @Test

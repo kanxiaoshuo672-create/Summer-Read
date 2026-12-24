@@ -33,11 +33,16 @@ class LibraryViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(Dispatchers.Unconfined)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun book(name: String, pinned: Boolean = false) = ShelfBook(
+    private fun book(
+        name: String,
+        pinned: Boolean = false,
+        percent: Int = 0,
+        seconds: Int = 0,
+    ) = ShelfBook(
         name = name,
         pinned = pinned,
-        progress = ReadingProgress(0, 0, 0, "", 0),
-        seconds = 0,
+        progress = ReadingProgress(0, 0, percent, "", 0),
+        seconds = seconds,
     )
 
     private fun snapshot(vararg books: ShelfBook): LibrarySnapshot {
@@ -228,6 +233,91 @@ class LibraryViewModelTest {
         assertEquals(listOf("b.epub"), vm.state.value.all.map { it.name })
         assertEquals(0, catalog.snapshotCalls)
         assertEquals(listOf("b.epub"), cache.take()?.all?.map { it.name })
+    }
+
+    @Test
+    fun recentOnTopSortsOnlyTheShelfDisplayOrder() = runBlocking {
+        val books = listOf(book("a.txt"), book("b.epub"), book("c.txt"))
+        val catalog = FakeCatalog(ShelfReadSnapshot(books, emptyMap()))
+        val shelf = FakeShelf().apply { shelfOrder = listOf("c.txt", "a.txt", "b.epub") }
+        val vm = LibraryViewModel(
+            catalog, shelf, FakeStats(), FakeCollections(), emptySet(), null,
+            recentOnTop = true, recentBook = "b.epub",
+        )
+
+        vm.refresh(force = true)
+        await { !vm.state.value.loading }
+
+        assertEquals(listOf("b.epub", "c.txt", "a.txt"), vm.state.value.all.map { it.name })
+    }
+
+    @Test
+    fun sortSwitchAndModeChangesReorderOnRefreshWithoutRebuilding() = runBlocking {
+        val books = listOf(
+            book("a.txt", percent = 20, seconds = 100),
+            book("b.epub", percent = 80, seconds = 50),
+            book("c.txt", percent = 50, seconds = 200),
+            book("d.epub", percent = 10, seconds = 300),
+        )
+        val catalog = FakeCatalog(ShelfReadSnapshot(books, emptyMap()))
+        val shelf = FakeShelf().apply { shelfOrder = listOf("a.txt", "b.epub", "c.txt", "d.epub") }
+        var enabled = false
+        var mode = ShelfSortMode.RECENT
+        var recent = "d.epub"
+        val vm = LibraryViewModel(
+            catalog, shelf, FakeStats(), FakeCollections(), emptySet(), null,
+            sortEnabled = { enabled },
+            sortMode = { mode },
+            recentBookProvider = { recent },
+        )
+
+        vm.refresh(force = true)
+        await { !vm.state.value.loading }
+        assertEquals(listOf("a.txt", "b.epub", "c.txt", "d.epub"), vm.state.value.all.map { it.name })
+
+        enabled = true
+        mode = ShelfSortMode.PROGRESS
+        vm.refresh()
+        await { vm.state.value.all.map { it.name } == listOf("b.epub", "c.txt", "a.txt", "d.epub") }
+
+        mode = ShelfSortMode.DURATION
+        vm.refresh()
+        await { vm.state.value.all.map { it.name } == listOf("d.epub", "c.txt", "a.txt", "b.epub") }
+
+        mode = ShelfSortMode.RECENT
+        recent = "a.txt"
+        vm.refresh()
+        await { vm.state.value.all.map { it.name } == listOf("a.txt", "b.epub", "c.txt", "d.epub") }
+
+        enabled = false
+        vm.refresh()
+        await { vm.state.value.all.map { it.name } == listOf("a.txt", "b.epub", "c.txt", "d.epub") }
+    }
+
+    @Test
+    fun sortModeChangeKeepsCollectionVolumeOrderInsideTheGroup() = runBlocking {
+        val books = listOf(
+            book("x 2.txt", percent = 90, seconds = 200),
+            book("x 1.txt", percent = 10, seconds = 50),
+            book("other.txt", percent = 50, seconds = 1_000),
+        )
+        val catalog = FakeCatalog(ShelfReadSnapshot(books, emptyMap()))
+        val shelf = FakeShelf().apply { shelfOrder = listOf("other.txt", "x 2.txt", "x 1.txt") }
+        var enabled = false
+        val vm = LibraryViewModel(
+            catalog, shelf, FakeStats(), FakeCollections(), emptySet(), null,
+            sortEnabled = { enabled },
+            sortMode = { ShelfSortMode.DURATION },
+        )
+
+        vm.refresh(force = true)
+        await { !vm.state.value.loading }
+        enabled = true
+        vm.refresh()
+        await { vm.state.value.all.first().name == "other.txt" }
+
+        val group = vm.state.value.groups.single { it.books.size == 2 }
+        assertEquals(listOf("x 1.txt", "x 2.txt"), group.books.map { it.name })
     }
 
     private fun collectionSnapshot(manual: Boolean, vararg books: ShelfBook): LibrarySnapshot {

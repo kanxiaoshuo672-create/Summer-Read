@@ -130,7 +130,8 @@ internal class SettingsCardRenderer(private val context: android.content.Context
             // 仓库地址尽量多留宽度，右侧只给「›」留一点位置。
             type == SettingsCardSpec.T_ABOUT -> right - 30 * d
             type == SettingsCardSpec.T_FONT || type == SettingsCardSpec.T_BACKUP ||
-                type == SettingsCardSpec.T_GUIDE -> right - 38 * d
+                type == SettingsCardSpec.T_GUIDE || type == SettingsCardSpec.T_SHELF_SORT_MODE ->
+                right - 38 * d
             SettingsCardSpec.isToggle(type) && !spec.stackedSwitch ->
                 right - 18 * d - Ui.switchWidth(context) - 10 * d
             else -> right - 16 * d
@@ -161,7 +162,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
             type == SettingsCardSpec.T_PREVIEW -> drawPreview(canvas, d, previewLayout, left, top)
             type == SettingsCardSpec.T_THEME || type == SettingsCardSpec.T_FONT ||
                 type == SettingsCardSpec.T_BACKUP || type == SettingsCardSpec.T_ABOUT ||
-                type == SettingsCardSpec.T_GUIDE -> {
+                type == SettingsCardSpec.T_GUIDE || type == SettingsCardSpec.T_SHELF_SORT_MODE -> {
                 if (type == SettingsCardSpec.T_THEME) {
                     accent.color = colors[Ui.C_PRIMARY]
                     canvas.drawCircle(right - 38 * d, top + height / 2f, 6 * d, accent)
@@ -185,6 +186,14 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         SettingsCardSpec.T_CROWN_REVERSE ->
             SettingsCardText.toggleTitle(type) to
                 SettingsCardText.toggleSubtitle(type, current.crownDirectionReversed)
+        SettingsCardSpec.T_RECENT_ON_TOP -> SettingsCardText.toggleTitle(type) to
+            SettingsCardText.toggleSubtitle(
+                type,
+                current.crownDirectionReversed,
+                current.recentOnTop,
+            )
+        SettingsCardSpec.T_SHELF_SORT_MODE -> SettingsCardText.shelfSortModeTitle() to
+            SettingsCardText.shelfSortModeSubtitle(current.shelfSortMode)
         SettingsCardSpec.T_HAPTIC -> context.getString(R.string.haptic_feedback) to "轻触反馈"
         SettingsCardSpec.T_HAPTIC_STRENGTH -> context.getString(R.string.haptic_strength) to "${current.hapticStrength}%"
         SettingsCardSpec.T_CROWN -> context.getString(R.string.crown_sensitivity) to "${current.crownSensitivity}%"
@@ -211,7 +220,8 @@ internal class SettingsCardRenderer(private val context: android.content.Context
     /** 整行点击才显示按压蒙版；开关/步进等自带反馈的控件不重复高亮。 */
     private fun isWholeRowPressable(type: Int): Boolean = when (type) {
         SettingsCardSpec.T_THEME, SettingsCardSpec.T_FONT, SettingsCardSpec.T_BACKUP,
-        SettingsCardSpec.T_GUIDE, SettingsCardSpec.T_ABOUT -> true
+        SettingsCardSpec.T_GUIDE, SettingsCardSpec.T_ABOUT,
+        SettingsCardSpec.T_SHELF_SORT_MODE -> true
         else -> false
     }
 

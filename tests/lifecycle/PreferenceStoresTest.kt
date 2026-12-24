@@ -291,6 +291,51 @@ class PreferenceStoresTest {
     }
 
     @Test
+    fun recentOnTopDefaultsOffAndBacksUpAsBoolean() {
+        assertFalse(stores.settings.read().recentOnTop)
+
+        stores.settings.setRecentOnTop(true)
+        assertTrue(stores.settings.read().recentOnTop)
+        assertEquals(true, stores.settings.backupValues()[ReadingPreferenceKeys.RECENT_ON_TOP])
+
+        val restore = stores.settings.prepareRestore(
+            mapOf(ReadingPreferenceKeys.RECENT_ON_TOP to false),
+        )
+        assertEquals(false, restore.puts[ReadingPreferenceKeys.RECENT_ON_TOP])
+
+        val wrongType = stores.settings.prepareRestore(
+            mapOf(ReadingPreferenceKeys.RECENT_ON_TOP to "true"),
+        )
+        assertFalse(wrongType.puts.containsKey(ReadingPreferenceKeys.RECENT_ON_TOP))
+        assertTrue(wrongType.warnings.isNotEmpty())
+    }
+
+    @Test
+    fun shelfSortModeDefaultsToRecentClampsPersistsAndRestores() {
+        assertEquals(0, stores.settings.read().shelfSortMode)
+
+        stores.settings.setShelfSortMode(2)
+        assertEquals(2, stores.settings.read().shelfSortMode)
+        assertEquals(2, stores.settings.backupValues()[ReadingPreferenceKeys.SHELF_SORT_MODE])
+
+        stores.settings.setShelfSortMode(99)
+        assertEquals(3, stores.settings.read().shelfSortMode)
+        stores.settings.setShelfSortMode(-1)
+        assertEquals(0, stores.settings.read().shelfSortMode)
+
+        val high = stores.settings.prepareRestore(
+            mapOf(ReadingPreferenceKeys.SHELF_SORT_MODE to 12),
+        )
+        assertEquals(3, high.puts[ReadingPreferenceKeys.SHELF_SORT_MODE])
+        assertTrue(high.warnings.isNotEmpty())
+        val wrongType = stores.settings.prepareRestore(
+            mapOf(ReadingPreferenceKeys.SHELF_SORT_MODE to "TITLE"),
+        )
+        assertFalse(wrongType.puts.containsKey(ReadingPreferenceKeys.SHELF_SORT_MODE))
+        assertTrue(wrongType.warnings.isNotEmpty())
+    }
+
+    @Test
     fun settingsMigrateAutoSpeedAndLegacyUiScale() {
         val legacy = FakeSharedPreferences(mapOf("autospeed" to 3, "uiscale" to 150))
         val old = ReaderStores.withAccess(PreferenceFiles.of(legacy))

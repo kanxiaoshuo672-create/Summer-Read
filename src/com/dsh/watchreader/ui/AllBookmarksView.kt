@@ -18,7 +18,11 @@ import com.dsh.watchreader.viewmodel.BookmarksViewModel.BookGroup
 import kotlin.math.abs
 
 /** 全局书签按书籍分组；点击跳转，长按两次删除。 */
-internal open class AllBookmarksView(host: ScreenHost) : Screen(host) {
+internal open class AllBookmarksView(
+    host: ScreenHost,
+    private val initialGroup: String? = null,
+    private val initialScroll: Int = 0,
+) : Screen(host) {
     private val model = screenModel { BookmarksViewModel(host.catalog, host.bookmarks) }
 
     private val title = textPaint(Ui.headlineSize(context), Ui.TITLE_FACE)
@@ -72,6 +76,11 @@ internal open class AllBookmarksView(host: ScreenHost) : Screen(host) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         model.refresh()
+        // 从预览返回时恢复原来的书签分组与列表位置。
+        if (initialGroup != null && model.state.value.groups.any { it.name == initialGroup }) {
+            model.select(initialGroup)
+            scroll = initialScroll
+        }
         var previous = model.state.value.selectedName
         renderState(model.state) { state ->
             if (previous != null && state.selectedName == null) scroll = groupScroll
@@ -260,7 +269,11 @@ internal open class AllBookmarksView(host: ScreenHost) : Screen(host) {
             invalidate()
             return
         }
-        host.openBookAt(name, bookmark.chapter, bookmark.offset)
+        val groupName = selectedGroup?.name
+        val position = scroll
+        host.openBookmarkPreview(name, bookmark.chapter, bookmark.offset) {
+            host.setScreen(AllBookmarksView(host, groupName, position))
+        }
     }
 
     private fun delete(name: String, bookmark: Bookmark) {

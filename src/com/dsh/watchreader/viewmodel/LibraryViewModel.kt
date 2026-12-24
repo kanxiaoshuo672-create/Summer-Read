@@ -38,6 +38,11 @@ internal class LibraryViewModel(
     private val collections: ReadingCollectionSource,
     initiallyExpanded: Set<String> = emptySet(),
     private val cache: LibrarySnapshotCache? = null,
+    private val recentOnTop: Boolean = false,
+    private val recentBook: String? = null,
+    private val sortEnabled: () -> Boolean = { recentOnTop },
+    private val sortMode: () -> ShelfSortMode = { ShelfSortMode.RECENT },
+    private val recentBookProvider: () -> String? = { recentBook },
 ) : ViewModel() {
     data class State(
         val all: List<ShelfBook> = emptyList(),
@@ -72,6 +77,7 @@ internal class LibraryViewModel(
     internal val cacheHit: Boolean = cachedSnapshot != null
     private var everLoaded = cachedSnapshot != null
     private var allNames: Set<String> = cachedSnapshot?.all?.map { it.name }?.toHashSet() ?: emptySet()
+    private var lastSort = sortSettings()
     private var wordCountJob: Job? = null
     private var refreshJob: Job? = null
     private var refreshGeneration = 0L
@@ -99,9 +105,13 @@ internal class LibraryViewModel(
      * 内去重，避免首帧和 onResume 连续两次全量扫描。
      */
     fun refresh(force: Boolean = false) {
+        val sort = sortSettings()
+        val sortChanged = sort != lastSort
+        if (sortChanged) lastSort = sort
+        val forceNow = force || sortChanged
         val now = System.currentTimeMillis()
-        if (!force && refreshJob?.isActive == true) return
-        if (!force && everLoaded && now - lastRefreshStartedMs < REFRESH_DEBOUNCE_MS) return
+        if (!forceNow && refreshJob?.isActive == true) return
+        if (!forceNow && everLoaded && now - lastRefreshStartedMs < REFRESH_DEBOUNCE_MS) return
         lastRefreshStartedMs = now
         refreshJob?.cancel()
         wordCountJob?.cancel()
@@ -113,7 +123,7 @@ internal class LibraryViewModel(
         refreshJob = viewModelScope.launch {
             val started = System.nanoTime()
             val loaded = try {
-                withContext(Dispatchers.IO) { loadSnapshot() }
+                withContext(Dispatchers.IO) { loadSnapshot(sort) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -130,7 +140,7 @@ internal class LibraryViewModel(
         }
     }
 
-    private fun loadSnapshot(): LoadedShelf {
+    private fun loadSnapshot(sort: SortSettings): LoadedShelf {
         val totalStarted = System.nanoTime()
         val catalogStarted = System.nanoTime()
         val data = catalog.shelfSnapshot()
@@ -138,7 +148,7 @@ internal class LibraryViewModel(
 
         val orderStarted = System.nanoTime()
         val order = shelf.shelfOrder
-        val all = orderShelfBooks(data.books, order)
+        val all = orderShelfBooks(data.books, order, sort.recentBook, if (sort.enabled) sort.mode else null)
         val present = all.mapTo(linkedSetOf()) { it.name }
         val known = order.toHashSet()
         val updatedOrder = order.filter { it in present } + present.filter { it !in known }
@@ -375,7 +385,9 @@ internal class LibraryViewModel(
         nextWordCounts: Map<String, Long> = base.wordCounts,
     ) {
         val order = shelf.shelfOrder
-        val all = orderShelfBooks(books, order)
+        val sort = sortSettings()
+        lastSort = sort
+        val all = orderShelfBooks(books, order, sort.recentBook, if (sort.enabled) sort.mode else null)
         val groups = BookGrouping.group(all, nextCollections, nextIgnored)
         val snapshot = LibrarySnapshot(
             all = all,
@@ -440,6 +452,26 @@ internal class LibraryViewModel(
         if (expanded.isEmpty()) return LinkedHashSet()
         val foldable = groups.asSequence().filter { it.foldable }.map { it.key }.toHashSet()
         return expanded.filterTo(LinkedHashSet()) { it in foldable }
+    }
+
+    private data class SortSettings(
+        val enabled: Boolean,
+        val mode: ShelfSortMode,
+        val recentBook: String?,
+    )
+
+    /**
+     * 每次刷新/局部重排都从宿主读取最新设置；设置页开关或模式变化后无需重建
+     * ViewModel，下一次 refresh() 会通过 lastSort 比较强制重排。
+     */
+    private fun sortSettings(): SortSettings {
+        if (!sortEnabled()) return SortSettings(false, ShelfSortMode.RECENT, null)
+        val mode = sortMode()
+        return SortSettings(
+            enabled = true,
+            mode = mode,
+            recentBook = if (mode == ShelfSortMode.RECENT) recentBookProvider() else null,
+        )
     }
 
     private companion object {

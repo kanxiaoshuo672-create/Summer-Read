@@ -32,6 +32,18 @@ class SettingsCardTextTest {
     }
 
     @Test
+    fun shelfSortSwitchAndModeUseTheNewCopy() {
+        assertEquals("书架排序方式", SettingsCardText.toggleTitle(SettingsCardSpec.T_RECENT_ON_TOP))
+        assertEquals("默认顺序", SettingsCardText.toggleSubtitle(SettingsCardSpec.T_RECENT_ON_TOP, false))
+        assertEquals(
+            "已启用 · 按所选方式排序",
+            SettingsCardText.toggleSubtitle(SettingsCardSpec.T_RECENT_ON_TOP, recentOnTop = true),
+        )
+        assertEquals("排序方式", SettingsCardText.shelfSortModeTitle())
+        assertEquals("阅读进度优先", SettingsCardText.shelfSortModeSubtitle(1))
+    }
+
+    @Test
     fun crownReverseSubtitleFollowsCurrentValue() {
         assertEquals("已关闭", SettingsCardText.toggleSubtitle(SettingsCardSpec.T_CROWN_REVERSE, false))
         assertEquals("已开启", SettingsCardText.toggleSubtitle(SettingsCardSpec.T_CROWN_REVERSE, true))

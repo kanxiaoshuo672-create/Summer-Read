@@ -57,13 +57,22 @@ internal object SeriesTitle {
 
     private val BARE_VOLUME_SET = BARE_VOLUME_WORDS.split("|").toSet()
 
+    /**
+     * 所有“可以出现在卷号前的分隔符”的唯一来源。
+     *
+     * 之前 TAIL_JUNK、AUTHOR_COLON、STATUS_TAIL、SEP_TAIL 各自手抄一份字符类，
+     * 漏掉中文句号 `。` 后，`书。1.epub` 这类文件名就识别不出卷号。新增或调整
+     * 分隔符时只改这里，避免再出现某条规则认识、另一条不认识的分叉。
+     */
+    private const val SEP_CHARS = "\\s_\\-—–·・.,:;：、，。"
+
     private val SPACE = Regex("\\s+")
-    private val TAIL_JUNK = Regex("[\\s_\\-—–·・.,:;：、，。]+$")
+    private val TAIL_JUNK = Regex("[$SEP_CHARS]+$")
     private val NOISE_BRACKET = Regex("[（(【［\\[][^）)】］\\]]*[）)】］\\]]")
-    private val AUTHOR_COLON = Regex("(?i)[\\s_\\-—–·・.,:;]+(?:作者|著者|原作|作|by)\\s*[:：]\\s*.*$")
+    private val AUTHOR_COLON = Regex("(?i)[$SEP_CHARS]+(?:作者|著者|原作|作|by)\\s*[:：]\\s*.*$")
     private val AUTHOR_NAME = Regex("[\\s_\\-—–·・]+\\S{1,12}著$")
     private val STATUS_TAIL = Regex(
-        "(?i)[\\s_\\-—–·・.,:;]+" +
+        "(?i)[$SEP_CHARS]+" +
             "(?:全本|全集|完结|完結|连载|連載|精校|校对|校對|精排|重制|自制|epub|txt|mobi|azw3)$",
     )
 
@@ -84,7 +93,7 @@ internal object SeriesTitle {
 
     /** 分隔符 + 卷号：`书 03`、`书-2`、`书·下`、`书：十二`、`书 续篇`。 */
     private val SEP_TAIL = Regex(
-        "[\\s_\\-—–·・.,:;：、，]+" +
+        "[$SEP_CHARS]+" +
             "(?:[0-9]{1,3}|[$CN_NUMBER]{1,4}|[$SINGLE_VOLUME]|前篇|後篇|后篇|前編|後編|前编|后编|续篇|續篇)$",
     )
 

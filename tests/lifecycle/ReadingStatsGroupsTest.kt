@@ -133,6 +133,68 @@ class ReadingStatsGroupsTest {
         assertEquals(42, row.percent)
     }
 
+
+    @Test
+    fun filterTreatsUnreadButTimedBooksAsReadingAndOnlyHundredAsFinished() {
+        val rows = StatsGroups.build(
+            listOf(
+                book("刚开始.epub", seconds = 5, percent = 0),
+                book("没打开.epub", seconds = 0, percent = 0),
+                book("读到一半.epub", seconds = 30, percent = 50),
+                book("读完了.epub", seconds = 40, percent = 100),
+            ),
+            emptyList(),
+            emptySet(),
+        )
+
+        assertEquals(
+            listOf("读到一半", "刚开始"),
+            StatsGroups.filter(rows, StatsFilter.READING).map { it.title },
+        )
+        assertEquals(listOf("读完了"), StatsGroups.filter(rows, StatsFilter.FINISHED).map { it.title })
+        assertEquals(rows, StatsGroups.filter(rows, StatsFilter.ALL))
+        assertEquals(4, StatsGroups.countBooks(rows, StatsFilter.ALL))
+        assertEquals(2, StatsGroups.countBooks(rows, StatsFilter.READING))
+        assertEquals(1, StatsGroups.countBooks(rows, StatsFilter.FINISHED))
+    }
+
+    @Test
+    fun filterKeepsOnlyMatchingVolumesAndRecalculatesGroup() {
+        val rows = StatsGroups.build(
+            listOf(
+                book("A.epub", seconds = 5, percent = 0),
+                book("B.epub", seconds = 0, percent = 0),
+                book("C.epub", seconds = 30, percent = 50),
+                book("D.epub", seconds = 40, percent = 100),
+            ),
+            listOf(ReadingCollection("合集", listOf("A.epub", "B.epub", "C.epub", "D.epub"))),
+            emptySet(),
+        )
+
+        val reading = StatsGroups.filter(rows, StatsFilter.READING).single()
+        assertEquals(listOf("A.epub", "C.epub"), reading.books.map { it.name })
+        assertEquals(25, reading.percent)
+        assertEquals(0, reading.readCount)
+
+        val finished = StatsGroups.filter(rows, StatsFilter.FINISHED).single()
+        assertEquals(listOf("D.epub"), finished.books.map { it.name })
+        assertEquals(100, finished.percent)
+        assertEquals(1, finished.readCount)
+    }
+
+    @Test
+    fun filterDropsGroupsWithNoMatchingVolumes() {
+        val rows = StatsGroups.build(
+            listOf(book("A.epub", percent = 0), book("B.epub", percent = 0)),
+            listOf(ReadingCollection("未读合集", listOf("A.epub", "B.epub"))),
+            emptySet(),
+        )
+
+        assertTrue(StatsGroups.filter(rows, StatsFilter.READING).isEmpty())
+        assertTrue(StatsGroups.filter(rows, StatsFilter.FINISHED).isEmpty())
+        assertEquals(1, rows.size)
+    }
+
     @Test
     fun missingCollectionMembersAreSkipped() {
         val rows = StatsGroups.build(

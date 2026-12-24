@@ -39,6 +39,8 @@ internal class AppNavigator(
     private val stateManager: ScreenStateManager,
 ) {
     private var readerView: ReaderView? = null
+    /** 非书架入口的返回动作；为空表示从书架进入阅读。 */
+    private var readerExit: (() -> Unit)? = null
 
     fun setScreen(next: Screen) {
         val old = activity.screen
@@ -67,8 +69,23 @@ internal class AppNavigator(
     }
 
     fun showLibrary() {
+        readerExit = null
         setScreen(LibraryView(activity))
         closeReading()
+    }
+
+    val readingFromLibrary: Boolean get() = readerExit == null
+
+    /** 阅读页退出：书架入口回书架，其他入口回到打开阅读的上级页面。 */
+    fun leaveReading() {
+        val exit = readerExit
+        readerExit = null
+        if (exit == null) {
+            showLibrary()
+            return
+        }
+        closeReading()
+        exit.invoke()
     }
 
     fun closeReading() {
@@ -87,10 +104,27 @@ internal class AppNavigator(
 
     fun openBookAt(name: String, chapter: Int, offset: Int) = openBookAt(name, chapter, offset, auto = false)
 
-    fun openBookAt(name: String, chapter: Int, offset: Int, auto: Boolean) {
+    fun openBookAt(name: String, chapter: Int, offset: Int, auto: Boolean) =
+        openReading(name, chapter, offset, auto, preview = false, onExit = null)
+
+    fun openBookFrom(name: String, chapter: Int, offset: Int, onExit: () -> Unit) =
+        openReading(name, chapter, offset, auto = false, preview = false, onExit = onExit)
+
+    fun openBookmarkPreview(name: String, chapter: Int, offset: Int, onExit: () -> Unit) =
+        openReading(name, chapter, offset, auto = false, preview = true, onExit = onExit)
+
+    private fun openReading(
+        name: String,
+        chapter: Int,
+        offset: Int,
+        auto: Boolean,
+        preview: Boolean,
+        onExit: (() -> Unit)?,
+    ) {
+        readerExit = onExit
         if (activity.screen !is MainActivity.LoadingView) setScreen(MainActivity.LoadingView(activity))
         closeReading()
-        hostModel.openBook(name, chapter, offset, auto)
+        hostModel.openBook(name, chapter, offset, auto, preview)
     }
 
     fun restoreOrResume(snapshot: ScreenSnapshot?): Boolean {
@@ -121,6 +155,7 @@ internal class AppNavigator(
                 // 下一卷是独立状态流：ReaderView 附着期间更新按钮，不重建阅读器。
                 val reader = ReaderView(
                     activity, state.book, state.reader, hostModel.nextState, state.request.auto,
+                    state.request.preview,
                 )
                 readerView = reader
                 val saved = stateManager.pendingSnapshot()

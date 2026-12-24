@@ -10,11 +10,12 @@ class SettingsCardBuilderTest {
     @Test
     fun buildsTheSameCardOrderAndGroupBoundariesAsTheView() {
         val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
-        assertEquals(21, page.cards.size)
+        assertEquals(23, page.cards.size)
         assertEquals(
             listOf(
                 SettingsCardSpec.T_THEME, SettingsCardSpec.T_TAP, SettingsCardSpec.T_CLEAN,
-                SettingsCardSpec.T_PURE_READING, SettingsCardSpec.T_TXT_CHAPTER_LIMIT,
+                SettingsCardSpec.T_PURE_READING, SettingsCardSpec.T_RECENT_ON_TOP,
+                SettingsCardSpec.T_SHELF_SORT_MODE, SettingsCardSpec.T_TXT_CHAPTER_LIMIT,
                 SettingsCardSpec.T_HAPTIC, SettingsCardSpec.T_HAPTIC_STRENGTH, SettingsCardSpec.T_CROWN,
                 SettingsCardSpec.T_CROWN_REVERSE, SettingsCardSpec.T_TOUCH, SettingsCardSpec.T_FONT,
                 SettingsCardSpec.T_SIZE, SettingsCardSpec.T_BRIGHT, SettingsCardSpec.T_LINE,
@@ -25,13 +26,40 @@ class SettingsCardBuilderTest {
             page.cards.map { it.type },
         )
         assertTrue(page.cards[0].first)
-        assertTrue(page.cards[10].last)
-        assertTrue(page.cards[11].first)
-        assertTrue(page.cards[16].last)
-        assertTrue(page.cards[17].first)
-        assertTrue(page.cards[19].last)
-        assertTrue(page.cards[20].first)
-        assertTrue(page.cards[20].last)
+        assertTrue(page.cards[12].last)
+        assertTrue(page.cards[13].first)
+        assertTrue(page.cards[18].last)
+        assertTrue(page.cards[19].first)
+        assertTrue(page.cards[21].last)
+        assertTrue(page.cards[22].first)
+        assertTrue(page.cards[22].last)
+    }
+
+    @Test
+    fun recentOnTopIsAToggleWithTheRequestedCopy() {
+        val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
+        val recent = page.cards.first { it.type == SettingsCardSpec.T_RECENT_ON_TOP }
+        assertTrue(SettingsCardSpec.isToggle(recent.type))
+        assertEquals("书架排序方式", SettingsCardText.toggleTitle(recent.type))
+        assertEquals("默认顺序", SettingsCardText.toggleSubtitle(recent.type))
+        assertEquals(
+            "已启用 · 按所选方式排序",
+            SettingsCardText.toggleSubtitle(recent.type, recentOnTop = true),
+        )
+    }
+
+    @Test
+    fun shelfSortModeIsAClickableRowAfterTheSwitch() {
+        val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
+        val recentIndex = page.cards.indexOfFirst { it.type == SettingsCardSpec.T_RECENT_ON_TOP }
+        val mode = page.cards.getOrNull(recentIndex + 1)
+        assertNotNull(mode)
+        assertEquals(SettingsCardSpec.T_SHELF_SORT_MODE, mode?.type)
+        assertTrue(!SettingsCardSpec.isToggle(SettingsCardSpec.T_SHELF_SORT_MODE))
+        assertTrue(!SettingsCardSpec.isStep(SettingsCardSpec.T_SHELF_SORT_MODE))
+        assertEquals("排序方式", SettingsCardText.shelfSortModeTitle())
+        assertEquals("最近阅读优先", SettingsCardText.shelfSortModeSubtitle(0))
+        assertEquals("书名排序", SettingsCardText.shelfSortModeSubtitle(3))
     }
 
     @Test

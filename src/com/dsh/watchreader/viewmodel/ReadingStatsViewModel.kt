@@ -14,7 +14,11 @@ internal class ReadingStatsViewModel(
     private val collections: ReadingCollectionSource,
 ) : ViewModel() {
     data class State(
+        /** 未过滤的全部行，供 bookCount / readCount 与汇总使用。 */
         val rows: List<StatsRow> = emptyList(),
+        val filter: StatsFilter = StatsFilter.ALL,
+        /** 按 [filter] 过滤后的展示行；顶部统计始终读未过滤数据。 */
+        val visibleRows: List<StatsRow> = emptyList(),
         val week: List<Int> = List(7) { 0 },
         val todayIndex: Int = 0,
         val todaySeconds: Int = week.getOrElse(todayIndex) { 0 },
@@ -39,10 +43,13 @@ internal class ReadingStatsViewModel(
         val weekOffset = current.weekOffset.coerceAtMost(0)
         val todayIndex = stats.todayIndex()
         val rows = StatsGroups.build(catalog.books(), collections.collections(), collections.autoIgnored())
-        val keys = rows.mapTo(HashSet()) { it.key }
+        val visible = StatsGroups.filter(rows, current.filter)
+        val keys = visible.mapTo(HashSet()) { it.key }
         val expanded = current.expanded.filterTo(LinkedHashSet()) { it in keys }
         mutableState.value = State(
             rows = rows,
+            filter = current.filter,
+            visibleRows = visible,
             week = weekOf(weekOffset),
             todayIndex = todayIndex,
             todaySeconds = weekOf(0).getOrElse(todayIndex) { 0 },
@@ -51,6 +58,23 @@ internal class ReadingStatsViewModel(
             selectedDayIndex = current.selectedDayIndex,
             total = stats.totalSeconds(),
             expanded = expanded,
+        )
+    }
+
+    /** 全部 → 在读 → 读完 → 全部；筛选只影响列表，不影响顶部三列汇总。 */
+    fun cycleFilter() {
+        val current = mutableState.value
+        val next = when (current.filter) {
+            StatsFilter.ALL -> StatsFilter.READING
+            StatsFilter.READING -> StatsFilter.FINISHED
+            StatsFilter.FINISHED -> StatsFilter.ALL
+        }
+        val visible = StatsGroups.filter(current.rows, next)
+        val keys = visible.mapTo(HashSet()) { it.key }
+        mutableState.value = current.copy(
+            filter = next,
+            visibleRows = visible,
+            expanded = current.expanded.filterTo(LinkedHashSet()) { it in keys },
         )
     }
 

@@ -15,6 +15,12 @@ internal object ReadingPreferenceKeys {
     const val HAPTIC_STRENGTH = "hapticStrength"
     const val CLEAN_TEXT = "clean"
     const val PURE_READING = "pureReading"
+
+    /** 书架把最近打开的书排到置顶之下第一位；9.6.1 起复用为「书架排序方式」开关。 */
+    const val RECENT_ON_TOP = "recentOnTop"
+
+    /** 书架排序方式下标：0 最近阅读 / 1 阅读进度 / 2 阅读时长 / 3 书名。 */
+    const val SHELF_SORT_MODE = "shelfSortMode"
     const val FONT_FACE = "fontface"
     const val AUTO_SPEED = "autospeed"
     const val CROWN_SENSITIVITY = "crownSensitivity"

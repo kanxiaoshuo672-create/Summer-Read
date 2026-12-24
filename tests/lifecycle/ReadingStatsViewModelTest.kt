@@ -104,6 +104,45 @@ class ReadingStatsViewModelTest {
         assertEquals(22, model.state.value.today)
     }
 
+    @Test
+    fun filterCyclesOnVisibleRowsWithoutChangingTotals() {
+        val books = listOf(
+            ShelfBook("在读", false, com.dsh.watchreader.repository.ReadingProgress(0, 0, 50, "", 0), 30),
+            ShelfBook("读完", false, com.dsh.watchreader.repository.ReadingProgress(0, 0, 100, "", 0), 40),
+        )
+        val filtered = ReadingStatsViewModel(FakeCatalog(books), stats, FakeCollections())
+        stats.weeks[0] = listOf(10, 0, 0, 0, 0, 0, 0)
+        filtered.refresh()
+
+        assertEquals(StatsFilter.ALL, filtered.state.value.filter)
+        assertEquals(2, filtered.state.value.visibleRows.size)
+        assertEquals(2, filtered.state.value.bookCount)
+        assertEquals(1, filtered.state.value.readCount)
+        assertEquals(10, filtered.state.value.weekTotal)
+        assertEquals(100, filtered.state.value.total)
+
+        filtered.cycleFilter()
+        assertEquals(StatsFilter.READING, filtered.state.value.filter)
+        assertEquals(listOf("在读"), filtered.state.value.visibleRows.map { it.title })
+        // 顶部汇总读未过滤数据，不随筛选跳变。
+        assertEquals(2, filtered.state.value.bookCount)
+        assertEquals(1, filtered.state.value.readCount)
+        assertEquals(10, filtered.state.value.weekTotal)
+
+        filtered.cycleFilter()
+        assertEquals(StatsFilter.FINISHED, filtered.state.value.filter)
+        assertEquals(listOf("读完"), filtered.state.value.visibleRows.map { it.title })
+
+        filtered.cycleFilter()
+        assertEquals(StatsFilter.ALL, filtered.state.value.filter)
+        assertEquals(2, filtered.state.value.visibleRows.size)
+
+        filtered.cycleFilter()
+        filtered.refresh()
+        assertEquals(StatsFilter.READING, filtered.state.value.filter)
+        assertEquals(1, filtered.state.value.visibleRows.size)
+    }
+
     private class FakeStats : ReadingStatisticsSource {
         var todayIndex = 2
         val weeks = mutableMapOf(
@@ -118,11 +157,11 @@ class ReadingStatsViewModelTest {
         override fun dayBookStats(): List<DayBookReading> = emptyList()
     }
 
-    private class FakeCatalog : BookCatalog {
+    private class FakeCatalog(private val books: List<ShelfBook> = emptyList()) : BookCatalog {
         override fun bookExists(name: String) = false
         override fun bookSize(name: String) = 0L
         override fun epubTitle(name: String): String? = null
-        override fun books(): List<ShelfBook> = emptyList()
+        override fun books(): List<ShelfBook> = books
         override fun setPinned(name: String, pinned: Boolean) = Unit
         override fun deleteBook(name: String): Boolean = false
         override fun openBook(name: String): Book = throw UnsupportedOperationException()

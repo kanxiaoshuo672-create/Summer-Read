@@ -9,13 +9,14 @@ internal class SettingsViewModel(private val repository: SettingsRepository) : V
     val state = repository.state
     val current get() = state.value
 
-    enum class Toggle { TAP, CLEAN, PURE_READING, HAPTICS, REVERSE_CROWN }
+    enum class Toggle { TAP, CLEAN, PURE_READING, RECENT_ON_TOP, HAPTICS, REVERSE_CROWN }
     enum class Step { FONT_SIZE, BRIGHTNESS, LINE_SPACING, DPI, HAPTIC_STRENGTH, CROWN, TOUCH, TXT_CHAPTER_LIMIT }
 
     fun checked(toggle: Toggle): Boolean = when (toggle) {
         Toggle.TAP -> current.tapToPage
         Toggle.CLEAN -> current.cleanText
         Toggle.PURE_READING -> current.pureReading
+        Toggle.RECENT_ON_TOP -> current.recentOnTop
         Toggle.HAPTICS -> current.hapticsEnabled
         Toggle.REVERSE_CROWN -> current.crownDirectionReversed
     }
@@ -26,6 +27,7 @@ internal class SettingsViewModel(private val repository: SettingsRepository) : V
             Toggle.TAP -> repository.setTapToPage(value)
             Toggle.CLEAN -> repository.setCleanText(value)
             Toggle.PURE_READING -> repository.setPureReading(value)
+            Toggle.RECENT_ON_TOP -> repository.setRecentOnTop(value)
             Toggle.HAPTICS -> repository.setHapticsEnabled(value)
             Toggle.REVERSE_CROWN -> repository.setCrownDirectionReversed(value)
         }
@@ -34,6 +36,10 @@ internal class SettingsViewModel(private val repository: SettingsRepository) : V
 
     fun cycleTheme() = repository.setTheme((current.theme + 1) % 5)
     fun cycleFont() = repository.setFontFace((current.fontFace + 1) % 3)
+
+    /** 点按「排序方式」整行循环；关闭排序开关时也允许预先选择偏好。 */
+    fun cycleShelfSortMode() =
+        repository.setShelfSortMode(ShelfSortMode.fromOrdinal(current.shelfSortMode).next().ordinal)
     fun setBrightness(value: Int) = repository.setBrightness(value)
     fun adjustAutoSpeed(direction: Int) = repository.adjustAutoSpeed(direction)
     fun adjustCrownSensitivity(direction: Int) = repository.adjustCrownSensitivity(direction)

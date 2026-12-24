@@ -85,6 +85,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
         T_TAP -> current.tapToPage
         T_CLEAN -> current.cleanText
         T_PURE_READING -> current.pureReading
+        T_RECENT_ON_TOP -> current.recentOnTop
         T_HAPTIC -> current.hapticsEnabled
         T_CROWN_REVERSE -> current.crownDirectionReversed
         else -> false
@@ -252,11 +253,12 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
                 host.applyThemeBackground()
                 recreate()
             }
-            T_TAP, T_CLEAN, T_PURE_READING, T_HAPTIC, T_CROWN_REVERSE -> {
+            T_TAP, T_CLEAN, T_PURE_READING, T_RECENT_ON_TOP, T_HAPTIC, T_CROWN_REVERSE -> {
                 val toggle = when (type) {
                     T_TAP -> Toggle.TAP
                     T_CLEAN -> Toggle.CLEAN
                     T_PURE_READING -> Toggle.PURE_READING
+                    T_RECENT_ON_TOP -> Toggle.RECENT_ON_TOP
                     T_HAPTIC -> Toggle.HAPTICS
                     else -> Toggle.REVERSE_CROWN
                 }
@@ -265,6 +267,11 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
                 else if (enabled) Haptics.click(context)
                 // 只同步开关状态并重绘文案，避免每次点按都重建整页 Material 控件。
                 material.setToggleChecked(type, enabled)
+                invalidate()
+            }
+            T_SHELF_SORT_MODE -> {
+                Haptics.click(context)
+                model.cycleShelfSortMode()
                 invalidate()
             }
             T_FONT -> {
@@ -341,6 +348,8 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
         const val T_TAP = SettingsCardSpec.T_TAP
         const val T_CLEAN = SettingsCardSpec.T_CLEAN
         const val T_PURE_READING = SettingsCardSpec.T_PURE_READING
+        const val T_RECENT_ON_TOP = SettingsCardSpec.T_RECENT_ON_TOP
+        const val T_SHELF_SORT_MODE = SettingsCardSpec.T_SHELF_SORT_MODE
         const val T_FONT = SettingsCardSpec.T_FONT
         const val T_SIZE = SettingsCardSpec.T_SIZE
         const val T_BRIGHT = SettingsCardSpec.T_BRIGHT

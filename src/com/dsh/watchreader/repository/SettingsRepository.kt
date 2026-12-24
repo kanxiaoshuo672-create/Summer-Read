@@ -23,6 +23,8 @@ internal data class ReadingSettings(
     val crownDirectionReversed: Boolean,
     val touchSensitivity: Int,
     val txtChapterLimit: Int = SettingsDataStore.TXT_CHAPTER_DEFAULT,
+    val recentOnTop: Boolean = false,
+    val shelfSortMode: Int = 0,
 ) {
     val touchGain get() = touchSensitivity / 100f
 
@@ -43,6 +45,7 @@ internal class SettingsRepository private constructor(context: Context) : Reader
             value.cleanText, value.pureReading, value.brightness, value.tapToPage, value.hapticsEnabled,
             value.hapticStrength, value.autoSpeed, value.crownSensitivity,
             value.crownDirectionReversed, value.touchSensitivity, value.txtChapterLimit,
+            value.recentOnTop, value.shelfSortMode,
         )
     }
 
@@ -61,6 +64,8 @@ internal class SettingsRepository private constructor(context: Context) : Reader
     fun setFontFace(value: Int) = change { data.setFontFace(value) }
     fun setCleanText(value: Boolean) = change { data.setCleanText(value) }
     fun setPureReading(value: Boolean) = change { data.setPureReading(value) }
+    fun setRecentOnTop(value: Boolean) = change { data.setRecentOnTop(value) }
+    fun setShelfSortMode(value: Int) = change { data.setShelfSortMode(value) }
     fun setBrightness(value: Int) = change { data.setBrightness(value) }
     fun setTapToPage(value: Boolean) = change { data.setTapToPage(value) }
     fun setHapticsEnabled(value: Boolean) = change { data.setHapticsEnabled(value) }

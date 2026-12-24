@@ -45,6 +45,43 @@ class BookGroupingTest {
     }
 
     @Test
+    fun chinesePeriodVolumesMergeAndKeepOrder() {
+        val groups = BookGrouping.group(
+            listOf(
+                book("朔与茉莉。2.epub"),
+                book("其他系列的 01.epub"),
+                book("朔与茉莉。3.epub"),
+                book("朔与茉莉。1.epub"),
+            ),
+            emptyList(),
+            emptySet(),
+        )
+        assertEquals(listOf("a:朔与茉莉", "b:其他系列的 01.epub"), groups.map { it.key })
+        assertEquals("朔与茉莉", groups.first().title)
+        assertEquals(
+            listOf("朔与茉莉。1.epub", "朔与茉莉。2.epub", "朔与茉莉。3.epub"),
+            groups.first().books.map { it.name },
+        )
+        assertTrue(groups.first().auto)
+    }
+
+    @Test
+    fun chineseAndAsciiPeriodVolumesMergeTogether() {
+        val groups = BookGrouping.group(
+            listOf(book("朔与茉莉。1.epub"), book("朔与茉莉.2.epub"), book("朔与茉莉。3.epub")),
+            emptyList(),
+            emptySet(),
+        )
+        val group = groups.single()
+        assertEquals("朔与茉莉", group.title)
+        assertEquals(
+            listOf("朔与茉莉。1.epub", "朔与茉莉.2.epub", "朔与茉莉。3.epub"),
+            group.books.map { it.name },
+        )
+        assertTrue(group.auto)
+    }
+
+    @Test
     fun collectionFollowsVolumeNumberNotShelfOrder() {
         val groups = BookGrouping.group(
             listOf(book("星海.10.epub"), book("星海.2.epub"), book("星海.1.epub")),

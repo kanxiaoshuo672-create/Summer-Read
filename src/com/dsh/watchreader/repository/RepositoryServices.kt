@@ -207,6 +207,9 @@ internal class ReadingProgressRepository(
     override fun resumeBook(): String? =
         sessions.resumeBook()?.takeIf { files.bookFile(it) != null }
 
+    override fun recentBook(): String? =
+        sessions.lastBook()?.takeIf { files.bookFile(it) != null }
+
     override fun clearResume(name: String) {
         sessions.clearResume(name)
     }

@@ -34,6 +34,8 @@ internal data class SettingsCardSpec(
         const val T_TOUCH = 18
         const val T_CROWN_REVERSE = 19
         const val T_TXT_CHAPTER_LIMIT = 21
+        const val T_RECENT_ON_TOP = 22
+        const val T_SHELF_SORT_MODE = 23
 
         fun isStep(type: Int): Boolean = when (type) {
             T_SIZE, T_BRIGHT, T_LINE, T_UI, T_HAPTIC_STRENGTH, T_CROWN, T_TOUCH,
@@ -42,7 +44,7 @@ internal data class SettingsCardSpec(
         }
 
         fun isToggle(type: Int): Boolean = when (type) {
-            T_TAP, T_CLEAN, T_PURE_READING, T_HAPTIC, T_CROWN_REVERSE -> true
+            T_TAP, T_CLEAN, T_PURE_READING, T_RECENT_ON_TOP, T_HAPTIC, T_CROWN_REVERSE -> true
             else -> false
         }
     }
@@ -122,6 +124,8 @@ internal object SettingsCardBuilder {
         row(SettingsCardSpec.T_TAP, toggleH)
         row(SettingsCardSpec.T_CLEAN, toggleH)
         row(SettingsCardSpec.T_PURE_READING, toggleH)
+        row(SettingsCardSpec.T_RECENT_ON_TOP, toggleH)
+        row(SettingsCardSpec.T_SHELF_SORT_MODE, rowH)
         row(SettingsCardSpec.T_TXT_CHAPTER_LIMIT, stepH)
         row(SettingsCardSpec.T_HAPTIC, toggleH)
         row(SettingsCardSpec.T_HAPTIC_STRENGTH, hapticH)

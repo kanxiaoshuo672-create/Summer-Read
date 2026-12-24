@@ -20,6 +20,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -251,6 +252,42 @@ class ReadingViewModelTest {
 
         assertEquals(400, model.autoSpeed())
         assertTrue(settings.writes.isEmpty())
+    }
+
+    @Test
+    fun previewReadingDoesNotWriteProgressOrRecentBook() {
+        val prefs = FakeSharedPreferences()
+        val stores = ReaderStores.withAccess(PreferenceFiles.of(prefs))
+        val previewSession = ReaderSessionCoordinator(
+            "a.txt",
+            stores.statistics,
+            stores.sessions,
+            ReadingSessionClock({ 1_000L }, { 1_000L }),
+        )
+        val previewOwner = ReaderModelStore()
+        val previewBook = FakeBook()
+        val previewReading = FakeReading(ReadingProgress(3, 7, 20, "第三章", 1L))
+        val preview = previewOwner.model {
+            ReadingViewModel(
+                previewReading,
+                FakeBookmarks(),
+                FakeSettings(),
+                previewBook,
+                -1,
+                0,
+                previewSession,
+                readOnlyProgress = true,
+            )
+        }
+
+        preview.beginReading()
+        preview.save(50, atEnd = false)
+
+        assertNull("预览不得登记最近阅读书籍", stores.sessions.lastBook())
+        assertTrue("预览不得写回原阅读位置", previewReading.percents.isEmpty())
+        assertFalse("预览不得产生任何进度保存", events.any { it.startsWith("save:") })
+        previewOwner.clear()
+        assertTrue(awaitClosed(previewBook))
     }
 
     @Test

@@ -15,6 +15,7 @@
     <string name="previous_chapter">上一章</string>
     <string name="next_chapter">下一章</string>
     <string name="return_library">返回书架</string>
+    <string name="return_parent">返回上级页面</string>
     <string name="return_reader">返回阅读</string>
     <string name="crown_sensitivity">表冠灵敏度</string>
     <string name="guide_import">导入你的书</string>

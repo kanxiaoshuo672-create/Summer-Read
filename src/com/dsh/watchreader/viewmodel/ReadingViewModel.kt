@@ -38,6 +38,8 @@ internal class ReadingViewModel(
     initialChapter: Int,
     initialOffset: Int,
     private val session: ReaderSessionCoordinator,
+    /** 书签预览：不写阅读位置，也不更新最近阅读记录。 */
+    private val readOnlyProgress: Boolean = false,
 ) : ViewModel(), ReadingSessionCheckpoint, BookSearchSource {
     data class State(val chapter: Int, val offset: Int, val auto: Boolean = false)
 
@@ -116,7 +118,8 @@ internal class ReadingViewModel(
     fun beginReading() {
         // 旧版本没有每段进度，先把开卷位置作为基线，避免第一次结算把已读部分算进今天。
         session.notePercent(saved.percent)
-        session.open()
+        // 预览不登记最近阅读会话；计时仍可正常进行，退出时也不会覆盖最近书籍。
+        if (!readOnlyProgress) session.open()
     }
 
     fun leaveReading() {
@@ -256,6 +259,8 @@ internal class ReadingViewModel(
         rememberOffset(offset)
         val pct = percent(offset, atEnd)
         session.notePercent(pct)
+        // 预览只保留内存中的位置与阅读统计，不落盘章节/偏移/百分比/最近阅读。
+        if (readOnlyProgress) return
         val canonical = book.toCanonicalPosition(current.chapter, offset)
         reading.saveProgress(
             name,

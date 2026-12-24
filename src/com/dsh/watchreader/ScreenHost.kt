@@ -61,6 +61,18 @@ internal interface ScreenHost {
     fun openBook(name: String)
     fun openBookAt(name: String, chapter: Int, offset: Int)
     fun openBookAt(name: String, chapter: Int, offset: Int, auto: Boolean)
+
+    /** 从非书架页面打开阅读；退出时回到 [onExit] 指定的来源界面。 */
+    fun openBookFrom(name: String, chapter: Int, offset: Int, onExit: () -> Unit)
+
+    /** 全局书签预览：只读进度，退出时回到 [onExit] 指定的书签列表。 */
+    fun openBookmarkPreview(name: String, chapter: Int, offset: Int, onExit: () -> Unit)
+
+    /** 当前阅读会话是否从书架打开；其他入口返回上级页面。 */
+    val readingFromLibrary: Boolean
+
+    /** 退出阅读：从书架打开则回书架，否则回到打开阅读的来源界面。 */
+    fun leaveReading()
     fun isCurrent(screen: Screen): Boolean
     fun showMessage(message: String)
     fun openUrl(url: String)

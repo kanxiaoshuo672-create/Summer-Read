@@ -45,7 +45,13 @@ internal class ReaderHostViewModel(
         const val TAG = "ReaderHost"
     }
 
-    data class OpenRequest(val name: String, val chapter: Int, val offset: Int, val auto: Boolean = false)
+    data class OpenRequest(
+        val name: String,
+        val chapter: Int,
+        val offset: Int,
+        val auto: Boolean = false,
+        val preview: Boolean = false,
+    )
 
     sealed interface OpenState {
         object Idle : OpenState
@@ -86,11 +92,11 @@ internal class ReaderHostViewModel(
     fun finishOnboarding() = settings.finishOnboarding()
     fun resumeBook(): String? = reading.resumeBook()
 
-    fun openBook(name: String, chapter: Int, offset: Int, auto: Boolean = false) {
+    fun openBook(name: String, chapter: Int, offset: Int, auto: Boolean = false, preview: Boolean = false) {
         closeBook()
         mutableNextState.value = NextBookState(book = null, resolved = false)
         val waitFor = previousClose
-        val request = OpenRequest(name, chapter, offset, auto)
+        val request = OpenRequest(name, chapter, offset, auto, preview)
         val loading = OpenState.Loading(request)
         val requestGeneration = generation
         mutableOpenState.value = loading
@@ -105,7 +111,10 @@ internal class ReaderHostViewModel(
                 val book = pending ?: return@launch
                 val owner = ReaderModelStore()
                 val reader = owner.model {
-                    ReadingViewModel(reading, bookmarks, settings, book, chapter, offset, sessions.create(name))
+                    ReadingViewModel(
+                        reading, bookmarks, settings, book, chapter, offset, sessions.create(name),
+                        readOnlyProgress = preview,
+                    )
                 }
                 session = owner
                 readerModel = reader

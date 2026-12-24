@@ -19,6 +19,7 @@ import android.view.View.MeasureSpec
 import android.view.ViewConfiguration
 import kotlin.math.abs
 import com.dsh.watchreader.backup.BackupCategory
+import com.dsh.watchreader.bt.BtTransferView
 import com.dsh.watchreader.viewmodel.BackupViewModel
 
 /**
@@ -130,7 +131,9 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         BackupViewModel.Phase.SELECT -> "下一步：预览"
         BackupViewModel.Phase.REVIEW_BACKUP -> if (state.linkTarget) "发送到手机" else "开始备份"
         BackupViewModel.Phase.CONFIRM -> if (state.legacy) "确认恢复旧版" else "开始恢复"
-        BackupViewModel.Phase.DONE, BackupViewModel.Phase.ERROR -> "完成"
+        BackupViewModel.Phase.DONE ->
+            if (state.linkQueued) "前往蓝牙传输" else "完成"
+        BackupViewModel.Phase.ERROR -> "完成"
         else -> "确定"
     }
 
@@ -153,7 +156,9 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
             BackupViewModel.Phase.CONFIRM -> {
                 if (state.legacy) model.confirmRestore() else model.confirmFullRestore()
             }
-            BackupViewModel.Phase.DONE, BackupViewModel.Phase.ERROR -> model.cancel()
+            BackupViewModel.Phase.DONE ->
+                if (state.linkQueued) host.setScreen(BtTransferView(host)) else model.cancel()
+            BackupViewModel.Phase.ERROR -> model.cancel()
             else -> Unit
         }
     }

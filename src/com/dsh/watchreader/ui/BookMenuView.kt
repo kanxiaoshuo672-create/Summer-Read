@@ -207,7 +207,9 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
                 if (moved || e.y < listTop || e.y > listBottom) return true
                 val y = e.y + scroll
                 when {
-                    openButton.contains(e.x, y) -> host.openBook(name)
+                    openButton.contains(e.x, y) -> host.openBookFrom(name, -1, 0) {
+                        host.setScreen(BookMenuView(host, name))
+                    }
                     collectionButton.contains(e.x, y) -> host.setScreen(CollectionPickerView(host, name))
                     backButton.contains(e.x, y) -> return onBack()
                     deleteButton.contains(e.x, y) -> confirmDelete()
