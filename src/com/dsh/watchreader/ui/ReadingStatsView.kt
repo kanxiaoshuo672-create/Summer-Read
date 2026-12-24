@@ -17,6 +17,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.text.TextPaint
 import android.view.MotionEvent
+import android.view.ViewConfiguration
 import com.dsh.watchreader.repository.ShelfBook
 import com.dsh.watchreader.viewmodel.ReadingStatsViewModel
 import com.dsh.watchreader.viewmodel.StatsRow
@@ -50,8 +51,6 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         strokeCap = Paint.Cap.ROUND
     }
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val arrow = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val arrowPath = Path()
     private val barPath = Path()
     private val rect = RectF()
 
@@ -66,18 +65,25 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private val expandedKeys get() = model.state.value.expanded
     private val weekSeconds get() = model.state.value.week
     private val todayIndex get() = model.state.value.todayIndex
-    private val todaySeconds get() = model.state.value.today
+    private val todaySeconds get() = model.state.value.todaySeconds
     private val weekTotal get() = model.state.value.weekTotal
     private val totalSeconds get() = model.state.value.total
+    private val weekOffset get() = model.state.value.weekOffset
+    private val weekRangeLabel get() = model.state.value.weekRangeLabel
+    private val selectedDayIndex get() = model.state.value.selectedDayIndex
     private val cardPad = 36 * Ui.unit(context)
     private val rowPad = 34 * Ui.unit(context)
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var entries: List<Entry> = emptyList()
     private var contentHeight = 0f
     private var viewportTop = 0f
     private var viewportBottom = 0f
     private var scroll = 0
+    private var downX = 0f
     private var downY = 0f
     private var dragged = false
+    private var touchInCard = false
+    private var horizontalSwipe = false
     private val tapHandler = Handler(Looper.getMainLooper())
     private var pendingTap: Runnable? = null
     private var lastTapKey: String? = null
@@ -86,6 +92,21 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private fun textPaint(size: Float, face: Typeface) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = Ui.sp(context, size)
         typeface = face
+    }
+
+    init {
+        // 数值与副信息统一等宽数字，切周/刷新时不会左右抖动。
+        metricValue.tabularNumbers()
+        tiny.tabularNumbers()
+        small.tabularNumbers()
+    }
+
+    private fun TextPaint.tabularNumbers() {
+        try {
+            fontFeatureSettings = "tnum"
+        } catch (_: Exception) {
+            // 旧设备不支持字体特性时保持默认字形。
+        }
     }
 
     override fun onAttachedToWindow() {
@@ -102,7 +123,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val d = Ui.unit(context)
-        viewportTop = 30 * d
+        viewportTop = 36 * d
         viewportBottom = h - 7 * d
         rebuild()
     }
@@ -144,7 +165,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         head.color = colors[Ui.C_ON_SURFACE]
         val title = "阅读统计"
         val titleX = (w - head.measureText(title)) / 2
-        canvas.drawText(title, titleX, 22 * d, head)
+        // 与书架、设置页统一：Ui.T_TITLE 字号、同一视觉中心，消除切页跳动。
+        canvas.drawText(title, titleX, Ui.baseline(head.ascent(), head.descent(), TITLE_CENTER * d), head)
 
         canvas.save()
         canvas.clipRect(0f, viewportTop, w, viewportBottom)
@@ -184,12 +206,21 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
 
         val innerLeft = left + 8 * d
         val innerRight = right - 8 * d
-        val columnWidth = (innerRight - innerLeft) / 3
+        val totalWidth = innerRight - innerLeft
+        var columnLeft = innerLeft
         for (index in METRIC_LABELS.indices) {
-            val cx = innerLeft + columnWidth * (index + 0.5f)
-            val label = METRIC_LABELS[index]
+            // 中间列更宽：日期范围（12/07–12/13）在小圆屏上也不被省略。
+            val columnWidth = totalWidth * METRIC_WEIGHTS[index]
+            val cx = columnLeft + columnWidth / 2f
+            val label = when (index) {
+                1 -> if (weekOffset == 0) "本周" else weekRangeLabel
+                else -> METRIC_LABELS[index]
+            }
             metricLabel.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            canvas.drawText(label, cx - metricLabel.measureText(label) / 2, top + 14 * d, metricLabel)
+            val shownLabel = Ui.ellipsis(metricLabel, label, columnWidth - 4 * d)
+            canvas.drawText(
+                shownLabel, cx - metricLabel.measureText(shownLabel) / 2, top + 14 * d, metricLabel,
+            )
 
             val value = when (index) {
                 0 -> ReadingDuration.short(todaySeconds)
@@ -204,24 +235,21 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             }
             metricValue.color = colors[if (index == 0) Ui.C_PRIMARY else Ui.C_ON_SURFACE]
             canvas.drawText(value, cx - metricValue.measureText(value) / 2, top + 38 * d, metricValue)
-
-            if (index < METRIC_LABELS.lastIndex) {
-                line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 56)
-                val x = innerLeft + columnWidth * (index + 1)
-                canvas.drawLine(x, top + 10 * d, x, top + 40 * d, line)
-            }
+            columnLeft += columnWidth
         }
+        // 三列只靠字号/色彩拉开层级，不再用竖线切割仪表盘。
         line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 44)
-        canvas.drawLine(innerLeft + 12 * d, top + 44 * d, innerRight - 12 * d, top + 44 * d, line)
+        canvas.drawLine(innerLeft + 12 * d, top + 45 * d, innerRight - 12 * d, top + 45 * d, line)
 
         val week = weekSeconds
         if (week.isEmpty()) {
             canvas.restore()
             return
         }
-        val chartLeft = innerLeft + 14 * d
-        val chartRight = innerRight - 14 * d
-        val barBase = top + 80 * d
+        val chartLeft = chartLeft(d)
+        val chartRight = chartRight(w, d)
+        val chartBase = top + CHART_BASE * d
+        val summaryCenter = top + SUMMARY_Y * d
         var max = 0
         var maxIndex = 0
         for (index in week.indices) {
@@ -231,43 +259,103 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
                 maxIndex = index
             }
         }
+        drawSummary(canvas, colors, d, chartLeft, chartRight, summaryCenter, max, maxIndex)
+        drawWeekChevron(canvas, chartLeft, summaryCenter, left = true,
+            colors[Ui.C_ON_SURFACE_VARIANT].let { Ui.withAlpha(it, 160) }, d)
+        val rightColor = if (weekOffset < 0) {
+            Ui.withAlpha(colors[Ui.C_PRIMARY], 220)
+        } else {
+            Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 64)
+        }
+        drawWeekChevron(canvas, chartRight, summaryCenter, left = false, rightColor, d)
+
         val maxValue = max.coerceAtLeast(1)
         val slot = (chartRight - chartLeft) / week.size
         val barWidth = minOf(11 * d, slot * 0.55f)
-        // 只保留一条低对比基线；柱体本身承担数据层级，不再画满格参考线。
+        // 满高淡底轨：时长 0 的日子也保留 7 日节律，同时不与真实柱体争抢层级。
+        bar.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 24)
+        for (index in week.indices) {
+            val cx = chartLeft + slot * (index + 0.5f)
+            drawTopBar(
+                canvas, cx - barWidth / 2, chartBase - CHART_HEIGHT * d,
+                cx + barWidth / 2, chartBase, barWidth / 2,
+            )
+        }
         line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 48)
-        canvas.drawLine(chartLeft, barBase, chartRight, barBase, line)
+        canvas.drawLine(chartLeft, chartBase, chartRight, chartBase, line)
         for (index in week.indices) {
             val seconds = week[index]
             val cx = chartLeft + slot * (index + 0.5f)
-            val today = index == todayIndex
-            val highest = max > 0 && index == maxIndex
+            val selectedHere = selectedDayIndex == index
+            val showToday = selectedDayIndex == null && weekOffset == 0 && index == todayIndex
+            val showHighest = selectedDayIndex == null && max > 0 && index == maxIndex
             if (seconds > 0) {
-                val height = maxOf(3 * d, 20 * d * seconds / maxValue)
-                val barTop = barBase - height
+                val height = maxOf(3 * d, CHART_HEIGHT * d * seconds / maxValue)
+                val barTop = chartBase - height
                 bar.color = when {
-                    today -> colors[Ui.C_PRIMARY]
-                    highest -> Ui.withAlpha(colors[Ui.C_PRIMARY], 190)
+                    selectedHere -> colors[Ui.C_PRIMARY]
+                    showToday -> colors[Ui.C_PRIMARY]
+                    showHighest -> Ui.withAlpha(colors[Ui.C_PRIMARY], 190)
                     else -> Ui.withAlpha(colors[Ui.C_SECONDARY], 150)
                 }
-                drawTopBar(canvas, cx - barWidth / 2, barTop, cx + barWidth / 2, barBase, barWidth / 2)
-                if (today || highest) {
-                    val minutes = (seconds / 60).coerceAtLeast(1)
-                    val value = "${minutes}分"
-                    tiny.textSize = Ui.sp(context, 7.5f)
-                    tiny.color = if (today) colors[Ui.C_PRIMARY] else Ui.withAlpha(colors[Ui.C_PRIMARY], 200)
-                    canvas.drawText(value, cx - tiny.measureText(value) / 2f, barTop - 3 * d, tiny)
-                }
+                drawTopBar(canvas, cx - barWidth / 2, barTop, cx + barWidth / 2, chartBase, barWidth / 2)
             }
             dayLabel.color = when {
-                today -> colors[Ui.C_PRIMARY]
-                highest -> Ui.withAlpha(colors[Ui.C_PRIMARY], 190)
+                selectedHere || showToday -> colors[Ui.C_PRIMARY]
+                showHighest -> Ui.withAlpha(colors[Ui.C_PRIMARY], 190)
                 else -> colors[Ui.C_ON_SURFACE_VARIANT]
             }
-            dayLabel.typeface = if (today || highest) Ui.LABEL_FACE else Ui.BODY_FACE
+            dayLabel.typeface = if (selectedHere || showToday || showHighest) Ui.LABEL_FACE else Ui.BODY_FACE
             val label = ReadingDays.weekLabel(index)
-            canvas.drawText(label, cx - dayLabel.measureText(label) / 2, top + 91 * d, dayLabel)
+            canvas.drawText(label, cx - dayLabel.measureText(label) / 2, top + DAY_LABEL_Y * d, dayLabel)
         }
+        canvas.restore()
+    }
+
+    /** 分割线与柱图之间的一行固定摘要；柱子本身不再挂浮动文字，避免换位/裁切。 */
+    private fun drawSummary(
+        canvas: Canvas,
+        colors: IntArray,
+        d: Float,
+        chartLeft: Float,
+        chartRight: Float,
+        centerY: Float,
+        max: Int,
+        maxIndex: Int,
+    ) {
+        val selected = selectedDayIndex
+        val week = weekSeconds
+        val summary = when {
+            selected != null -> {
+                val seconds = week.getOrElse(selected) { 0 }
+                val day = "周" + ReadingDays.weekLabel(selected)
+                if (seconds <= 0) "$day · 未阅读" else "$day · ${ReadingDuration.short(seconds)}"
+            }
+            max <= 0 -> if (weekOffset == 0) "本周暂无阅读" else "当周暂无阅读"
+            else -> "最高 周${ReadingDays.weekLabel(maxIndex)} ${ReadingDuration.short(max)}"
+        }
+        small.textSize = Ui.sp(context, 10.5f)
+        small.color = if (selected != null) colors[Ui.C_PRIMARY] else colors[Ui.C_ON_SURFACE_VARIANT]
+        val maxWidth = (chartRight - chartLeft - 28 * d).coerceAtLeast(0f)
+        val shown = Ui.ellipsis(small, summary, maxWidth)
+        canvas.drawText(
+            shown, (chartLeft + chartRight) / 2f - small.measureText(shown) / 2f,
+            Ui.baseline(small.ascent(), small.descent(), centerY), small,
+        )
+    }
+
+    /** 复用 Ui.drawChevron；左箭头通过 180° 旋转得到，不新建 Path/Paint。 */
+    private fun drawWeekChevron(
+        canvas: Canvas,
+        cx: Float,
+        cy: Float,
+        left: Boolean,
+        color: Int,
+        d: Float,
+    ) {
+        canvas.save()
+        if (left) canvas.rotate(180f, cx, cy)
+        Ui.drawChevron(canvas, cx, cy, Ui.CHEVRON_RIGHT, color, 3.2f * d, 1.4f * d)
         canvas.restore()
     }
 
@@ -340,20 +428,31 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val pillWidth = small.measureText(progress) + 12 * d
         val pillHeight = 18 * d
         val pillRight = w - rowPad - 10 * d
-        val pillTop = y + 7 * d
+        val pillTop = y + 4 * d
+        val titleCenter = pillTop + pillHeight / 2
         chip.color = colors[Ui.C_PRIMARY_CONTAINER]
         canvas.drawRoundRect(pillRight - pillWidth, pillTop, pillRight, pillTop + pillHeight, pillHeight / 2, pillHeight / 2, chip)
-        canvas.drawText(progress, pillRight - pillWidth + 5 * d, pillTop + pillHeight * 0.7f, small)
+        canvas.drawText(
+            progress, pillRight - pillWidth + 5 * d,
+            Ui.baseline(small.ascent(), small.descent(), titleCenter), small,
+        )
 
         var contentLeft = rowPad + 14 * d
         if (row.isGroup) {
-            drawArrow(canvas, contentLeft + 4 * d, y + 16 * d, row.key in expandedKeys, colors[Ui.C_ON_SURFACE_VARIANT], d)
+            Ui.drawChevron(
+                canvas, contentLeft + 4 * d, titleCenter,
+                if (row.key in expandedKeys) Ui.CHEVRON_DOWN else Ui.CHEVRON_RIGHT,
+                colors[Ui.C_ON_SURFACE_VARIANT], 3.4f * d,
+            )
             contentLeft += 12 * d
         }
         val nameWidth = pillRight - pillWidth - contentLeft - 8 * d
         item.textSize = Ui.sp(context, 15f)
         item.color = colors[Ui.C_ON_SURFACE]
-        canvas.drawText(Ui.ellipsis(item, row.title, nameWidth), contentLeft, y + 17 * d, item)
+        canvas.drawText(
+            Ui.ellipsis(item, row.title, nameWidth), contentLeft,
+            Ui.baseline(item.ascent(), item.descent(), titleCenter), item,
+        )
 
         small.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val meta = if (row.isGroup) {
@@ -379,32 +478,24 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val left = rowPad + 14 * d + 12 * d
         val right = w - rowPad - 12 * d
         val height = entry.height
+        val centerY = y + height / 2f
+        line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 64)
+        canvas.drawLine(rowPad + 16 * d, y + 6 * d, rowPad + 16 * d, y + height - 6 * d, line)
         small.textSize = Ui.sp(context, 10.5f)
         tiny.textSize = Ui.sp(context, 9.5f)
         val info = "${child.progress.percent.coerceIn(0, 100)}% · ${ReadingDuration.duration(child.seconds)}"
         val infoWidth = tiny.measureText(info)
         tiny.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        canvas.drawText(info, right - infoWidth, y + height * 0.62f, tiny)
+        canvas.drawText(
+            info, right - infoWidth,
+            Ui.baseline(tiny.ascent(), tiny.descent(), centerY), tiny,
+        )
         small.color = colors[Ui.C_ON_SURFACE]
         val nameWidth = right - infoWidth - left - 8 * d
-        canvas.drawText(Ui.ellipsis(small, SeriesTitle.baseTitle(child.name), nameWidth), left, y + height * 0.62f, small)
-    }
-
-    private fun drawArrow(canvas: Canvas, cx: Float, cy: Float, expanded: Boolean, color: Int, d: Float) {
-        val s = 3.4f * d
-        arrowPath.reset()
-        if (expanded) {
-            arrowPath.moveTo(cx - s, cy - s * 0.45f)
-            arrowPath.lineTo(cx + s, cy - s * 0.45f)
-            arrowPath.lineTo(cx, cy + s * 0.75f)
-        } else {
-            arrowPath.moveTo(cx - s * 0.45f, cy - s)
-            arrowPath.lineTo(cx + s * 0.75f, cy)
-            arrowPath.lineTo(cx - s * 0.45f, cy + s)
-        }
-        arrowPath.close()
-        arrow.color = color
-        canvas.drawPath(arrowPath, arrow)
+        canvas.drawText(
+            Ui.ellipsis(small, SeriesTitle.baseTitle(child.name), nameWidth), left,
+            Ui.baseline(small.ascent(), small.descent(), centerY), small,
+        )
     }
 
     private fun entryAt(screenY: Float): Entry? {
@@ -416,31 +507,94 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                downX = event.x
                 downY = event.y
                 dragged = false
+                horizontalSwipe = false
+                touchInCard = inDashboard(event.x, event.y)
             }
             MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - downX
                 val dy = event.y - downY
-                if (!dragged && abs(dy) > 6 * Ui.unit(context)) {
-                    dragged = true
-                    cancelPendingTap()
-                }
-                if (dragged) {
+                if (!dragged && !horizontalSwipe) {
+                    if (touchInCard && abs(dx) > touchSlop && abs(dx) > abs(dy) * 1.2f) {
+                        horizontalSwipe = true
+                        cancelPendingTap()
+                    } else if (abs(dy) > 6 * Ui.unit(context)) {
+                        dragged = true
+                        cancelPendingTap()
+                        scrollByAmount(dy * host.settings.current.touchGain)
+                        downY = event.y
+                    }
+                } else if (dragged && !horizontalSwipe) {
                     scrollByAmount(dy * host.settings.current.touchGain)
                     downY = event.y
                 }
             }
             MotionEvent.ACTION_UP -> {
-                if (!dragged) handleTap(event.y)
+                if (horizontalSwipe) {
+                    val dx = event.x - downX
+                    if (dx > 0f) model.shiftWeek(-1) else if (dx < 0f) model.shiftWeek(1)
+                } else if (!dragged) {
+                    if (touchInCard) handleDashboardTap(event.x, event.y) else handleTap(event.y)
+                }
                 dragged = false
+                horizontalSwipe = false
+                touchInCard = false
             }
             MotionEvent.ACTION_CANCEL -> {
                 dragged = false
+                horizontalSwipe = false
+                touchInCard = false
                 cancelPendingTap()
             }
         }
         return true
     }
+
+    private fun inDashboard(x: Float, y: Float): Boolean {
+        if (width <= 0) return false
+        val top = viewportTop - scroll + CARD_TOP * Ui.unit(context)
+        val bottom = top + CARD_HEIGHT * Ui.unit(context)
+        return x >= cardPad && x <= width - cardPad && y >= top && y <= bottom
+    }
+
+    private fun handleDashboardTap(x: Float, y: Float): Boolean {
+        if (width <= 0) return false
+        val d = Ui.unit(context)
+        val top = viewportTop - scroll + CARD_TOP * d
+        val summaryY = top + SUMMARY_Y * d
+        val chartLeft = chartLeft(d)
+        val chartRight = chartRight(width.toFloat(), d)
+        if (abs(y - summaryY) <= ARROW_HIT * d) {
+            if (abs(x - chartLeft) <= ARROW_HIT * d) {
+                model.shiftWeek(-1)
+                Haptics.tick(context)
+                return true
+            }
+            if (abs(x - chartRight) <= ARROW_HIT * d) {
+                if (weekOffset < 0) {
+                    model.shiftWeek(1)
+                    Haptics.tick(context)
+                }
+                return true
+            }
+        }
+        val chartTop = top + 66 * d
+        val chartBottom = top + 108 * d
+        if (y >= chartTop && y <= chartBottom && x >= chartLeft && x <= chartRight) {
+            val slot = (chartRight - chartLeft) / 7f
+            val index = ((x - chartLeft) / slot).toInt().coerceIn(0, 6)
+            model.selectDay(index)
+            Haptics.tick(context)
+            return true
+        }
+        return false
+    }
+
+    private fun chartLeft(d: Float): Float = cardPad + CHART_PAD * d
+
+    private fun chartRight(w: Float, d: Float): Float = w - cardPad - CHART_PAD * d
 
     /**
      * 双击书籍进入详细记录；单击仍保留原动作（合集展开、分卷/单本打开阅读）。
@@ -527,14 +681,22 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     }
 
     private companion object {
+        const val TITLE_CENTER = 25f
         const val CARD_TOP = 2f
-        const val CARD_HEIGHT = 96f
-        const val SECTION_BASELINE = 110f
-        const val ROWS_TOP = 120f
+        const val CARD_HEIGHT = 110f
+        const val SECTION_BASELINE = 124f
+        const val ROWS_TOP = 134f
         const val ROW_HEIGHT = 44f
         const val CHILD_HEIGHT = 32f
         const val BOTTOM_PAD = 26f
+        const val SUMMARY_Y = 58f
+        const val CHART_PAD = 22f
+        const val CHART_BASE = 93f
+        const val CHART_HEIGHT = 20f
+        const val DAY_LABEL_Y = 104f
+        const val ARROW_HIT = 14f
         const val DOUBLE_TAP_MS = 300L
         val METRIC_LABELS = listOf("今日", "本周", "累计")
+        val METRIC_WEIGHTS = floatArrayOf(0.9f, 1.3f, 0.8f)
     }
 }

@@ -30,6 +30,18 @@ class ShelfMetricsTest {
         assertEquals(229, ShelfMetrics.maxScroll(ShelfMetrics.offsets(floatArrayOf(98f, 54f, 54f)), 100f, 500f, 100))
     }
 
+    @Test fun indexAtSkipsTheTrailingGapBetweenCards() {
+        val offsets = ShelfMetrics.offsets(floatArrayOf(100f, 100f))
+        assertEquals(0, ShelfMetrics.indexAt(94f, 0f, 1000f, offsets, 0, gap = 5f))
+        assertEquals(-1, ShelfMetrics.indexAt(95f, 0f, 1000f, offsets, 0, gap = 5f))
+        assertEquals(-1, ShelfMetrics.indexAt(99f, 0f, 1000f, offsets, 0, gap = 5f))
+        assertEquals(1, ShelfMetrics.indexAt(100f, 0f, 1000f, offsets, 0, gap = 5f))
+        assertEquals(1, ShelfMetrics.indexAt(194f, 0f, 1000f, offsets, 0, gap = 5f))
+        assertEquals(-1, ShelfMetrics.indexAt(195f, 0f, 1000f, offsets, 0, gap = 5f))
+        // 不传 gap 时保持旧的连续槽位语义。
+        assertEquals(0, ShelfMetrics.indexAt(95f, 0f, 1000f, offsets, 0))
+    }
+
     @Test fun clampHandlesUnmeasuredAndSmallViewports() {
         val offsets = uniform(10, 50f)
         assertEquals(30, ShelfMetrics.clamp(30, offsets, 100f, 500f, 0))

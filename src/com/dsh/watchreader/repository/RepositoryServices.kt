@@ -259,6 +259,7 @@ internal class ReadingCollectionRepository(
 internal class ReadingStatsRepository(private val store: com.dsh.watchreader.data.preferences.ReadingStatisticsStore) : ReadingStatisticsSource {
     override fun totalSeconds() = store.totalSeconds()
     override fun weekSecondsByDay() = store.weekSecondsByDay()
+    override fun weekSecondsByDay(weekOffset: Int) = store.weekSecondsByDay(weekOffset)
     override fun todayIndex() = ReadingDays.todayIndex()
     override fun dayBookStats() = store.dayBookStats()
     override fun bookIdFor(book: String): String? = store.bookIdFor(book)

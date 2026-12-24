@@ -66,12 +66,17 @@ internal object ShelfMetrics {
         return low
     }
 
+    /**
+     * 命中测试。`gap` 是每行槽位末尾不可点击的缝隙；传入后，缝隙里的点击返回 -1，
+     * 与绘制的卡片视觉边界保持一致（不传时保持旧的连续槽位语义）。
+     */
     fun indexAt(
         y: Float,
         listTop: Float,
         listBottom: Float,
         offsets: FloatArray,
         scroll: Int,
+        gap: Float = 0f,
     ): Int {
         if (y < listTop || y > listBottom) return -1
         val count = offsets.size - 1
@@ -85,6 +90,7 @@ internal object ShelfMetrics {
             when {
                 content < offsets[middle] -> high = middle - 1
                 content >= offsets[middle + 1] -> low = middle + 1
+                content - offsets[middle] >= offsets[middle + 1] - offsets[middle] - gap -> return -1
                 else -> return middle
             }
         }

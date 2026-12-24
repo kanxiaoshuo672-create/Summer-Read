@@ -30,10 +30,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
     private val cardSub = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = Ui.sp(context, Ui.T_LABEL)
         typeface = Ui.BODY_FACE
-    }
-    private val control = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.sp(context, 18f)
-        typeface = Ui.LABEL_FACE
+        tabularNumbers()
     }
     private val heading = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = Ui.headlineSize(context)
@@ -47,6 +44,14 @@ internal class SettingsCardRenderer(private val context: android.content.Context
     }
     private val repositorySizes = floatArrayOf(12f, 11f, 10f, 9f, 8f)
 
+    private fun TextPaint.tabularNumbers() {
+        try {
+            fontFeatureSettings = "tnum"
+        } catch (_: Exception) {
+            // 旧设备不支持字体特性时保持默认字形。
+        }
+    }
+
     fun draw(
         canvas: Canvas,
         page: SettingsCardPage,
@@ -56,6 +61,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         scroll: Int,
         width: Int,
         height: Int,
+        pressedType: Int? = null,
     ) {
         val colors = Ui.palette(context)
         val d = Ui.unit(context)
@@ -64,9 +70,13 @@ internal class SettingsCardRenderer(private val context: android.content.Context
 
         section.color = Ui.sectionColor(context, colors)
         heading.color = colors[Ui.C_ON_SURFACE]
+        heading.textSize = Ui.sp(context, Ui.T_TITLE)
         val title = context.getString(R.string.settings)
         val titleX = (width - heading.measureText(title)) / 2f
-        canvas.drawText(title, titleX, offset + 44 * d, heading)
+        canvas.drawText(
+            title, titleX,
+            offset + Ui.baseline(heading.ascent(), heading.descent(), 25 * d), heading,
+        )
         canvas.drawText(context.getString(R.string.preferences), page.pad + 4 * d, offset + page.prefLabelY, section)
         canvas.drawText(context.getString(R.string.display), page.pad + 4 * d, offset + page.showLabelY, section)
         canvas.drawText(context.getString(R.string.data_section), page.pad + 4 * d, offset + page.dataLabelY, section)
@@ -74,7 +84,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         for (spec in page.cards) {
             val top = spec.bounds.top + offset
             if (top + spec.bounds.height < 0 || top > height) continue
-            drawCard(canvas, colors, d, spec, top, current, previewLayout, appVersion)
+            drawCard(canvas, colors, d, spec, top, current, previewLayout, appVersion, pressedType)
         }
         Ui.drawScrollBlur(
             canvas, 0f, 0f, width.toFloat(), height.toFloat(), colors[0],
@@ -91,6 +101,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         current: ReadingSettings,
         previewLayout: StaticLayout?,
         appVersion: String,
+        pressedType: Int?,
     ) {
         val type = spec.type
         val left = spec.bounds.left
@@ -99,18 +110,16 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         card.color = if (type == SettingsCardSpec.T_PREVIEW) {
             Ui.cardHighColor(context, colors)
         } else {
-            colors[Ui.C_SURFACE_LOW]
+            Ui.cardLowColor(context, colors)
         }
         cardRect.set(left, top, right, top + height)
         Ui.drawSurface(context, canvas, cardRect, card, spec.first, spec.last)
-        if (!spec.last) {
-            Ui.drawDivider(
-                context, canvas, left + 14 * d, top + height - maxOf(1f, 0.5f * d) / 2f,
-                right - 14 * d, Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_FAINT),
-            )
+        if (type == pressedType && isWholeRowPressable(type)) {
+            card.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 28)
+            Ui.drawSurface(context, canvas, cardRect, card, spec.first, spec.last)
         }
         canvas.save()
-        canvas.clipRect(left, top, right, top + height)
+        Ui.clipSurface(context, canvas, cardRect, spec.first, spec.last)
 
         cardTitle.color = colors[Ui.C_ON_SURFACE]
         cardSub.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -127,10 +136,25 @@ internal class SettingsCardRenderer(private val context: android.content.Context
             else -> right - 16 * d
         }
         val textW = maxOf(0f, textRight - textLeft)
-        canvas.drawText(Ui.ellipsis(cardTitle, title, textW), textLeft, top + 28 * d, cardTitle)
-        canvas.drawText(Ui.ellipsis(cardSub, value, textW), textLeft, top + 50 * d, cardSub)
+        // 标准行 72dp、stackedSwitch 行 110dp、关于行 96dp 分别确定文字块中心；
+        // 其余带步进/预览内容的卡片把文字固定在 72dp 标准行位置。
+        val textCenter = when {
+            type == SettingsCardSpec.T_ABOUT -> top + height / 2f
+            spec.stackedSwitch -> top + (height - 44 * d) / 2f
+            else -> top + 36 * d
+        }
+        val titleCenter = if (type == SettingsCardSpec.T_ABOUT) textCenter - 21 * d else textCenter - 11 * d
+        val subCenter = if (type == SettingsCardSpec.T_ABOUT) textCenter else textCenter + 11 * d
+        canvas.drawText(
+            Ui.ellipsis(cardTitle, title, textW), textLeft,
+            Ui.baseline(cardTitle.ascent(), cardTitle.descent(), titleCenter), cardTitle,
+        )
+        canvas.drawText(
+            Ui.ellipsis(cardSub, value, textW), textLeft,
+            Ui.baseline(cardSub.ascent(), cardSub.descent(), subCenter), cardSub,
+        )
         if (type == SettingsCardSpec.T_ABOUT) {
-            drawRepository(canvas, d, textLeft, textW, top, colors)
+            drawRepository(canvas, textLeft, textW, textCenter + 21 * d, colors)
         }
 
         when {
@@ -142,10 +166,10 @@ internal class SettingsCardRenderer(private val context: android.content.Context
                     accent.color = colors[Ui.C_PRIMARY]
                     canvas.drawCircle(right - 38 * d, top + height / 2f, 6 * d, accent)
                 }
-                control.color = colors[Ui.C_ON_SURFACE_VARIANT]
-                control.textSize = Ui.sp(context, 16f)
-                canvas.drawText("›", right - 22 * d, top + height / 2f + 5 * d, control)
-                control.textSize = Ui.sp(context, 18f)
+                Ui.drawChevron(
+                    canvas, right - 22 * d, top + height / 2f, Ui.CHEVRON_RIGHT,
+                    colors[Ui.C_ON_SURFACE_VARIANT], 3.4f * d, 1.8f * d,
+                )
             }
         }
         canvas.restore()
@@ -184,13 +208,19 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         else -> "" to ""
     }
 
+    /** 整行点击才显示按压蒙版；开关/步进等自带反馈的控件不重复高亮。 */
+    private fun isWholeRowPressable(type: Int): Boolean = when (type) {
+        SettingsCardSpec.T_THEME, SettingsCardSpec.T_FONT, SettingsCardSpec.T_BACKUP,
+        SettingsCardSpec.T_GUIDE, SettingsCardSpec.T_ABOUT -> true
+        else -> false
+    }
+
     /** 第三行：仓库地址。字号自动缩到能放下为止，仍放不下才省略尾部。 */
     private fun drawRepository(
         canvas: Canvas,
-        d: Float,
         left: Float,
         maxWidth: Float,
-        top: Float,
+        centerY: Float,
         colors: IntArray,
     ) {
         link.color = colors[Ui.C_PRIMARY]
@@ -198,7 +228,10 @@ internal class SettingsCardRenderer(private val context: android.content.Context
             link.textSize = Ui.sp(context, size)
             if (link.measureText(Links.REPOSITORY_LABEL) <= maxWidth) break
         }
-        canvas.drawText(Ui.ellipsis(link, Links.REPOSITORY_LABEL, maxWidth), left, top + 70 * d, link)
+        canvas.drawText(
+            Ui.ellipsis(link, Links.REPOSITORY_LABEL, maxWidth), left,
+            Ui.baseline(link.ascent(), link.descent(), centerY), link,
+        )
     }
 
     private fun drawPreview(canvas: Canvas, d: Float, previewLayout: StaticLayout?, left: Float, top: Float) {

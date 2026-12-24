@@ -21,6 +21,8 @@ internal class SettingsTouchController(private val host: Host) {
         fun maxScroll(): Int
         fun targetAt(x: Float, y: Float): Int?
         fun onScrollChanged()
+        /** 整行卡片按压态：进入时给类型，拖动/抬起/取消时传 null。 */
+        fun onPressedChanged(type: Int?)
         fun onCardTap(type: Int)
         fun invalidate()
     }
@@ -47,6 +49,7 @@ internal class SettingsTouchController(private val host: Host) {
             Action.MOVE -> {
                 val dy = touch.y - childDownY
                 if (abs(dy) > host.touchSlop() && abs(dy) >= abs(touch.x - childDownX)) {
+                    if (!childDrag) host.onPressedChanged(null)
                     childDrag = true
                     moveScroll(downScroll - dy * host.touchGain())
                     return true
@@ -75,6 +78,7 @@ internal class SettingsTouchController(private val host: Host) {
                 dragged = false
                 scrolling = false
                 touching = true
+                host.onPressedChanged(downTarget)
             }
             Action.MOVE -> {
                 if (!touching) return true
@@ -83,6 +87,8 @@ internal class SettingsTouchController(private val host: Host) {
                 if (!dragged && (abs(dx) > host.touchSlop() || abs(dy) > host.touchSlop())) {
                     dragged = true
                     scrolling = abs(dy) >= abs(dx)
+                    // 一开始拖滑就取消按键高亮，不能等手指抬起才恢复。
+                    host.onPressedChanged(null)
                 }
                 if (scrolling) moveScroll(downScroll - dy * host.touchGain())
             }
@@ -90,6 +96,8 @@ internal class SettingsTouchController(private val host: Host) {
                 if (!touching) return true
                 touching = false
                 val target = downTarget
+                downTarget = null
+                host.onPressedChanged(null)
                 val current = host.targetAt(touch.x, touch.y)
                 if (!dragged &&
                     abs(touch.x - downX) <= host.touchSlop() &&
@@ -103,6 +111,7 @@ internal class SettingsTouchController(private val host: Host) {
                 downTarget = null
                 touching = false
                 dragged = true
+                host.onPressedChanged(null)
             }
         }
         return true
@@ -113,6 +122,7 @@ internal class SettingsTouchController(private val host: Host) {
         touching = false
         dragged = true
         childDrag = false
+        host.onPressedChanged(null)
     }
 
     private fun moveScroll(position: Float) {

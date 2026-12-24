@@ -260,6 +260,7 @@ class LibraryViewModelTest {
     private class FakeStats : ReadingStatisticsSource {
         override fun totalSeconds() = 100
         override fun weekSecondsByDay() = emptyList<Int>()
+        override fun weekSecondsByDay(weekOffset: Int) = emptyList<Int>()
         override fun todayIndex() = 0
         override fun dayBookStats() = emptyList<com.dsh.watchreader.data.preferences.DayBookReading>()
     }

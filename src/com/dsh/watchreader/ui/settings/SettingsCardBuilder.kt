@@ -1,6 +1,5 @@
 package com.dsh.watchreader.ui.settings
 
-
 /** 设置页卡片的纯布局描述；不持有 RectF/Paint/View。 */
 internal data class SettingsCardSpec(
     val type: Int,
@@ -68,8 +67,16 @@ internal data class SettingsCardPage(
 internal object SettingsCardBuilder {
     private const val MODE_COUNT = 4
 
+    /**
+     * 与 Ui.CARD_GROUP_GAP / Ui.cardHorizontalPad 保持同一数值。
+     * 这里保留纯浮点实现，避免 host JVM 测试加载含 Android Typeface 的 Ui 类。
+     */
+    private const val GROUP_GAP = 2.5f
+
+    private fun horizontalPad(width: Int, unit: Float): Float = maxOf(width * .10f, 12 * unit)
+
     fun cardWidth(width: Int, unit: Float): Float =
-        width - 2 * maxOf(width * .10f, 12 * unit)
+        width - 2 * horizontalPad(width, unit)
 
     fun build(
         width: Int,
@@ -79,7 +86,7 @@ internal object SettingsCardBuilder {
         previewHeight: Float,
     ): SettingsCardPage {
         if (width <= 0) return SettingsCardPage(emptyList(), 0f, 0f, 0f, 0f, 0f)
-        val pad = maxOf(width * .10f, 12 * unit)
+        val pad = horizontalPad(width, unit)
         val cardW = width - 2 * pad
         val headerH = 50 * unit
         val rowH = 72 * unit
@@ -98,7 +105,13 @@ internal object SettingsCardBuilder {
         val cards = mutableListOf<SettingsCardSpec>()
         var y = 20 * unit + headerH
 
-        fun row(type: Int, rowHeight: Float, first: Boolean = false, last: Boolean = false, gapBelow: Float = 0f) {
+        fun row(
+            type: Int,
+            rowHeight: Float,
+            first: Boolean = false,
+            last: Boolean = false,
+            gapBelow: Float = if (last) 0f else GROUP_GAP * unit,
+        ) {
             cards += card(type, pad, cardW, y, rowHeight, unit, columns, switchWidth, first, last)
             y += rowHeight + gapBelow
         }

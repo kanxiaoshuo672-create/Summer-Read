@@ -112,6 +112,11 @@ final class ReaderChromeRenderer {
         // 弧边辅助信息再加宽 1.4 unit；低 DPI 下也不贴物理圆边，同时把字号降到 10。
         float radius = Math.min(width, height) / 2f - 10.2f * unit;
         small.setTextSize(10f * unit);
+        try {
+            small.setFontFeatureSettings("tnum");
+        } catch (Exception ignored) {
+            // 旧设备不支持字体特性；时间/百分比仍按默认字形绘制。
+        }
         small.getFontMetrics(fontMetrics);
         float center = ((fontMetrics.descent - fontMetrics.ascent) / 2f) - fontMetrics.descent;
         float step = (10f * unit * 1.05f) / radius;
@@ -183,8 +188,9 @@ final class ReaderChromeRenderer {
         }
         canvas.drawRoundRect(pillRect, pillRadius, pillRadius, panelPaint);
         canvas.drawRoundRect(pillRect, pillRadius, pillRadius, pillOutline);
+        small.getFontMetrics(fontMetrics);
         canvas.drawText(pillLabel, width / 2f - pillTextWidth / 2f,
-                pillCenterY + pillTextSize * 0.35f, small);
+                Ui.baseline(fontMetrics.ascent, fontMetrics.descent, pillCenterY), small);
         if (progress < 1f) canvas.restore();
         small.setTextSize(10.5f * unit);
     }

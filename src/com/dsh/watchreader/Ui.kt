@@ -129,6 +129,8 @@ class Ui private constructor() {
         private val surfaceRadii = FloatArray(8)
         private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val chevronPath = Path()
+        private val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
         @JvmStatic
         fun palette(c: Context): IntArray {
@@ -147,6 +149,10 @@ class Ui private constructor() {
         @JvmStatic
         fun innerCardRadius(c: Context): Float = R_INNER * unit(c)
 
+        /** Grouped List 组内卡片缝隙：与内圆角一起消除紧贴卡片之间的深内凹接缝。 */
+        @JvmStatic
+        fun cardGroupGap(c: Context): Float = CARD_GROUP_GAP * unit(c)
+
         @JvmStatic
         fun xlRadius(c: Context): Float = R_XL * unit(c)
 
@@ -158,28 +164,124 @@ class Ui private constructor() {
         @JvmStatic
         fun cardColor(c: Context?, t: IntArray): Int = t[C_SURFACE]
 
+        /** 列表/设置卡片的低层表面；与 [cardColor] 分开命名，避免调用点再猜下标。 */
+        @Suppress("UNUSED_PARAMETER")
+        @JvmStatic
+        fun cardLowColor(c: Context?, t: IntArray): Int = t[C_SURFACE_LOW]
+
         @Suppress("UNUSED_PARAMETER")
         @JvmStatic
         fun cardHighColor(c: Context?, t: IntArray): Int = t[C_SURFACE_HIGH]
 
-        /** Connected settings/list surface. Caller chooses the fill color. */
+        /**
+         * 卡片水平安全边距令牌。设置页的 10% 圆屏安全区优先，窄屏保底 12 unit；
+         * 书架/统计尚未迁移的固定内缩保持现状，避免一次性改变排版宽度。
+         */
         @JvmStatic
-        fun drawSurface(ctx: Context, canvas: Canvas, r: RectF, paint: Paint, first: Boolean, last: Boolean) {
+        fun cardHorizontalPad(width: Float, unit: Float): Float = maxOf(width * .10f, 12f * unit)
+
+        /**
+         * 共用圆角计算：首/尾卡片用外圆角，组内用内圆角。
+         * 返回 -1 表示四个角不完全相同，角半径已写入 [surfaceRadii]。
+         */
+        private fun surfaceRadius(ctx: Context, first: Boolean, last: Boolean): Float {
             val outer = cardRadius(ctx)
             val inner = innerCardRadius(ctx)
             val a = if (first) outer else inner
             val b = if (last) outer else inner
-            if (a == b) {
-                canvas.drawRoundRect(r, a, a, paint)
-                return
-            }
+            if (a == b) return a
             surfaceRadii[0] = a; surfaceRadii[1] = a
             surfaceRadii[2] = a; surfaceRadii[3] = a
             surfaceRadii[4] = b; surfaceRadii[5] = b
             surfaceRadii[6] = b; surfaceRadii[7] = b
+            return -1f
+        }
+
+        /** Connected settings/list surface. Caller chooses the fill color. */
+        @JvmStatic
+        fun drawSurface(ctx: Context, canvas: Canvas, r: RectF, paint: Paint, first: Boolean, last: Boolean) {
+            val uniform = surfaceRadius(ctx, first, last)
+            if (uniform >= 0f) {
+                canvas.drawRoundRect(r, uniform, uniform, paint)
+                return
+            }
             surfacePath.reset()
             surfacePath.addRoundRect(r, surfaceRadii, Path.Direction.CW)
             canvas.drawPath(surfacePath, paint)
+        }
+
+        /**
+         * 与 [drawSurface] 共用同一套圆角计算，把后续内容裁进卡片形状；
+         * 避免按压底色、角标或预览文字在四角露出直边。
+         */
+        @JvmStatic
+        fun clipSurface(ctx: Context, canvas: Canvas, r: RectF, first: Boolean, last: Boolean) {
+            val uniform = surfaceRadius(ctx, first, last)
+            surfacePath.reset()
+            if (uniform >= 0f) {
+                surfacePath.addRoundRect(r, uniform, uniform, Path.Direction.CW)
+            } else {
+                surfacePath.addRoundRect(r, surfaceRadii, Path.Direction.CW)
+            }
+            canvas.clipPath(surfacePath)
+        }
+
+        /** 文本基线：让文字视觉中心落在 [centerY]，替代手写 +5 / textSize*0.35 之类的魔数。 */
+        @JvmStatic
+        fun baseline(ascent: Float, descent: Float, centerY: Float): Float =
+            centerY - (ascent + descent) / 2f
+
+        const val CHEVRON_RIGHT = 0
+        const val CHEVRON_DOWN = 1
+
+        /**
+         * 全站复用的矢量 chevron。strokeWidth <= 0 时画实心三角（书架展开/收起），
+         * 否则画圆头描边折线（设置页右箭头），不创建新 Path/Paint。
+         */
+        @JvmStatic
+        fun drawChevron(
+            canvas: Canvas,
+            cx: Float,
+            cy: Float,
+            direction: Int,
+            color: Int,
+            size: Float,
+            strokeWidth: Float = 0f,
+        ) {
+            val path = chevronPath
+            path.reset()
+            val stroked = strokeWidth > 0f
+            if (direction == CHEVRON_DOWN) {
+                if (stroked) {
+                    path.moveTo(cx - size * .55f, cy - size * .30f)
+                    path.lineTo(cx, cy + size * .35f)
+                    path.lineTo(cx + size * .55f, cy - size * .30f)
+                } else {
+                    path.moveTo(cx - size, cy - size * .45f)
+                    path.lineTo(cx + size, cy - size * .45f)
+                    path.lineTo(cx, cy + size * .75f)
+                }
+            } else if (stroked) {
+                path.moveTo(cx - size * .35f, cy - size * .75f)
+                path.lineTo(cx + size * .35f, cy)
+                path.lineTo(cx - size * .35f, cy + size * .75f)
+            } else {
+                path.moveTo(cx - size * .45f, cy - size)
+                path.lineTo(cx + size * .75f, cy)
+                path.lineTo(cx - size * .45f, cy + size)
+            }
+            val paint = chevronPaint
+            paint.color = color
+            if (stroked) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = strokeWidth
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.strokeJoin = Paint.Join.ROUND
+            } else {
+                paint.style = Paint.Style.FILL
+                path.close()
+            }
+            canvas.drawPath(path, paint)
         }
 
         @JvmStatic
@@ -257,8 +359,10 @@ class Ui private constructor() {
         // M3E 形状令牌
         const val R_XL = 28f
         const val R_CARD = 20f
-        const val R_INNER = 12f
+        const val R_INNER = 5f
         const val R_SHEET = 28f
+        /** Grouped List 组内间隙（unit 基准），与 5dp 内圆角配套使用。 */
+        const val CARD_GROUP_GAP = 2.5f
         const val R_MEDIUM = 16f
         const val R_SMALL = 10f
         const val R_TINY = 8f
@@ -400,42 +504,18 @@ class Ui private constructor() {
         }
 
         /**
-         * 优化的 M3E 分割线：
-         * M3E 风格下，分割线采用更具质感与呼吸感的设计：
-         * - 两端做优雅的渐隐消融（Gradient Fade），避免硬生生切到卡片边缘
-         * - 中心点缀柔和的微珠标点或纤细虚实，增强 Material 3 表现力层级
+         * 统一分割线：一条低透明度、复用 [dividerPaint] 的单段细线。
+         * 不再用五段实线模拟渐隐，也不再画中心微珠，避免每帧多出四段绘制。
          */
         @JvmStatic
         fun drawDivider(ctx: Context?, c: Canvas?, left: Float, y: Float, right: Float, color: Int) {
             if (right <= left) return
             val d = unit(ctx!!)
             val p = dividerPaint
-
-            val strokeH = Math.max(1f, 0.8f * d)
-            val fadeLen = Math.min((right - left) * 0.22f, 18 * d)
-            val alpha = color ushr 24
-            val baseAlpha = if (alpha == 0) 255 else alpha
-            val cEdge = withAlpha(color, (baseAlpha * 0.08f).toInt())
-            val cFade = withAlpha(color, (baseAlpha * 0.45f).toInt())
-            val cMid = withAlpha(color, baseAlpha)
-
-            // 用五段等宽实线模拟两端消融，避免每帧创建 LinearGradient/Paint。
             p.style = Paint.Style.STROKE
-            p.strokeWidth = strokeH
-            p.color = cMid
-            c!!.drawLine(left + fadeLen, y, right - fadeLen, y, p)
-            p.color = cFade
-            c.drawLine(left + fadeLen * 0.5f, y, left + fadeLen, y, p)
-            c.drawLine(right - fadeLen, y, right - fadeLen * 0.5f, y, p)
-            p.color = cEdge
-            c.drawLine(left, y, left + fadeLen * 0.5f, y, p)
-            c.drawLine(right - fadeLen * 0.5f, y, right, y, p)
-
-            // 中心表现力微珠点缀（微型轻质点），提升材质层次
-            p.style = Paint.Style.FILL
-            p.color = cMid
-            val dotR = Math.max(1.2f, 1.1f * d)
-            c.drawCircle((left + right) / 2f, y, dotR, p)
+            p.strokeWidth = maxOf(1f, 0.8f * d)
+            p.color = color
+            c!!.drawLine(left, y, right, y, p)
         }
     }
 }

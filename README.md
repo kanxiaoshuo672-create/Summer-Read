@@ -6,7 +6,7 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 项目按 **466×466 圆屏、Android 11（API 30）及以上**的 Wear OS / ColorOS 手表调校；目前确认完成真机测试的设备是 OPPO Watch X2。手表端使用 Kotlin/Java，界面按 Material 3 Expressive（M3E）规范自绘并使用 Material Components 控件；手机端使用 Jetpack Compose。阅读数据默认保存在本机，不提供账号、云同步或在线阅读服务；设备间的数据移动只在用户操作时通过蓝牙或局域网传书发生。
 
-当前源码版本：手表端 **9.5.2**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
+当前源码版本：手表端 **9.5.3**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
 **9.5.2 已发布**：[Release 页面](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/tag/9.5.2) · [下载标准 APK](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/download/9.5.2/summerread-9.5.2.apk)（1,883,785 字节，SHA-256 `c2f41f9109e3e3972eef3da99219d1ee36bd5f5c0fbada503b2faae9d1511f83`）。本版把 TXT 长章节按阈值拆成连续分段（「原章节名 第二段」等），设置项「TXT 章节截断」改为「TXT 章节分段」，旧进度和书签保持兼容；Summer Link 1.5 未变化。逐条变更见 [CHANGELOG.md](CHANGELOG.md)。
 
@@ -97,7 +97,7 @@ Summer Read 仅提供本地电子书文件的解析、排版及阅读功能，�
 
 | 设备 | 系统与屏幕 | 已确认的测试范围 | 未被该记录确认的内容 |
 | --- | --- | --- | --- |
-| OPPO Watch X2 | ColorOS 17 / Android 11，466×466 圆屏 | 维护者已确认在该设备上完成真机测试。仓库中可核对的具体范围是 [9.3.2 测试报告](docs/9.3.2-test-report.md) 对应的 9.3.2 阅读引擎改动：TXT/EPUB 解析、编码探测、章节识别、书内搜索和 CSS/样式边界；该报告同时说明自动化环境当时没有连接设备，真机结论来自维护者确认。仓库没有保存逐项设备日志。 | 当前 9.5.2 的 TXT 长章分段改动、真机排版帧率、表冠和触摸、图片解码内存、后台和杀进程、Release 包安装、两台真实设备的蓝牙与备份恢复边界等，未逐项记录，不能据此标记为通过。 |
+| OPPO Watch X2 | ColorOS 17 / Android 11，466×466 圆屏 | 维护者已确认在该设备上完成真机测试。仓库中可核对的具体范围是 [9.3.2 测试报告](docs/9.3.2-test-report.md) 对应的 9.3.2 阅读引擎改动：TXT/EPUB 解析、编码探测、章节识别、书内搜索和 CSS/样式边界；该报告同时说明自动化环境当时没有连接设备，真机结论来自维护者确认。仓库没有保存逐项设备日志。 | 当前 9.5.3 的统计周切换与界面精修改动、真机排版帧率、表冠和触摸、图片解码内存、后台和杀进程、Release 包安装、两台真实设备的蓝牙与备份恢复边界等，未逐项记录，不能据此标记为通过。 |
 
 “已完成真机测试”只适用于表中列出的 OPPO Watch X2；其他同规格设备不自动归入此类。
 
@@ -174,7 +174,7 @@ Summer Link（手机端，phone/） ─┼──> btcore（共享蓝牙库）
 
 ## 构建方法
 
-要求 JDK 17 或更新版本（CI 使用 JDK 17）、Android SDK Platform 36、Build-Tools 35.0.0；项目使用 Gradle Wrapper 8.13。没有 `local.properties` 时，可通过 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 指定 SDK。
+要求 JDK 17 或更新版本（CI 使用 JDK 17）、Android SDK Platform 37.2、Build-Tools 37.0.0；项目使用 Gradle Wrapper 9.9.4。没有 `local.properties` 时，可通过 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 指定 SDK。
 
 ```bash
 # 手表 Debug / Release（Release 为未签名的裁剪包）

@@ -4,7 +4,6 @@ import com.dsh.watchreader.Ui
 import com.dsh.watchreader.data.ReadingDuration
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.text.TextPaint
 import com.dsh.watchreader.diagnostics.AppLog
@@ -23,21 +22,26 @@ import github.summer_moon.dsh.R
  * 分卷（54dp，紧凑、无按钮）。
  */
 internal class LibraryRenderer(private val context: android.content.Context) {
-    val rowHeight: Float = 98 * Ui.unit(context)
-    val childHeight: Float = 54 * Ui.unit(context)
+    /** 行槽位在卡片下方预留的组内间隙；绘制时从槽位高度中扣掉。 */
+    val cardGap: Float = Ui.cardGroupGap(context)
+    val rowHeight: Float = 98 * Ui.unit(context) + cardGap
+    val childHeight: Float = 54 * Ui.unit(context) + cardGap
     val listTop: Float = 83 * Ui.unit(context)
 
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val item = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val action = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val value = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.LABEL_FACE }
+    private val value = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = Ui.LABEL_FACE
+        tabularNumbers()
+    }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val accent = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val arrow = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val arrowPath = Path()
     private val cardRect = RectF()
     private val pinRect = RectF()
     private val deleteRect = RectF()
@@ -80,6 +84,14 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val pressedIndex: Int = -1,
     )
 
+    private fun TextPaint.tabularNumbers() {
+        try {
+            fontFeatureSettings = "tnum"
+        } catch (_: Exception) {
+            // 旧设备不支持字体特性时保持默认字形。
+        }
+    }
+
     fun setTabScroll(value: Float) {
         tabScroll = value.coerceIn(0f, tabMax)
     }
@@ -99,7 +111,8 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         action.textSize = Ui.sp(context, 10.5f)
         action.typeface = Ui.LABEL_FACE
         val top = listTop - scroll + offsets[index]
-        val rowHeight = offsets[index + 1] - offsets[index]
+        // 触控行的可点击高度与绘制卡片一致，末尾缝隙不响应点击。
+        val rowHeight = maxOf(0f, offsets[index + 1] - offsets[index] - cardGap)
         return LibraryLayout.actionBounds(
             width = width,
             d = d,
@@ -172,12 +185,13 @@ internal class LibraryRenderer(private val context: android.content.Context) {
 
     private fun drawHeader(canvas: Canvas, state: RenderState, colors: IntArray, d: Float) {
         title.color = colors[1]
-        title.textSize = 19 * d
+        title.textSize = Ui.sp(context, Ui.T_TITLE)
         small.textSize = 10.5f * d
         small.typeface = Ui.LABEL_FACE
         small.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        val headingY = LibraryGeometry.baseline(title.ascent(), title.descent(), 19 * d)
-        val summaryY = LibraryGeometry.baseline(small.ascent(), small.descent(), 38 * d)
+        // 与设置、统计页共用同一字号与视觉中心，切页时标题不再上下跳。
+        val headingY = Ui.baseline(title.ascent(), title.descent(), 25 * d)
+        val summaryY = Ui.baseline(small.ascent(), small.descent(), 44 * d)
         val left = maxOf(
             LibraryGeometry.contentInset(state.width, state.height, d),
             LibraryGeometry.roundInset(state.width, state.height, headingY + title.fontMetrics.top, 2 * d),
@@ -214,16 +228,12 @@ internal class LibraryRenderer(private val context: android.content.Context) {
     ) {
         val left = 8 * d
         val right = state.width - 8 * d
-        val bottom = top + height
-        card.color = colors[Ui.C_SURFACE_LOW]
+        val bottom = top + height - cardGap
+        card.color = Ui.cardLowColor(context, colors)
         cardRect.set(left, top, right, bottom)
         Ui.drawSurface(context, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
-        if (index < state.rows.lastIndex) {
-            accent.color = Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_FAINT)
-            canvas.drawRect(left + 16 * d, bottom - maxOf(1f, d * .5f), right - 16 * d, bottom, accent)
-        }
         canvas.save()
-        canvas.clipRect(left, top, right, bottom)
+        Ui.clipSurface(context, canvas, cardRect, index == 0, index == state.rows.lastIndex)
         val percent = book.progress.percent.coerceIn(0, 100)
         drawBookHeading(canvas, state, colors, d, top + 20 * d, book, percent)
         drawBookProgress(canvas, state, colors, d, book, percent, top + 47 * d, top + 52 * d)
@@ -253,11 +263,11 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         if (row.child) {
             val radius = Ui.innerCardRadius(context)
             canvas.drawRoundRect(
-                16 * d, top + d, state.width - 16 * d, top + height - d,
+                16 * d, top, state.width - 16 * d, top + height - cardGap,
                 radius, radius, pressPaint,
             )
         } else {
-            cardRect.set(8 * d, top, state.width - 8 * d, top + height)
+            cardRect.set(8 * d, top, state.width - 8 * d, top + height - cardGap)
             Ui.drawSurface(context, canvas, cardRect, pressPaint, index == 0, index == state.rows.lastIndex)
         }
     }
@@ -275,16 +285,12 @@ internal class LibraryRenderer(private val context: android.content.Context) {
     ) {
         val left = 8 * d
         val right = state.width - 8 * d
-        val bottom = top + height
-        card.color = colors[Ui.C_SURFACE_HIGH]
+        val bottom = top + height - cardGap
+        card.color = Ui.cardHighColor(context, colors)
         cardRect.set(left, top, right, bottom)
         Ui.drawSurface(context, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
-        if (index < state.rows.lastIndex) {
-            accent.color = Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_FAINT)
-            canvas.drawRect(left + 16 * d, bottom - maxOf(1f, d * .5f), right - 16 * d, bottom, accent)
-        }
         canvas.save()
-        canvas.clipRect(left, top, right, bottom)
+        Ui.clipSurface(context, canvas, cardRect, index == 0, index == state.rows.lastIndex)
 
         val group = row.group
         val expanded = group.key in state.expanded
@@ -294,7 +300,11 @@ internal class LibraryRenderer(private val context: android.content.Context) {
             centerY - 10 * d, centerY + 10 * d, d,
         )
         val bandRight = state.width - bandLeft
-        drawChevron(canvas, bandLeft + 8 * d, centerY, expanded, colors[Ui.C_ON_SURFACE_VARIANT], d)
+        Ui.drawChevron(
+            canvas, bandLeft + 8 * d, centerY,
+            if (expanded) Ui.CHEVRON_DOWN else Ui.CHEVRON_RIGHT,
+            colors[Ui.C_ON_SURFACE_VARIANT], 3.4f * d,
+        )
         val textLeft = bandLeft + 20 * d
 
         // M3E 的进度胶囊：primaryContainer 底 + onPrimaryContainer 字。
@@ -312,7 +322,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         )
         canvas.drawText(
             progress, pillLeft + 5 * d,
-            LibraryGeometry.baseline(value.ascent(), value.descent(), centerY), value,
+            Ui.baseline(value.ascent(), value.descent(), centerY), value,
         )
 
         item.textSize = 15f * d
@@ -321,7 +331,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val nameWidth = pillLeft - textLeft - 8 * d
         canvas.drawText(
             Ui.ellipsis(item, group.title, nameWidth), textLeft,
-            LibraryGeometry.baseline(item.ascent(), item.descent(), centerY), item,
+            Ui.baseline(item.ascent(), item.descent(), centerY), item,
         )
 
         small.textSize = Ui.sp(context, 10.5f)
@@ -384,13 +394,16 @@ internal class LibraryRenderer(private val context: android.content.Context) {
     ) {
         val left = 16 * d
         val right = state.width - 16 * d
-        card.color = colors[Ui.C_SURFACE_LOW]
-        cardRect.set(left, top + d, right, top + height - d)
-        val radius = 12 * d
+        card.color = Ui.cardLowColor(context, colors)
+        cardRect.set(left, top, right, top + height - cardGap)
+        val radius = Ui.innerCardRadius(context)
         canvas.drawRoundRect(cardRect, radius, radius, card)
         canvas.save()
-        canvas.clipRect(cardRect)
-        val centerY = top + height / 2f
+        Ui.clipSurface(context, canvas, cardRect, first = false, last = false)
+        val centerY = top + (height - cardGap) / 2f
+        guide.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 64)
+        guide.strokeWidth = 1.2f * d
+        canvas.drawLine(left + 4 * d, top + 10 * d, left + 4 * d, top + height - cardGap - 10 * d, guide)
         val volume = row.group.books.indexOfFirst { it.name == book.name } + 1
         value.textSize = 9.5f * d
         value.color = Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 200)
@@ -398,7 +411,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val indexWidth = value.measureText(indexLabel)
         canvas.drawText(
             indexLabel, left + 12 * d,
-            LibraryGeometry.baseline(value.ascent(), value.descent(), centerY), value,
+            Ui.baseline(value.ascent(), value.descent(), centerY), value,
         )
 
         val percent = book.progress.percent.coerceIn(0, 100)
@@ -408,7 +421,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val progressWidth = value.measureText(progress)
         canvas.drawText(
             progress, right - 12 * d - progressWidth,
-            LibraryGeometry.baseline(value.ascent(), value.descent(), centerY), value,
+            Ui.baseline(value.ascent(), value.descent(), centerY), value,
         )
         item.textSize = 13.2f * d
         item.typeface = Ui.TITLE_FACE
@@ -417,7 +430,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val nameRight = right - 12 * d - progressWidth - 8 * d
         canvas.drawText(
             Ui.ellipsis(item, book.title, nameRight - nameLeft), nameLeft,
-            LibraryGeometry.baseline(item.ascent(), item.descent(), centerY), item,
+            Ui.baseline(item.ascent(), item.descent(), centerY), item,
         )
         canvas.restore()
     }
@@ -478,7 +491,9 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         small.typeface = Ui.LABEL_FACE
         value.textSize = 10.5f * d
         value.color = Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 220)
-        val half = maxOf(16 * d, (item.descent() - item.ascent()) / 2f)
+        val formatWidth = small.measureText(format)
+        val tagWidth = formatWidth + 9 * d
+        val half = 7.5f * d
         var left = LibraryGeometry.bandInset(
             state.width, state.height, listTop, state.listBottom, centerY - half, centerY + half, d,
         )
@@ -488,45 +503,27 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val progress = if (percent == 0) "未读" else "$percent%"
         val progressWidth = value.measureText(progress)
         val gap = 5 * d
-        val tagWidth = 32 * d
         if (right - left >= titleSpace + tagWidth + gap) {
             chip.color = colors[if (epub) Ui.C_TERTIARY_CONTAINER else Ui.C_SECONDARY_CONTAINER]
-            canvas.drawRoundRect(left, centerY - half, left + tagWidth, centerY + half, 10 * d, 10 * d, chip)
+            canvas.drawRoundRect(left, centerY - half, left + tagWidth, centerY + half, half, half, chip)
             small.color = colors[if (epub) Ui.C_ON_TERTIARY_CONTAINER else Ui.C_ON_SECONDARY_CONTAINER]
             canvas.drawText(
-                format, left + (tagWidth - small.measureText(format)) / 2f,
-                LibraryGeometry.baseline(small.ascent(), small.descent(), centerY), small,
+                format, left + (tagWidth - formatWidth) / 2f,
+                Ui.baseline(small.ascent(), small.descent(), centerY), small,
             )
             left += tagWidth + gap
         }
         if (right - left >= titleSpace + progressWidth + gap) {
             canvas.drawText(
                 progress, right - progressWidth,
-                LibraryGeometry.baseline(value.ascent(), value.descent(), centerY), value,
+                Ui.baseline(value.ascent(), value.descent(), centerY), value,
             )
             right -= progressWidth + gap
         }
         canvas.drawText(
             Ui.ellipsis(item, titleText, right - left), left,
-            LibraryGeometry.baseline(item.ascent(), item.descent(), centerY), item,
+            Ui.baseline(item.ascent(), item.descent(), centerY), item,
         )
-    }
-
-    private fun drawChevron(canvas: Canvas, cx: Float, cy: Float, expanded: Boolean, color: Int, d: Float) {
-        val s = 3.4f * d
-        arrowPath.reset()
-        if (expanded) {
-            arrowPath.moveTo(cx - s, cy - s * 0.45f)
-            arrowPath.lineTo(cx + s, cy - s * 0.45f)
-            arrowPath.lineTo(cx, cy + s * 0.75f)
-        } else {
-            arrowPath.moveTo(cx - s * 0.45f, cy - s)
-            arrowPath.lineTo(cx + s * 0.75f, cy)
-            arrowPath.lineTo(cx - s * 0.45f, cy + s)
-        }
-        arrowPath.close()
-        arrow.color = color
-        canvas.drawPath(arrowPath, arrow)
     }
 
     private fun drawChip(canvas: Canvas, colors: IntArray, rect: RectF, label: String, danger: Boolean) {
@@ -537,7 +534,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         action.color = colors[if (danger) Ui.C_ON_ERROR else Ui.C_ON_SECONDARY_CONTAINER]
         canvas.drawText(
             label, rect.centerX() - action.measureText(label) / 2f,
-            LibraryGeometry.baseline(action.ascent(), action.descent(), rect.centerY()), action,
+            Ui.baseline(action.ascent(), action.descent(), rect.centerY()), action,
         )
     }
 
@@ -591,14 +588,18 @@ internal class LibraryRenderer(private val context: android.content.Context) {
             val x = strip.x(index, tabScroll)
             rect.set(x, strip.top, x + strip.cell, strip.top + strip.height)
             val selected = index == 0
-            chip.color = colors[if (selected) Ui.C_PRIMARY_CONTAINER else Ui.C_SURFACE_HIGH]
+            chip.color = if (selected) {
+                colors[Ui.C_PRIMARY_CONTAINER]
+            } else {
+                Ui.withAlpha(colors[Ui.C_SURFACE_HIGH], 110)
+            }
             val radius = Ui.tabRadius(context, strip.height)
             canvas.drawRoundRect(rect, radius, radius, chip)
             small.typeface = if (selected) Ui.LABEL_FACE else Ui.BODY_FACE
             small.color = colors[if (selected) Ui.C_ON_PRIMARY_CONTAINER else Ui.C_ON_SURFACE]
             canvas.drawText(
                 label, rect.centerX() - small.measureText(label) / 2f,
-                LibraryGeometry.baseline(small.ascent(), small.descent(), rect.centerY()), small,
+                Ui.baseline(small.ascent(), small.descent(), rect.centerY()), small,
             )
         }
         canvas.restore()

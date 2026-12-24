@@ -148,6 +148,9 @@ internal interface BookmarkStore {
 internal interface ReadingStatisticsSource {
     fun totalSeconds(): Int
     fun weekSecondsByDay(): List<Int>
+
+    /** 按周偏移读取 7 天；默认回落本周，避免破坏无关测试替身。 */
+    fun weekSecondsByDay(weekOffset: Int): List<Int> = weekSecondsByDay()
     fun todayIndex(): Int
 
     /** 全部每日 × 单书明细（永久保留），供阅读记录详情页使用。 */

@@ -12,6 +12,7 @@ class SettingsTouchControllerTest {
         var maxScrollValue = 300
         var target: Int? = 5
         val events = mutableListOf<String>()
+        val pressedTypes = mutableListOf<Int?>()
         var invalidations = 0
 
         override fun touchSlop() = 10f
@@ -21,6 +22,7 @@ class SettingsTouchControllerTest {
         override fun maxScroll() = maxScrollValue
         override fun targetAt(x: Float, y: Float) = target
         override fun onScrollChanged() { events.add("scroll:$scrollValue") }
+        override fun onPressedChanged(type: Int?) { pressedTypes.add(type) }
         override fun onCardTap(type: Int) { events.add("tap:$type") }
         override fun invalidate() { invalidations++ }
     }
@@ -79,6 +81,49 @@ class SettingsTouchControllerTest {
         controller.touch(touch(SettingsTouchController.Action.OTHER, 100f, 100f))
         controller.touch(touch(SettingsTouchController.Action.UP, 100f, 100f))
         assertTrue(host.events.isEmpty())
+    }
+
+    @Test
+    fun downExposesThePressedCardAndUpClearsIt() {
+        val host = FakeHost()
+        val controller = SettingsTouchController(host)
+        controller.touch(touch(SettingsTouchController.Action.DOWN, 100f, 100f))
+        assertEquals(listOf<Int?>(5), host.pressedTypes)
+        controller.touch(touch(SettingsTouchController.Action.UP, 100f, 100f))
+        assertEquals(listOf<Int?>(5, null), host.pressedTypes)
+        assertEquals(listOf("tap:5"), host.events)
+    }
+
+    @Test
+    fun draggingCancelsThePressHighlightImmediately() {
+        val host = FakeHost()
+        val controller = SettingsTouchController(host)
+        controller.touch(touch(SettingsTouchController.Action.DOWN, 100f, 100f))
+        controller.touch(touch(SettingsTouchController.Action.MOVE, 100f, 70f))
+        assertEquals(listOf<Int?>(5, null), host.pressedTypes)
+        assertTrue(host.pressedTypes.last() == null)
+        controller.touch(touch(SettingsTouchController.Action.UP, 100f, 70f))
+        assertFalse(host.events.any { it.startsWith("tap:") })
+    }
+
+    @Test
+    fun childDragAndCancelAlsoClearThePressHighlight() {
+        val host = FakeHost()
+        val controller = SettingsTouchController(host)
+        controller.intercept(touch(SettingsTouchController.Action.DOWN, 100f, 100f))
+        controller.touch(touch(SettingsTouchController.Action.DOWN, 100f, 100f))
+        assertTrue(controller.intercept(touch(SettingsTouchController.Action.MOVE, 100f, 70f)))
+        assertEquals(listOf<Int?>(5, null), host.pressedTypes)
+        controller.touch(touch(SettingsTouchController.Action.UP, 100f, 70f))
+
+        controller.touch(touch(SettingsTouchController.Action.DOWN, 100f, 100f))
+        controller.touch(touch(SettingsTouchController.Action.CANCEL, 100f, 100f))
+        assertEquals(5, host.pressedTypes[2])
+        assertTrue(host.pressedTypes.last() == null)
+
+        controller.touch(touch(SettingsTouchController.Action.DOWN, 100f, 100f))
+        controller.cancel()
+        assertTrue(host.pressedTypes.last() == null)
     }
 
     @Test

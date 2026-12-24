@@ -3,6 +3,7 @@ package com.dsh.watchreader.data
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.Locale
 
 /**
  * 每日阅读时长的纯计算：本地日期键、跨零点拆分、本周七天。
@@ -64,9 +65,39 @@ internal object ReadingDays {
     @JvmStatic fun weekKeys(): Array<String> = weekKeys(System.currentTimeMillis(), zone())
 
     @JvmStatic fun weekKeys(nowMs: Long, z: ZoneId): Array<String> {
-        val today = Instant.ofEpochMilli(nowMs).atZone(z).toLocalDate()
-        val monday = today.minusDays(today.dayOfWeek.value - 1L)
+        val monday = weekMonday(nowMs, z)
         return Array(7) { monday.plusDays(it.toLong()).toString() }
+    }
+
+    /** 周偏移版本：0 = 本周，-1 = 上周，依次向过去；[z] 用于测试注入时区。 */
+    @JvmStatic fun weekKeys(
+        weekOffset: Int,
+        nowMs: Long = System.currentTimeMillis(),
+        z: ZoneId = zone(),
+    ): Array<String> {
+        val monday = weekMonday(nowMs, z).plusWeeks(weekOffset.toLong())
+        return Array(7) { monday.plusDays(it.toLong()).toString() }
+    }
+
+    /** 统计页的周范围文案；本周/上周用短词，更早的周用 MM/dd–MM/dd。 */
+    @JvmStatic fun weekRangeLabel(
+        weekOffset: Int,
+        nowMs: Long = System.currentTimeMillis(),
+        z: ZoneId = zone(),
+    ): String {
+        if (weekOffset == 0) return "本周"
+        if (weekOffset == -1) return "上周"
+        val monday = weekMonday(nowMs, z).plusWeeks(weekOffset.toLong())
+        val sunday = monday.plusDays(6)
+        return String.format(
+            Locale.ROOT, "%02d/%02d–%02d/%02d",
+            monday.monthValue, monday.dayOfMonth, sunday.monthValue, sunday.dayOfMonth,
+        )
+    }
+
+    private fun weekMonday(nowMs: Long, z: ZoneId): LocalDate {
+        val today = Instant.ofEpochMilli(nowMs).atZone(z).toLocalDate()
+        return today.minusDays(today.dayOfWeek.value - 1L)
     }
 
     /** 今天在本周七天中的下标（0 = 周一）。 */

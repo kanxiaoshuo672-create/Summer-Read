@@ -212,7 +212,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     private fun topAnchor(): Pair<String, Int>? {
         val keys = laidOutKeys ?: return null
         if (keys.isEmpty() || laidOutOffsets.size < 2) return null
-        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, laidOutOffsets, scroll)
+        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, laidOutOffsets, scroll, renderer.cardGap)
         if (index !in keys.indices) return null
         return keys[index] to (scroll - laidOutOffsets[index]).toInt()
     }
@@ -335,7 +335,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     }
 
     private fun indexAt(y: Float): Int =
-        ShelfMetrics.indexAt(y, listTop, listBottom, layoutOf(rows).offsets, scroll)
+        ShelfMetrics.indexAt(y, listTop, listBottom, layoutOf(rows).offsets, scroll, renderer.cardGap)
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         if (touch.intercept(e.toLibraryTouch())) return true
@@ -444,7 +444,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             host.libraryAnchorFraction = 0f
             return
         }
-        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, offsets, scroll)
+        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, offsets, scroll, renderer.cardGap)
             .takeIf { it in rows.indices } ?: 0
         host.libraryAnchor = rows[index].anchorName
         val height = offsets[index + 1] - offsets[index]

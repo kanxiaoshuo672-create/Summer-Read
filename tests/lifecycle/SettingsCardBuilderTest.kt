@@ -71,6 +71,28 @@ class SettingsCardBuilderTest {
     }
 
     @Test
+    fun groupCardsKeepASmallGapAndGroupsKeepTheirWiderGaps() {
+        val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
+        val byType = page.cards.associateBy { it.type }
+        val theme = byType.getValue(SettingsCardSpec.T_THEME)
+        val tap = byType.getValue(SettingsCardSpec.T_TAP)
+        assertEquals(2.5f, tap.bounds.top - theme.bounds.bottom, 0.01f)
+
+        val font = byType.getValue(SettingsCardSpec.T_FONT)
+        val size = byType.getValue(SettingsCardSpec.T_SIZE)
+        // 组间 18 + 下一组分组标签预留 22。
+        assertEquals(40f, size.bounds.top - font.bounds.bottom, 0.01f)
+
+        val modes = byType.getValue(SettingsCardSpec.T_MODES)
+        val backup = byType.getValue(SettingsCardSpec.T_BACKUP)
+        assertEquals(40f, backup.bounds.top - modes.bounds.bottom, 0.01f)
+
+        val about = byType.getValue(SettingsCardSpec.T_ABOUT)
+        val back = byType.getValue(SettingsCardSpec.T_BACK)
+        assertEquals(12f, back.bounds.top - about.bounds.bottom, 0.01f)
+    }
+
+    @Test
     fun cardWidthUsesTheSameOuterPaddingAsTheBuilder() {
         val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
         val width = SettingsCardBuilder.cardWidth(466, 1f)

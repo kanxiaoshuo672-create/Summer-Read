@@ -7,20 +7,20 @@
 | 项目 | 要求 |
 | --- | --- |
 | JDK | JDK 17 或更新版本；CI 使用 JDK 17，源码和目标字节码为 Java 17 |
-| Android SDK | Platform 36 |
-| Build-Tools | 35.0.0 |
-| Gradle | 仓库自带 Wrapper 8.13，不需要全局安装 |
-| Android Gradle Plugin | 8.12.3（根项目） |
-| Kotlin | 2.2.21 |
+| Android SDK | Platform 37.2 |
+| Build-Tools | 37.0.0 |
+| Gradle | 仓库自带 Wrapper 9.9.4，不需要全局安装 |
+| Android Gradle Plugin | 9.5.3（根项目） |
+| Kotlin | 2.5.0 |
 | 手表端 | `minSdk 30`，`targetSdk 34` |
 | Summer Link | `minSdk 29`，`targetSdk 34`，使用 Jetpack Compose/Material3 Expressive |
 
 `./gradlew` 会读取 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT`，也可以通过未提交的 `local.properties` 指定 `sdk.dir`。不要把本机 SDK 路径、签名或 IDE 配置提交进仓库。
 
-确定 SDK 中已经安装 Platform 36 和 Build-Tools 35.0.0：
+确定 SDK 中已经安装 Platform 37.2 和 Build-Tools 37.0.0：
 
 ```bash
-sdkmanager "platforms;android-36" "build-tools;35.0.0"
+sdkmanager "platforms;android-37.2" "build-tools;37.0.0"
 ```
 
 SDK 的管理器路径和受许可协议约束的安装步骤以 Android SDK 官方工具为准。若 `sdkmanager` 已在 PATH 中，上述命令可以直接执行。
@@ -145,7 +145,7 @@ Windows 上使用仓库自带的 `gradlew.bat`：
 
 ## 依赖升级的约束
 
-Summer Link 当前锁定 Jetpack Compose Material3 `1.5.0-alpha01`，因为它同时提供项目使用的 Expressive API，并与当前的 Android Gradle Plugin 8.12.3 / compileSdk 36 工具链匹配。不要把 Material3 单独升到要求更高 AGP/compileSdk 的版本；这类升级需要同时调整 Gradle、Android SDK 和手表端编译配置，并重新验证 R8、Compose 和两端安装。
+Summer Link 当前锁定 Jetpack Compose Material3 `1.5.0-alpha01`，因为项目使用的是它提供的 Expressive API；当前工具链为 Android Gradle Plugin 9.5.3 / compileSdk 37.2。不要把 Material3 单独升到要求更高 AGP/compileSdk 或 Kotlin 的版本；这类升级需要同时调整 Gradle、Android SDK 和手表端编译配置，并重新验证 R8、Compose 和两端安装。
 
 ZXing 通过本地 `libs/zxing-core.jar` 打包，不通过 Gradle 依赖解析。升级它应同时检查二维码生成、许可证和打包体积。运行时依赖版本来自 `build.gradle.kts` / `phone/build.gradle.kts`，文档不复制整份版本清单，避免与构建文件漂移。 依赖和许可证归属见[第三方依赖与许可证](../third-party-licenses.md)。
 
@@ -167,7 +167,7 @@ Gradle 的 `--offline` 只在依赖已缓存时使用。`build.sh` 和 `build-ph
 | 现象 | 处理 |
 | --- | --- |
 | `SDK location not found` | 设置 `ANDROID_HOME` / `ANDROID_SDK_ROOT` 或创建未提交的 `local.properties` |
-| 缺 Platform 36 / Build-Tools 35.0.0 | 安装对应 SDK 组件，不要通过改 `compileSdk` 规避 |
+| 缺 Platform 37.2 / Build-Tools 37.0.0 | 安装对应 SDK 组件，不要通过改 `compileSdk` 规避 |
 | `aapt2` 无法执行 | 检查主机架构；必要时用 `DSH_AAPT2` 指定兼容的 aapt2，不要修改业务源码 |
 | `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | APK 与原安装签名不同；确认来源，不要随意用未知签名包覆盖已有数据 |
 | 签名脚本找不到密钥 | 设置 `DSH_KEYSTORE`/`DSH_STOREPASS`，或按发布身份恢复密钥；不要伪造新身份覆盖发布 |

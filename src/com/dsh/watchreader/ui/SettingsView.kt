@@ -29,6 +29,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
     private var page = SettingsCardPage(emptyList(), 0f, 0f, 0f, 0f, 0f)
     private var previewLayout: StaticLayout? = null
     private var scroll = 0
+    private var pressedType: Int? = null
     private var pendingScrollRatio = -1f
     /** 几何变化后控件需要重建；用 post 保证不在 layout 里 addView。 */
     private var controlsStale = true
@@ -57,6 +58,11 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
             page.cards.firstOrNull { it.bounds.contains(x, y + this@SettingsView.scroll) }?.type
         override fun onScrollChanged() {
             material.scrollTo(this@SettingsView.scroll)
+        }
+        override fun onPressedChanged(type: Int?) {
+            if (pressedType == type) return
+            pressedType = type
+            invalidate()
         }
         override fun onCardTap(type: Int) = handle(type)
         override fun invalidate() = this@SettingsView.invalidate()
@@ -212,7 +218,7 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
     }
 
     protected override fun onDraw(c: Canvas) {
-        renderer.draw(c, page, current, previewLayout, appVersion, scroll, width, height)
+        renderer.draw(c, page, current, previewLayout, appVersion, scroll, width, height, pressedType)
     }
 
     private fun SettingsCardLayout.Bounds.toRectF(): RectF = RectF(left, top, right, bottom)

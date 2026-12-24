@@ -11,7 +11,7 @@ export GRADLE_USER_HOME
 ANDROID_HOME=${ANDROID_HOME:-${DSH_SDK:-/root/workspace/.summer-read-toolchain/sdk}}
 export ANDROID_HOME
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
-GRADLE=${DSH_GRADLE:-/root/workspace/.summer-read-toolchain/gradle/gradle-8.13/bin/gradle}
+GRADLE=${DSH_GRADLE:-/root/workspace/.summer-read-toolchain/gradle/gradle-9.9.4/bin/gradle}
 AAPT2=${DSH_AAPT2:-/root/workspace/.summer-read-toolchain/arm-bin/aapt2}
 export DSH_AAPT2="$AAPT2"
 export DSH_GRADLE="$GRADLE"

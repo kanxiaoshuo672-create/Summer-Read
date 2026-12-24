@@ -182,7 +182,8 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         val radius = Ui.buttonRadius(context, bounds.height())
         c.drawRoundRect(bounds, radius, radius, paint)
         small.color = fg
-        c.drawText(label, bounds.centerX() - small.measureText(label) / 2, bounds.centerY() + small.textSize * .35f, small)
+        val baseline = Ui.baseline(small.ascent(), small.descent(), bounds.centerY())
+        c.drawText(label, bounds.centerX() - small.measureText(label) / 2, baseline, small)
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

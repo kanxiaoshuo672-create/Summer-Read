@@ -432,12 +432,19 @@ internal class ReadingStatisticsStore(
         editor.remove(ReadingPreferenceKeys.APPLIED_CHUNK_PREFIX + chunkId)
     }
 
-    fun weekSecondsByDay(nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ReadingDays.zone()): List<Int> {
-        val keys = ReadingDays.weekKeys(nowMs, zone)
-        val days = access.read { prefs ->
+    fun weekSecondsByDay(nowMs: Long = System.currentTimeMillis(), zone: ZoneId = ReadingDays.zone()): List<Int> =
+        weekSecondsByDay(0, nowMs, zone)
+
+    /** 按周偏移读取 7 天；存储仍复用既有 DAY_PREFIX + yyyy-MM-dd 键，不改落盘结构。 */
+    fun weekSecondsByDay(
+        weekOffset: Int,
+        nowMs: Long = System.currentTimeMillis(),
+        zone: ZoneId = ReadingDays.zone(),
+    ): List<Int> {
+        val keys = ReadingDays.weekKeys(weekOffset, nowMs, zone)
+        return access.read { prefs ->
             keys.map { key -> prefs.getInt(ReadingPreferenceKeys.DAY_PREFIX + key, 0) }
         }
-        return days
     }
 
     /**

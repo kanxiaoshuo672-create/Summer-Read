@@ -1,25 +1,27 @@
 import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
-    id("com.android.application") version "8.12.3"
-    id("org.jetbrains.kotlin.android") version "2.2.21"
+    id("com.android.application") version "9.5.3"
+    // 仅为将 built-in Kotlin 使用的 KGP 对齐到最新稳定版；本模块不启用 Compose。
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
 }
 
 val androidNamespace = "http://schemas.android.com/apk/res/android"
 val manifest = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
     .newDocumentBuilder().parse(file("AndroidManifest.xml"))
 val app = manifest.documentElement
-val sdk = manifest.getElementsByTagName("uses-sdk").item(0) as org.w3c.dom.Element
 
 android {
     namespace = "github.summer_moon.dsh"
-    compileSdk = 36
-    buildToolsVersion = "35.0.0"
+    compileSdk = 37
+    compileSdkMinor = 2
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = namespace
-        minSdk = sdk.getAttributeNS(androidNamespace, "minSdkVersion").toInt()
-        targetSdk = sdk.getAttributeNS(androidNamespace, "targetSdkVersion").toInt()
+        // AGP 9 不再允许在 AndroidManifest.xml 声明 SDK 版本。
+        minSdk = 30
+        targetSdk = 34
         versionCode = app.getAttributeNS(androidNamespace, "versionCode").toInt()
         versionName = app.getAttributeNS(androidNamespace, "versionName")
         testInstrumentationRunner = "com.dsh.watchreader.DeviceSmokeRunner"
@@ -33,12 +35,22 @@ android {
     sourceSets {
         getByName("main") {
             manifest.srcFile("AndroidManifest.xml")
-            java.setSrcDirs(listOf("src"))
-            res.setSrcDirs(listOf("res"))
-            assets.setSrcDirs(listOf("assets"))
+            java.directories.clear()
+            java.directories += "src"
+            kotlin.directories.clear()
+            kotlin.directories += "src"
+            res.directories.clear()
+            res.directories += "res"
+            assets.directories.clear()
+            assets.directories += "assets"
+        }
+        getByName("test") {
+            kotlin.directories.clear()
+            kotlin.directories += "tests/lifecycle"
         }
         getByName("androidTest") {
-            java.setSrcDirs(listOf("tests/androidTest"))
+            java.directories.clear()
+            java.directories += "tests/androidTest"
         }
     }
     compileOptions {
@@ -76,11 +88,6 @@ android {
     }
 }
 
-kotlin {
-    sourceSets.named("main") { kotlin.srcDir("src") }
-    sourceSets.named("test") { kotlin.srcDir("tests/lifecycle") }
-    compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
-}
 
 dependencies {
     implementation(project(":btcore"))
