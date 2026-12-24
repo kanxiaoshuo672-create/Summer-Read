@@ -8,7 +8,7 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 当前源码版本：手表端 **9.6.1**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
-**9.5.2 已发布**：[Release 页面](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/tag/9.5.2) · [下载标准 APK](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/download/9.5.2/summerread-9.5.2.apk)（1,883,785 字节，SHA-256 `c2f41f9109e3e3972eef3da99219d1ee36bd5f5c0fbada503b2faae9d1511f83`）。本版把 TXT 长章节按阈值拆成连续分段（「原章节名 第二段」等），设置项「TXT 章节截断」改为「TXT 章节分段」，旧进度和书签保持兼容；Summer Link 1.5 未变化。逐条变更见 [CHANGELOG.md](CHANGELOG.md)。
+**9.6.1 已发布**：[Release 页面](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/tag/9.6.1) · [下载标准 APK](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/download/9.6.1/summerread-9.6.1.apk)（1,545,349 字节，SHA-256 `4a377e73414af812b66c6c1166ff931cef1ca4326df0f072ff9b8e51b988a6aa`）。本版新增阅读统计循环筛选、可关闭的四模式书架排序（最近阅读 / 阅读进度 / 阅读时长 / 书名拼音）、统计历史周切换与备份完成跳转，并修复中文句号分卷归组；Summer Link 1.5 未变化。逐条变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 文档导航
 
