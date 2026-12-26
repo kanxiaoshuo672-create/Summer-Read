@@ -37,6 +37,26 @@
 `kotlinx-coroutines-test` 仍为测试期直接依赖。`tests/lifecycle` 与 `tests/androidTest`
 同时明确绑定 java/kotlin 目录，避免测试源码落入未配置的默认目录。
 
+### 按改动选择 JVM 测试
+
+本地和 CI 可只执行受本次改动影响的模块，完整回归仍是默认值：
+
+```bash
+bash tools/test-targeted.sh
+DSH_TEST_BASE=origin/main bash tools/test-targeted.sh
+DSH_TEST_SCOPE=targeted bash tools/ci.sh --quick
+```
+
+- 工作区有未提交改动时，从工作区和未跟踪文件选择；工作区干净时默认对比 `origin/main`，当前就在 `origin/main` 时对比 `HEAD~1`；可用 `DSH_TEST_BASE` 或 `--base` 指定基线。
+- 只改主应用源码或 `tests/lifecycle`：只运行 `testStandardDebugUnitTest`。
+- 只改 phone 源码或 `phone/src/test`：只运行 `:phone:testDebugUnitTest`；只改 `btcore/src/test` 只运行 `:btcore:testDebugUnitTest`。
+- 改 btcore、根构建配置、settings 或 wrapper：btcore 被主应用和 phone 依赖，因此运行三模块测试。
+- 只改 `tests/androidTest`：只构建 `assembleStandardDebugAndroidTest`，不把它当作 JVM 测试。
+- 只改文档、工具或仓库元数据：不触发测试。
+- 无法分类的文件按保守策略运行三模块测试；`--dry-run` 可先查看选择结果，`--rerun` 强制 Gradle 重新执行。
+- CI 可用换行分隔的 `DSH_TEST_FILES` 复用外部已经计算好的变更文件列表。
+- `tools/ci.sh` 默认仍执行全量测试；设置 `DSH_TEST_SCOPE=targeted` 才启用定向测试。Lint、AndroidTest 构建和 Release 流程不在这个开关的缩减范围内。
+
 三类测试分别位于：
 
 - `tests/lifecycle`：根项目的主机测试。测试范围包括 TXT 编码和章节、EPUB 解析/CSS/导航/图片限制、布局和手势、阅读会话与统计、书架分组、备份格式/恢复事务/回滚、导入和 HTTPS 服务器逻辑等；

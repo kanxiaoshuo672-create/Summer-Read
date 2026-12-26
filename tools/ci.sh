@@ -44,7 +44,12 @@ echo "== android lint =="
 "$GRADLE" lintStandardDebug :btcore:lintDebug :phone:lintDebug "${GRADLE_ARGS[@]}"
 
 echo "== host unit tests =="
-"$GRADLE" :btcore:testDebugUnitTest :phone:testDebugUnitTest testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
+if [[ "${DSH_TEST_SCOPE:-full}" == "targeted" ]]; then
+  # 只跑受影响模块；CI 仍强制重新执行测试，不依赖上一次缓存结果。
+  bash tools/test-targeted.sh --rerun
+else
+  "$GRADLE" :btcore:testDebugUnitTest :phone:testDebugUnitTest testStandardDebugUnitTest --rerun-tasks "${GRADLE_ARGS[@]}"
+fi
 
 echo "== instrumented smoke APK =="
 "$GRADLE" assembleStandardDebugAndroidTest "${GRADLE_ARGS[@]}"
