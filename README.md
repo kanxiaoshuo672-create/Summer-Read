@@ -56,9 +56,9 @@ Summer Read 目前主要针对 OPPO Watch X2 进行开发和真机测试。
 
 ### 3. 项目协作与 Pull Request
 
-Summer Read 由个人独立维护，**不接受外部 Pull Request（PR）**。
+Summer Read 由个人独立维护，受时间和维护精力限制，目前暂不接受外部 Pull Request（PR），还请理解。
 
-请不要向本仓库提交 PR；维护者不会审查或合并外部 PR。问题反馈、功能建议和技术讨论请使用 GitHub Issues。
+问题反馈、功能建议和技术讨论欢迎通过 GitHub Issues 交流。
 
 如果你希望基于 Summer Read 进行二次开发、功能扩展或代码优化，欢迎 Fork 本项目，并在自己的仓库中创建分支进行独立开发和维护。在遵守项目开源许可证及相关法律法规的前提下，欢迎发布自己的修改版本或衍生项目。
 
