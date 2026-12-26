@@ -1,4 +1,5 @@
 import javax.xml.parsers.DocumentBuilderFactory
+import org.gradle.api.tasks.testing.Test
 
 plugins {
     id("com.android.application") version "9.5.3"
@@ -45,12 +46,16 @@ android {
             assets.directories += "assets"
         }
         getByName("test") {
+            java.directories.clear()
+            java.directories += "tests/lifecycle"
             kotlin.directories.clear()
             kotlin.directories += "tests/lifecycle"
         }
         getByName("androidTest") {
             java.directories.clear()
             java.directories += "tests/androidTest"
+            kotlin.directories.clear()
+            kotlin.directories += "tests/androidTest"
         }
     }
     compileOptions {
@@ -89,6 +94,33 @@ android {
 }
 
 
+
+// 性能基准默认不进入普通 JVM 回归；使用 -Pperformance 显式执行并输出 PERF 记录。
+val performanceOnly = providers.gradleProperty("performance").isPresent
+// Gradle 9 的 JUnit4 运行器不再暴露 Category 过滤 API；这里显式维护基准类清单。
+// 标记接口仍用于 IDE 分类和测试内元数据，新增基准类时必须同步此清单。
+val performanceBenchmarkClasses = listOf(
+    "com.dsh.watchreader.PerformanceBaselineTest",
+    "com.dsh.watchreader.ReadingPerformanceTest",
+    "com.dsh.watchreader.ShelfPerformanceTest",
+    "com.dsh.watchreader.TxtKernelBenchmarkTest",
+    "com.dsh.watchreader.TxtStreamingPerformanceTest",
+)
+tasks.withType<Test>().configureEach {
+    filter {
+        performanceBenchmarkClasses.forEach { className ->
+            if (performanceOnly) {
+                includeTestsMatching(className)
+            } else {
+                excludeTestsMatching(className)
+            }
+        }
+    }
+    testLogging {
+        if (performanceOnly) showStandardStreams = true
+    }
+}
+
 dependencies {
     implementation(project(":btcore"))
     implementation(files("libs/zxing-core.jar"))
@@ -98,6 +130,6 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.6.4")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
-    testImplementation("net.sf.kxml:kxml2:2.3.0")
+    testRuntimeOnly("net.sf.kxml:kxml2:2.3.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.6.4")
 }

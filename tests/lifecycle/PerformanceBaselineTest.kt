@@ -8,6 +8,7 @@ import java.util.zip.ZipOutputStream
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
 /**
@@ -16,6 +17,7 @@ import org.junit.rules.TemporaryFolder
  * 阈值故意放得很宽，避免在 CI/宿主负载波动时误报；真实设备指标必须用
  * tests/androidTest 在手表上执行，不能拿本测试替代。
  */
+@Category(PerformanceTest::class)
 class PerformanceBaselineTest {
     @get:Rule
     val files = TemporaryFolder()

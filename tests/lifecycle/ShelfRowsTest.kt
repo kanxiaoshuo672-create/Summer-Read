@@ -8,13 +8,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShelfRowsTest {
-    private fun book(name: String) = ShelfBook(
-        name = name,
-        pinned = false,
-        progress = ReadingProgress(0, 0, 0, "", 0L),
-        seconds = 0,
-    )
-
     private fun group(key: String, names: List<String>, manual: Boolean = false) = BookGroup(
         key = key,
         title = "系列",

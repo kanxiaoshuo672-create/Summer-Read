@@ -10,10 +10,16 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 
 class LinkBackupArchiveTest {
     private val dir = Files.createTempDirectory("link-backup-test").toFile()
+
+    @After
+    fun cleanUp() {
+        dir.deleteRecursively()
+    }
 
     @Test
     fun readsReadingStatsAndBackupMetadata() {

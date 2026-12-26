@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
 /**
@@ -20,6 +21,7 @@ import org.junit.rules.TemporaryFolder
  * 样本、同一设备复测。测试只在明显失控时失败（例如 32 MiB 打开超过 60 秒），
  * 具体数值用于 9.3.2 报告的前后对比。
  */
+@Category(PerformanceTest::class)
 class ReadingPerformanceTest {
     @get:Rule val files = TemporaryFolder()
 
@@ -69,6 +71,8 @@ class ReadingPerformanceTest {
             assertTrue("open unexpectedly slow for $target bytes", openMs < 60_000)
             assertTrue("blocks must be produced", blocks > 0)
             assertTrue("char count must be positive", chars > 0)
+            assertTrue("known search term must hit", hits.isNotEmpty())
+            assertTrue("missing search term must not hit", misses.isEmpty())
             book.close()
             assertEquals(0L, file.length() - target.toLong())
         }

@@ -8,8 +8,6 @@ import org.junit.Assert.assertSame
 import org.junit.Test
 
 class LibrarySnapshotCacheTest {
-    private fun book(name: String) = ShelfBook(name, false, ReadingProgress(0, 0, 0, "", 0), 0)
-
     private fun snapshot(): LibrarySnapshot {
         val all = listOf(book("a.txt"), book("b.epub"))
         return LibrarySnapshot(

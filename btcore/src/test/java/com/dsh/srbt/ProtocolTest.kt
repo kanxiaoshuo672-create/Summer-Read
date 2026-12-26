@@ -126,6 +126,7 @@ class ResumePolicyTest {
         assertEquals(0L, ResumePolicy.safeOffset(100, 80, 200, 16))
         assertEquals(200L, ResumePolicy.safeOffset(200, 200, 200, 16))
         assertEquals(0L, ResumePolicy.safeOffset(64, 100, 200, 0))
+        assertEquals(48L, ResumePolicy.safeOffset(50, 100, 200, 16))
     }
 
     @Test
@@ -134,13 +135,6 @@ class ResumePolicyTest {
         assertEquals(96L, ResumePolicy.alignResumeOffset(98, 100, 16))
         assertEquals(0L, ResumePolicy.alignResumeOffset(5, 100, 16))
         assertEquals(0L, ResumePolicy.alignResumeOffset(5, 0, 16))
-    }
-
-    @Test
-    fun alignsPartialChunksDown() {
-        assertEquals(48L, ResumePolicy.safeOffset(50, 100, 200, 16))
-        // A partial last chunk is a valid resume point when it reaches EOF.
-        assertEquals(200L, ResumePolicy.safeOffset(200, 200, 200, 16))
     }
 
     @Test
@@ -236,25 +230,7 @@ class TransferAcceptPolicyTest {
     }
 }
 
-class FileNamePolicyTest {
-    @Test
-    fun stripsDirectoriesAndKeepsSupportedExtensions() {
-        assertEquals("book.txt", BtUtil.sanitizeFileName("../../book.txt"))
-        assertEquals("book.epub", BtUtil.sanitizeFileName("C:\\novels\\book.epub"))
-        assertEquals("a_b.txt", BtUtil.sanitizeFileName("a:b.txt"))
-        assertEquals(null, BtUtil.sanitizeFileName("book.pdf"))
-        assertEquals(null, BtUtil.sanitizeFileName(".."))
-        assertEquals("caf\u00e9.txt", BtUtil.sanitizeFileName("cafe\u0301.txt"))
-    }
-
-    @Test
-    fun truncatesLongNamesButPreservesExtension() {
-        val name = "很".repeat(400) + ".epub"
-        val safe = BtUtil.sanitizeFileName(name)!!
-        assertTrue(safe.length <= 160)
-        assertTrue(safe.endsWith(".epub"))
-    }
-
+class TransferTaskTest {
     @Test
     fun progressIsClamped() {
         val task = TransferTask(

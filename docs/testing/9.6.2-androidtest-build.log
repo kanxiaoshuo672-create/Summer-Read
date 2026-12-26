@@ -1,0 +1,86 @@
+> Task :preBuild UP-TO-DATE
+> Task :preStandardDebugBuild UP-TO-DATE
+> Task :generateStandardDebugResources UP-TO-DATE
+> Task :packageStandardDebugResources UP-TO-DATE
+> Task :btcore:preBuild UP-TO-DATE
+> Task :btcore:preDebugBuild UP-TO-DATE
+> Task :btcore:processDebugNavigationResources UP-TO-DATE
+> Task :processStandardDebugNavigationResources UP-TO-DATE
+> Task :parseStandardDebugLocalResources UP-TO-DATE
+> Task :generateStandardDebugRFile UP-TO-DATE
+> Task :btcore:generateDebugResources UP-TO-DATE
+> Task :btcore:packageDebugResources UP-TO-DATE
+> Task :btcore:parseDebugLocalResources UP-TO-DATE
+> Task :btcore:generateDebugRFile UP-TO-DATE
+> Task :btcore:compileDebugKotlin UP-TO-DATE
+> Task :btcore:javaPreCompileDebug UP-TO-DATE
+> Task :btcore:compileDebugJavaWithJavac NO-SOURCE
+> Task :btcore:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :compileStandardDebugKotlin UP-TO-DATE
+> Task :javaPreCompileStandardDebug UP-TO-DATE
+> Task :compileStandardDebugJavaWithJavac UP-TO-DATE
+> Task :btcore:writeDebugAarMetadata UP-TO-DATE
+> Task :checkStandardDebugAarMetadata UP-TO-DATE
+> Task :mapStandardDebugSourceSetPaths UP-TO-DATE
+> Task :compileStandardDebugNavigationResources UP-TO-DATE
+> Task :mergeStandardDebugResources UP-TO-DATE
+> Task :createStandardDebugCompatibleScreenManifests UP-TO-DATE
+> Task :extractDeepLinksStandardDebug UP-TO-DATE
+> Task :btcore:extractDeepLinksDebug UP-TO-DATE
+> Task :btcore:processDebugManifest UP-TO-DATE
+> Task :processStandardDebugMainManifest UP-TO-DATE
+> Task :processStandardDebugManifest UP-TO-DATE
+> Task :processStandardDebugManifestForPackage UP-TO-DATE
+> Task :btcore:mapDebugSourceSetPaths UP-TO-DATE
+> Task :btcore:compileDebugLibraryResources UP-TO-DATE
+> Task :processStandardDebugResources UP-TO-DATE
+> Task :bundleStandardDebugClassesToCompileJar UP-TO-DATE
+> Task :preStandardDebugAndroidTestBuild SKIPPED
+> Task :generateStandardDebugAndroidTestResources
+> Task :packageStandardDebugAndroidTestResources
+> Task :processStandardDebugAndroidTestNavigationResources
+> Task :javaPreCompileStandardDebugAndroidTest
+> Task :generateStandardDebugAndroidTestAssets UP-TO-DATE
+> Task :btcore:generateDebugAssets UP-TO-DATE
+> Task :parseStandardDebugAndroidTestLocalResources
+> Task :btcore:mergeDebugAssets
+> Task :generateStandardDebugAndroidTestRFile
+> Task :mergeStandardDebugAndroidTestAssets
+> Task :compileStandardDebugAndroidTestKotlin NO-SOURCE
+> Task :compileStandardDebugAndroidTestJavaWithJavac
+> Task :compressStandardDebugAndroidTestAssets
+> Task :generateStandardDebugAndroidTestGlobalSynthetics
+> Task :desugarStandardDebugAndroidTestFileDependencies
+> Task :checkStandardDebugAndroidTestDuplicateClasses
+> Task :mergeExtDexStandardDebugAndroidTest
+> Task :checkStandardDebugAndroidTestAarMetadata
+> Task :mapStandardDebugAndroidTestSourceSetPaths
+> Task :compileStandardDebugAndroidTestNavigationResources
+> Task :mergeStandardDebugAndroidTestResources
+> Task :mergeStandardDebugAndroidTestManifest
+> Task :processStandardDebugAndroidTestManifest
+> Task :btcore:bundleLibRuntimeToDirDebug
+> Task :processStandardDebugAndroidTestResources
+> Task :dexBuilderStandardDebugAndroidTest
+> Task :mergeProjectDexStandardDebugAndroidTest
+> Task :compressStandardDebugAndroidTestJavaRes NO-SOURCE
+> Task :btcore:compressDebugJavaRes UP-TO-DATE
+> Task :mergeStandardDebugAndroidTestJavaResource
+> Task :mergeStandardDebugAndroidTestJniLibFolders
+> Task :mergeStandardDebugJniLibFolders
+> Task :btcore:mergeDebugJniLibFolders
+> Task :btcore:mergeDebugNativeLibs NO-SOURCE
+> Task :btcore:copyDebugJniLibsProjectOnly
+> Task :mergeStandardDebugNativeLibs NO-SOURCE
+> Task :mergeStandardDebugAndroidTestNativeLibs NO-SOURCE
+> Task :stripStandardDebugAndroidTestDebugSymbols NO-SOURCE
+> Task :validateSigningStandardDebugAndroidTest
+> Task :writeStandardDebugAndroidTestSigningConfigVersions
+> Task :mergeLibDexStandardDebugAndroidTest
+> Task :packageStandardDebugAndroidTest
+> Task :createStandardDebugAndroidTestApkListingFileRedirect
+> Task :assembleStandardDebugAndroidTest
+
+BUILD SUCCESSFUL in 9s
+67 actionable tasks: 34 executed, 33 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.4/userguide/configuration_cache_enabling.html

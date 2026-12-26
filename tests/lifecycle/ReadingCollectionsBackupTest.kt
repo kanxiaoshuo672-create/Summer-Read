@@ -9,14 +9,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReadingCollectionsBackupTest {
-    private val now = System.currentTimeMillis()
-    private val today = LocalDate.now().toString()
+    private val now = BackupTestClock.NOW
+    private val today = BackupTestClock.TODAY
 
     private fun backup(collections: List<ReadingCollection>?): ReadingBackup = ReadingBackup(
         format = ReadingBackupFormat.CURRENT,
         backupId = "backup-1234",
         exportedAt = now - 10_000,
-        exportedAtText = "2026-12-10 12:00:00",
+        exportedAtText = "2026-12-16 12:00:00",
         timeZone = "Asia/Shanghai",
         totalSeconds = 60,
         days = listOf(ReadingBackupDay(today, 60)),

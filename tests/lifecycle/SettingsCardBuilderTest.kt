@@ -36,16 +36,10 @@ class SettingsCardBuilderTest {
     }
 
     @Test
-    fun recentOnTopIsAToggleWithTheRequestedCopy() {
+    fun recentOnTopIsAToggle() {
         val page = SettingsCardBuilder.build(466, 466, 1f, switchWidth = 60f, previewHeight = 80f)
         val recent = page.cards.first { it.type == SettingsCardSpec.T_RECENT_ON_TOP }
         assertTrue(SettingsCardSpec.isToggle(recent.type))
-        assertEquals("书架排序方式", SettingsCardText.toggleTitle(recent.type))
-        assertEquals("默认顺序", SettingsCardText.toggleSubtitle(recent.type))
-        assertEquals(
-            "已启用 · 按所选方式排序",
-            SettingsCardText.toggleSubtitle(recent.type, recentOnTop = true),
-        )
     }
 
     @Test
@@ -57,9 +51,6 @@ class SettingsCardBuilderTest {
         assertEquals(SettingsCardSpec.T_SHELF_SORT_MODE, mode?.type)
         assertTrue(!SettingsCardSpec.isToggle(SettingsCardSpec.T_SHELF_SORT_MODE))
         assertTrue(!SettingsCardSpec.isStep(SettingsCardSpec.T_SHELF_SORT_MODE))
-        assertEquals("排序方式", SettingsCardText.shelfSortModeTitle())
-        assertEquals("最近阅读优先", SettingsCardText.shelfSortModeSubtitle(0))
-        assertEquals("书名排序", SettingsCardText.shelfSortModeSubtitle(3))
     }
 
     @Test

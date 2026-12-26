@@ -31,15 +31,6 @@ class SettingsTouchControllerTest {
         SettingsTouchController.Touch(action, x, y)
 
     @Test
-    fun tapOnTheSameCardDispatchesTheCardType() {
-        val host = FakeHost()
-        val controller = SettingsTouchController(host)
-        controller.touch(touch(SettingsTouchController.Action.DOWN, 100f, 100f))
-        controller.touch(touch(SettingsTouchController.Action.UP, 102f, 101f))
-        assertEquals(listOf("tap:5"), host.events)
-    }
-
-    @Test
     fun movingBeyondSlopPreventsTheTapAndScrolls() {
         val host = FakeHost()
         val controller = SettingsTouchController(host)

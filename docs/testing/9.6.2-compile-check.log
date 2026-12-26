@@ -1,0 +1,76 @@
+> Task :preBuild UP-TO-DATE
+> Task :preStandardDebugBuild UP-TO-DATE
+> Task :generateStandardDebugResources UP-TO-DATE
+> Task :packageStandardDebugResources UP-TO-DATE
+> Task :btcore:preBuild UP-TO-DATE
+> Task :btcore:preDebugBuild UP-TO-DATE
+> Task :btcore:processDebugNavigationResources UP-TO-DATE
+> Task :processStandardDebugNavigationResources UP-TO-DATE
+> Task :parseStandardDebugLocalResources UP-TO-DATE
+> Task :generateStandardDebugRFile UP-TO-DATE
+> Task :btcore:generateDebugResources UP-TO-DATE
+> Task :btcore:packageDebugResources UP-TO-DATE
+> Task :btcore:parseDebugLocalResources UP-TO-DATE
+> Task :btcore:generateDebugRFile UP-TO-DATE
+> Task :btcore:compileDebugKotlin UP-TO-DATE
+> Task :btcore:javaPreCompileDebug UP-TO-DATE
+> Task :btcore:compileDebugJavaWithJavac NO-SOURCE
+> Task :btcore:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :compileStandardDebugKotlin UP-TO-DATE
+> Task :javaPreCompileStandardDebug UP-TO-DATE
+> Task :compileStandardDebugJavaWithJavac UP-TO-DATE
+> Task :btcore:writeDebugAarMetadata UP-TO-DATE
+> Task :checkStandardDebugAarMetadata UP-TO-DATE
+> Task :mapStandardDebugSourceSetPaths UP-TO-DATE
+> Task :compileStandardDebugNavigationResources UP-TO-DATE
+> Task :mergeStandardDebugResources UP-TO-DATE
+> Task :createStandardDebugCompatibleScreenManifests UP-TO-DATE
+> Task :extractDeepLinksStandardDebug UP-TO-DATE
+> Task :btcore:extractDeepLinksDebug UP-TO-DATE
+> Task :btcore:processDebugManifest UP-TO-DATE
+> Task :processStandardDebugMainManifest UP-TO-DATE
+> Task :processStandardDebugManifest UP-TO-DATE
+> Task :processStandardDebugManifestForPackage UP-TO-DATE
+> Task :btcore:mapDebugSourceSetPaths UP-TO-DATE
+> Task :btcore:compileDebugLibraryResources UP-TO-DATE
+> Task :processStandardDebugResources UP-TO-DATE
+> Task :bundleStandardDebugClassesToCompileJar UP-TO-DATE
+> Task :preStandardDebugUnitTestBuild UP-TO-DATE
+> Task :btcore:preDebugUnitTestBuild UP-TO-DATE
+> Task :btcore:generateDebugUnitTestStubRFile UP-TO-DATE
+> Task :btcore:compileDebugUnitTestKotlin UP-TO-DATE
+> Task :phone:preBuild UP-TO-DATE
+> Task :phone:preDebugBuild UP-TO-DATE
+> Task :phone:generateDebugResources UP-TO-DATE
+> Task :phone:packageDebugResources UP-TO-DATE
+> Task :phone:processDebugNavigationResources UP-TO-DATE
+> Task :phone:parseDebugLocalResources UP-TO-DATE
+> Task :phone:generateDebugRFile UP-TO-DATE
+> Task :phone:compileDebugKotlin UP-TO-DATE
+> Task :phone:javaPreCompileDebug UP-TO-DATE
+> Task :phone:compileDebugJavaWithJavac NO-SOURCE
+> Task :phone:checkDebugAarMetadata UP-TO-DATE
+> Task :phone:mapDebugSourceSetPaths UP-TO-DATE
+> Task :phone:compileDebugNavigationResources UP-TO-DATE
+> Task :phone:mergeDebugResources UP-TO-DATE
+> Task :phone:createDebugCompatibleScreenManifests UP-TO-DATE
+> Task :phone:extractDeepLinksDebug UP-TO-DATE
+> Task :phone:processDebugMainManifest UP-TO-DATE
+> Task :phone:processDebugManifest UP-TO-DATE
+> Task :phone:processDebugManifestForPackage UP-TO-DATE
+> Task :phone:processDebugResources UP-TO-DATE
+> Task :phone:bundleDebugClassesToCompileJar UP-TO-DATE
+> Task :phone:preDebugUnitTestBuild UP-TO-DATE
+> Task :phone:compileDebugUnitTestKotlin UP-TO-DATE
+
+> Task :compileStandardDebugUnitTestKotlin
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/FullBackupRestoreTest.kt:226:39 Unnecessary non-null assertion (!!) on a non-null receiver of type 'StatsBackup'.
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/FullBackupRestoreTest.kt:229:48 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ProgressBackup'.
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/FullBackupRestoreTest.kt:232:42 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ShelfBackup'.
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/ReadingPerformanceTest.kt:168:58 'val id: Long' is deprecated. Deprecated in Java.
+
+[Incubating] Problems report is available at: file:///root/workspace/summer-read-test-audit/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 3s
+54 actionable tasks: 1 executed, 53 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.4/userguide/configuration_cache_enabling.html

@@ -9,13 +9,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BookGroupingTest {
-    private fun book(name: String, pinned: Boolean = false, percent: Int = 0) = ShelfBook(
-        name = name,
-        pinned = pinned,
-        progress = ReadingProgress(0, 0, percent, "", 0L),
-        seconds = 0,
-    )
-
     @Test
     fun manualGroupWinsAndKeepsShelfOrder() {
         val books = listOf(book("A.epub"), book("B.epub"), book("C.epub"), book("D.epub"))

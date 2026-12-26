@@ -8,16 +8,9 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class CollectionOrderTest {
-    private fun book(name: String, percent: Int = 0) = ShelfBook(
-        name = name,
-        pinned = false,
-        progress = ReadingProgress(0, 0, percent, "", 0L),
-        seconds = 0,
-    )
-
     @Test
     fun manualCollectionFollowsBookOrderAndSkipsFinished() {
-        val books = listOf(book("A"), book("B", 100), book("C"), book("D", 100))
+        val books = listOf(book("A"), book("B", percent = 100), book("C"), book("D", percent = 100))
         val collections = listOf(ReadingCollection("系列", listOf("A", "B", "C", "D")))
         assertEquals("C", CollectionOrder.nextUnread("A", books, collections, emptySet()))
         assertNull(CollectionOrder.nextUnread("C", books, collections, emptySet()))
@@ -41,7 +34,7 @@ class CollectionOrderTest {
 
     @Test
     fun lastReadableVolumeHasNoNext() {
-        val books = listOf(book("A"), book("B", 100), book("C", 100))
+        val books = listOf(book("A"), book("B", percent = 100), book("C", percent = 100))
         val collections = listOf(ReadingCollection("系列", listOf("A", "B", "C")))
         assertNull(CollectionOrder.nextUnread("A", books, collections, emptySet()))
     }

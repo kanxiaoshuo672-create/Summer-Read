@@ -13,6 +13,7 @@ import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.After
 import org.junit.Test
 
 class TransferSessionRegistryTest {
@@ -39,6 +40,11 @@ class TransferSessionRegistryTest {
 
 class TransferFilePublisherTest {
     private val dir = Files.createTempDirectory("srbt-publish").toFile()
+
+    @After
+    fun cleanUp() {
+        dir.deleteRecursively()
+    }
 
     @Test
     fun prepareResumesFromDurableOffsetAndTruncatesTail() {

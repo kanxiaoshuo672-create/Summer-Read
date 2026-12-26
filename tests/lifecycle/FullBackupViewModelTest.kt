@@ -1,4 +1,6 @@
 package com.dsh.watchreader.viewmodel
+import com.dsh.watchreader.waitUntil
+
 
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -33,15 +35,23 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class FullBackupViewModelTest {
-    @Before fun setUp() = Dispatchers.setMain(Dispatchers.Unconfined)
-    @After fun tearDown() = Dispatchers.resetMain()
+    private val temporaryArchives = mutableListOf<File>()
 
-    private class FakeFullBackup : ReadingBackupStore, LinkBackupService {
+    @Before fun setUp() = Dispatchers.setMain(Dispatchers.Unconfined)
+    @After fun tearDown() {
+        Dispatchers.resetMain()
+        temporaryArchives.forEach { it.delete() }
+    }
+
+    private inner class FakeFullBackup : ReadingBackupStore, LinkBackupService {
         var previewSelections = mutableListOf<BackupSelection>()
         var exported: BackupSelection? = null
         var linked: BackupSelection? = null
         var applied: BackupSelection? = null
-        val archive: File = File.createTempFile("vm-backup-", ".zip").apply { writeText("zip") }
+        val archive: File = File.createTempFile("vm-backup-", ".zip").apply {
+            writeText("zip")
+            temporaryArchives += this
+        }
 
         override fun exportToDownload(): String = "old.json"
         override fun exportJson(): String = "{}"
@@ -266,12 +276,6 @@ class FullBackupViewModelTest {
             BackupCategory.BOOKMARKS, BackupCategory.READING_PROGRESS, BackupCategory.SETTINGS),
             store.linked?.categories)
         assertEquals(listOf(store.archive), sent)
-    }
-
-    private fun waitUntil(predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5000
-        while (!predicate() && System.currentTimeMillis() < deadline) Thread.sleep(5)
-        assertTrue("condition timeout", predicate())
     }
 
     @Test

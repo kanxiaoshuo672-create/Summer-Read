@@ -1,4 +1,6 @@
 package com.dsh.watchreader.viewmodel
+import com.dsh.watchreader.waitUntil
+
 
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -136,12 +138,6 @@ class BackupViewModelTest {
             progressCount = 0,
             lastBookName = null,
         )
-    }
-
-    private fun waitUntil(predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (!predicate() && System.currentTimeMillis() < deadline) Thread.sleep(5)
-        assertTrue("condition was not reached before timeout", predicate())
     }
 
     private fun fullPreparation(file: File): FullRestorePreparation {
@@ -291,21 +287,23 @@ class BackupViewModelTest {
         val started = CountDownLatch(1)
         val gate = CountDownLatch(1)
         val archive = File.createTempFile("prepared-", ".zip")
-        val preparation = AnyRestorePreparation.Full(fullPreparation(archive))
+        try {
+            val preparation = AnyRestorePreparation.Full(fullPreparation(archive))
 
-        val owner = ReaderModelStore()
-        val model = owner.model { BackupViewModel(backup) }
-        model.restoreFromSource {
-            started.countDown()
-            gate.await(5, TimeUnit.SECONDS)
-            preparation
+            val owner = ReaderModelStore()
+            val model = owner.model { BackupViewModel(backup) }
+            model.restoreFromSource {
+                started.countDown()
+                gate.await(5, TimeUnit.SECONDS)
+                preparation
+            }
+            assertTrue(started.await(5, TimeUnit.SECONDS))
+            owner.clear()
+            gate.countDown()
+            waitUntil { backup.discards == 1 }
+        } finally {
+            archive.delete()
         }
-        assertTrue(started.await(5, TimeUnit.SECONDS))
-        owner.clear()
-        gate.countDown()
-        waitUntil { backup.discards == 1 }
-        archive.delete()
-        Unit
     }
 
     @Test

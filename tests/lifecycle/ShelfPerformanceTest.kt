@@ -7,8 +7,10 @@ import com.dsh.watchreader.ui.library.ShelfLayoutCache
 import com.dsh.watchreader.ui.library.ShelfMetrics
 import com.dsh.watchreader.viewmodel.BookGrouping
 import com.dsh.watchreader.viewmodel.ShelfRows
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import kotlin.math.roundToInt
 
 /**
@@ -17,6 +19,7 @@ import kotlin.math.roundToInt
  * 这里只测纯数据与几何计算，不包含 Android 绘图、SharedPreferences 加载和真实
  * 手表 I/O；设备指标必须由真机测试单独记录。阈值故意放宽，避免宿主负载波动误报。
  */
+@Category(PerformanceTest::class)
 class ShelfPerformanceTest {
     private val listTop = 83f
     private val listBottom = 383f
@@ -51,9 +54,9 @@ class ShelfPerformanceTest {
                     "group_ms=$groupMs rows_ms=$rowsMs offsets_ms=$offsetsMs layout_cached_ms=$cachedLayoutMs " +
                     "full_scan_us=$fullScan visible_range_us=$visibleScan index_at_us=$index",
             )
-            assertTrue(groupMs >= 0)
-            assertTrue(rowsMs >= 0)
+            assertTrue(groups.isNotEmpty())
             assertTrue(rows.isNotEmpty())
+            assertEquals(groups.size, rows.count { !it.child })
         }
     }
 

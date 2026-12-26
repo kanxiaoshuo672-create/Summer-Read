@@ -1,4 +1,6 @@
 package com.dsh.watchreader.viewmodel
+import com.dsh.watchreader.waitUntil
+
 
 import android.graphics.Bitmap
 import com.dsh.watchreader.Book
@@ -330,8 +332,7 @@ class ReadingViewModelTest {
     }
 
     private fun awaitClosed(target: FakeBook = book): Boolean {
-        val deadline = System.currentTimeMillis() + 5_000
-        while (!target.closed.get() && System.currentTimeMillis() < deadline) Thread.sleep(5)
+        waitUntil("book close") { target.closed.get() }
         return target.closed.get()
     }
 

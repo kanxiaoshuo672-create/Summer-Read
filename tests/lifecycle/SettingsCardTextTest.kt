@@ -40,7 +40,9 @@ class SettingsCardTextTest {
             SettingsCardText.toggleSubtitle(SettingsCardSpec.T_RECENT_ON_TOP, recentOnTop = true),
         )
         assertEquals("排序方式", SettingsCardText.shelfSortModeTitle())
+        assertEquals("最近阅读优先", SettingsCardText.shelfSortModeSubtitle(0))
         assertEquals("阅读进度优先", SettingsCardText.shelfSortModeSubtitle(1))
+        assertEquals("书名排序", SettingsCardText.shelfSortModeSubtitle(3))
     }
 
     @Test

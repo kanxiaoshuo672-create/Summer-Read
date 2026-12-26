@@ -1,0 +1,43 @@
+> Task :preBuild UP-TO-DATE
+> Task :preStandardDebugBuild UP-TO-DATE
+> Task :generateStandardDebugResources UP-TO-DATE
+> Task :packageStandardDebugResources
+> Task :btcore:preBuild UP-TO-DATE
+> Task :btcore:preDebugBuild UP-TO-DATE
+> Task :btcore:processDebugNavigationResources UP-TO-DATE
+> Task :processStandardDebugNavigationResources UP-TO-DATE
+> Task :parseStandardDebugLocalResources UP-TO-DATE
+> Task :generateStandardDebugRFile UP-TO-DATE
+> Task :btcore:generateDebugResources UP-TO-DATE
+> Task :btcore:packageDebugResources
+> Task :btcore:parseDebugLocalResources UP-TO-DATE
+> Task :btcore:generateDebugRFile UP-TO-DATE
+> Task :btcore:compileDebugKotlin UP-TO-DATE
+> Task :btcore:javaPreCompileDebug UP-TO-DATE
+> Task :btcore:compileDebugJavaWithJavac NO-SOURCE
+> Task :btcore:bundleLibCompileToJarDebug UP-TO-DATE
+> Task :compileStandardDebugKotlin UP-TO-DATE
+> Task :javaPreCompileStandardDebug UP-TO-DATE
+> Task :compileStandardDebugJavaWithJavac UP-TO-DATE
+> Task :btcore:writeDebugAarMetadata UP-TO-DATE
+> Task :checkStandardDebugAarMetadata UP-TO-DATE
+> Task :mapStandardDebugSourceSetPaths UP-TO-DATE
+> Task :compileStandardDebugNavigationResources
+> Task :createStandardDebugCompatibleScreenManifests UP-TO-DATE
+> Task :extractDeepLinksStandardDebug UP-TO-DATE
+> Task :btcore:extractDeepLinksDebug UP-TO-DATE
+> Task :btcore:processDebugManifest UP-TO-DATE
+> Task :processStandardDebugMainManifest UP-TO-DATE
+> Task :processStandardDebugManifest UP-TO-DATE
+> Task :processStandardDebugManifestForPackage UP-TO-DATE
+> Task :btcore:mapDebugSourceSetPaths UP-TO-DATE
+> Task :btcore:compileDebugLibraryResources
+> Task :preStandardDebugUnitTestBuild UP-TO-DATE
+> Task :mergeStandardDebugResources
+> Task :processStandardDebugResources
+> Task :bundleStandardDebugClassesToCompileJar UP-TO-DATE
+> Task :compileStandardDebugUnitTestKotlin UP-TO-DATE
+
+BUILD SUCCESSFUL in 4s
+33 actionable tasks: 6 executed, 27 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.4/userguide/configuration_cache_enabling.html

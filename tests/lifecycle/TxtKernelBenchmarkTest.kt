@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
 /**
@@ -17,6 +18,7 @@ import org.junit.rules.TemporaryFolder
  * 计时包含首次构建规范化正文/索引、缓存冷读、缓存热读、检查点随机读和预加载。
  * 这些数字不是手表真机结果；真机仍需同一批样本复测。
  */
+@Category(PerformanceTest::class)
 class TxtKernelBenchmarkTest {
     @get:Rule val files = TemporaryFolder()
 

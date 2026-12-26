@@ -9,13 +9,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ReadingStatsGroupsTest {
-    private fun book(name: String, seconds: Int = 0, percent: Int = 0) = ShelfBook(
-        name = name,
-        pinned = false,
-        progress = ReadingProgress(0, 0, percent, "", 0L),
-        seconds = seconds,
-    )
-
     @Test
     fun autoMergesVolumeSuffixesIntoOneRow() {
         val rows = StatsGroups.build(

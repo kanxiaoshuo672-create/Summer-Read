@@ -23,8 +23,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FullBackupRestoreTest {
-    private val today = LocalDate.now().toString()
-    private val now = System.currentTimeMillis()
+    private val today = BackupTestClock.TODAY
+    private val now = BackupTestClock.NOW
     private val root = Files.createTempDirectory("full-restore-test").toFile()
     private val sourceBooks = File(root, "source-books").apply { mkdirs() }
     private val targetBooks = File(root, "target-books").apply { mkdirs() }
@@ -88,7 +88,7 @@ class FullBackupRestoreTest {
         return FullBackupSnapshot(
             selection = BackupSelection.all(),
             createdAt = now,
-            createdAtText = "2026-12-12 12:00:00",
+            createdAtText = "2026-12-16 12:00:00",
             timeZone = "Asia/Shanghai",
             readerPrefs = prefs,
             shelfViewPrefs = mapOf("library_view_custom_order" to """["b.epub","a.txt"]"""),

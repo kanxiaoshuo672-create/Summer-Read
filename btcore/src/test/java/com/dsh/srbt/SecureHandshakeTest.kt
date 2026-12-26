@@ -2,7 +2,6 @@ package com.dsh.srbt
 
 import com.dsh.srbt.link.BtProtocolException
 import com.dsh.srbt.link.FrameCodec
-import com.dsh.srbt.link.LinkStream
 import com.dsh.srbt.model.BtConstants
 import com.dsh.srbt.model.MessageType
 import com.dsh.srbt.model.Messages
@@ -15,15 +14,6 @@ import com.dsh.srbt.security.SecureSession
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.InputStream
-import java.io.OutputStream
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
-import java.security.KeyPair
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
@@ -31,68 +21,31 @@ import java.util.concurrent.TimeUnit
  * 因此只证明协议与密码学行为，不能当作真机验证。
  */
 class SecureHandshakeTest {
-    private class Endpoint : LinkStream {
-        val inbox = PipedInputStream(1 shl 16)
-        private val outbox = PipedOutputStream()
-
-        override val input: InputStream get() = inbox
-        override val output: OutputStream get() = outbox
-        override val remoteAddress: String = "00:11:22:33:44:55"
-
-        override fun close() {
-            runCatching { outbox.close() }
-            runCatching { inbox.close() }
-        }
-
-        fun wireTo(other: Endpoint) {
-            outbox.connect(other.inbox)
-        }
-    }
-
-    private class Identity(val keyPair: KeyPair, val deviceId: String) {
-        val public: String = PeerAuth.encodePublicKey(keyPair.public)
-        fun sign(data: ByteArray): String = PeerAuth.sign(keyPair.private, data)
-    }
-
-    private fun identities(): Pair<Identity, Identity> =
-        Identity(PeerAuth.generateKeyPair(), "device-a") to Identity(PeerAuth.generateKeyPair(), "device-b")
-
-    private fun pool(): ExecutorService = Executors.newFixedThreadPool(2)
-
-    private fun awaitFailure(future: Future<*>): Throwable {
-        try {
-            future.get(15, TimeUnit.SECONDS)
-        } catch (error: ExecutionException) {
-            return error.cause ?: error
-        }
-        throw AssertionError("expected the handshake to fail")
-    }
+    private fun identities(): Pair<TestIdentity, TestIdentity> =
+        TestIdentity("device-a") to TestIdentity("device-b")
 
     @Test
     fun dialerAndResponderAgreeOnSecureSession() {
         val (a, b) = identities()
-        val left = Endpoint()
-        val right = Endpoint()
-        left.wireTo(right)
-        right.wireTo(left)
+        val (left, right) = pipedEndpoints()
         val dialerNonce = PeerAuth.newNonce()
         val responderNonce = PeerAuth.newNonce()
-        val pool = pool()
+        val pool = handshakePool()
         try {
             val dialerFuture = pool.submit<SecureSession> {
                 SecureHandshake.establish(
-                    left, true, a.deviceId, a.public, a::sign, b.deviceId, b.public,
+                    left, true, a.deviceId, a.publicKey, a::sign, b.deviceId, b.publicKey,
                     dialerNonce, responderNonce,
                 )
             }
             val responderFuture = pool.submit<SecureSession> {
                 SecureHandshake.establish(
-                    right, false, b.deviceId, b.public, b::sign, a.deviceId, a.public,
+                    right, false, b.deviceId, b.publicKey, b::sign, a.deviceId, a.publicKey,
                     responderNonce, dialerNonce,
                 )
             }
-            val dialer = dialerFuture.get(15, TimeUnit.SECONDS)
-            val responder = responderFuture.get(15, TimeUnit.SECONDS)
+            val dialer = await(dialerFuture)
+            val responder = await(responderFuture)
 
             assertEquals(dialer.sessionId, responder.sessionId)
             assertEquals(16, dialer.sessionId.length)
@@ -117,25 +70,22 @@ class SecureHandshakeTest {
     @Test
     fun wrongIdentityKeyFailsBeforeAnySession() {
         val (a, b) = identities()
-        val rogue = Identity(PeerAuth.generateKeyPair(), "device-rogue")
-        val left = Endpoint()
-        val right = Endpoint()
-        left.wireTo(right)
-        right.wireTo(left)
+        val rogue = TestIdentity("device-rogue")
+        val (left, right) = pipedEndpoints()
         val dialerNonce = PeerAuth.newNonce()
         val responderNonce = PeerAuth.newNonce()
-        val pool = pool()
+        val pool = handshakePool()
         try {
             val dialerFuture = pool.submit<SecureSession> {
                 SecureHandshake.establish(
-                    left, true, a.deviceId, a.public, a::sign, b.deviceId, b.public,
+                    left, true, a.deviceId, a.publicKey, a::sign, b.deviceId, b.publicKey,
                     dialerNonce, responderNonce,
                 )
             }
             // 应答端拿错公钥验证拨号端签名：必须在建立任何会话密钥之前失败。
             val responderFuture = pool.submit<SecureSession> {
                 SecureHandshake.establish(
-                    right, false, b.deviceId, b.public, b::sign, a.deviceId, rogue.public,
+                    right, false, b.deviceId, b.publicKey, b::sign, a.deviceId, rogue.publicKey,
                     responderNonce, dialerNonce,
                 )
             }
@@ -154,13 +104,13 @@ class SecureHandshakeTest {
     @Test
     fun mismatchedFinishMacIsRejected() {
         val (a, b) = identities()
-        val left = Endpoint()
-        val right = Endpoint()
+        val left = PipedLinkEndpoint()
+        val right = PipedLinkEndpoint()
         left.wireTo(right)
         right.wireTo(left)
         val dialerNonce = PeerAuth.newNonce()
         val responderNonce = PeerAuth.newNonce()
-        val pool = pool()
+        val pool = handshakePool()
         try {
             // 伪应答端：密钥消息签名正确，但 finish MAC 是随机的。
             val fakeResponder = pool.submit {
@@ -198,7 +148,7 @@ class SecureHandshakeTest {
             }
             val dialerFuture = pool.submit<SecureSession> {
                 SecureHandshake.establish(
-                    left, true, a.deviceId, a.public, a::sign, b.deviceId, b.public,
+                    left, true, a.deviceId, a.publicKey, a::sign, b.deviceId, b.publicKey,
                     dialerNonce, responderNonce,
                 )
             }

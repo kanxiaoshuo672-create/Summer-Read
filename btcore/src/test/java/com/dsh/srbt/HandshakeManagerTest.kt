@@ -2,33 +2,21 @@ package com.dsh.srbt
 
 import com.dsh.srbt.link.FrameCodec
 import com.dsh.srbt.link.LinkChannel
-import com.dsh.srbt.link.LinkStream
 import com.dsh.srbt.link.PeerSecurity
 import com.dsh.srbt.model.BtConstants
 import com.dsh.srbt.model.Hello
 import com.dsh.srbt.model.MessageType
 import com.dsh.srbt.model.Messages
 import com.dsh.srbt.model.TransferAcceptPolicy
-import com.dsh.srbt.security.HandshakeIdentity
 import com.dsh.srbt.security.HandshakeManager
 import com.dsh.srbt.security.HandshakeOutcome
 import com.dsh.srbt.security.PeerAuth
 import com.dsh.srbt.security.PeerRegistry
-import com.dsh.srbt.security.PeerStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.InputStream
-import java.io.OutputStream
-import java.io.PipedInputStream
-import java.io.PipedOutputStream
-import java.security.KeyPair
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 
 /**
@@ -36,61 +24,12 @@ import java.util.concurrent.TimeUnit
  * 用管道模拟字节流，不涉及 Android 蓝牙栈。
  */
 class HandshakeManagerTest {
-    private class FakeIdentity(
-        override val deviceId: String,
-        override val displayName: String = "Test Phone",
-        override val model: String = "Test Model",
-        val keyPair: KeyPair = PeerAuth.generateKeyPair(),
-    ) : HandshakeIdentity {
-        override val publicKey: String = PeerAuth.encodePublicKey(keyPair.public)
-        override fun sign(data: ByteArray): String = PeerAuth.sign(keyPair.private, data)
-    }
+    private fun registry(): PeerRegistry = PeerRegistry(MemoryPeerStore())
 
-    private class MemoryStore : PeerStore {
-        private var value: String? = null
-        override fun read(): String? = value
-        override fun write(value: String) {
-            this.value = value
-        }
-    }
-
-    private class Endpoint : LinkStream {
-        val inbox = PipedInputStream(1 shl 16)
-        private val outbox = PipedOutputStream()
-
-        override val input: InputStream get() = inbox
-        override val output: OutputStream get() = outbox
-        override val remoteAddress: String = "00:11:22:33:44:55"
-
-        override fun close() {
-            runCatching { outbox.close() }
-            runCatching { inbox.close() }
-        }
-
-        fun wireTo(other: Endpoint) {
-            outbox.connect(other.inbox)
-        }
-    }
-
-    private fun registry(): PeerRegistry = PeerRegistry(MemoryStore())
-
-    private fun pool(): ExecutorService = Executors.newFixedThreadPool(2)
-
-    private fun await(future: Future<HandshakeOutcome>): HandshakeOutcome =
-        try {
-            future.get(15, TimeUnit.SECONDS)
-        } catch (error: ExecutionException) {
-            throw AssertionError("handshake threw instead of returning an outcome", error.cause)
-        }
-
-    private fun newPair(): Triple<FakeIdentity, FakeIdentity, Pair<Endpoint, Endpoint>> {
-        val a = FakeIdentity("device-a", "Phone")
-        val b = FakeIdentity("device-b", "Watch")
-        val left = Endpoint()
-        val right = Endpoint()
-        left.wireTo(right)
-        right.wireTo(left)
-        return Triple(a, b, left to right)
+    private fun newPair(): Triple<TestIdentity, TestIdentity, Pair<PipedLinkEndpoint, PipedLinkEndpoint>> {
+        val a = TestIdentity("device-a", "Phone")
+        val b = TestIdentity("device-b", "Watch")
+        return Triple(a, b, pipedEndpoints())
     }
 
     @Test
@@ -98,7 +37,7 @@ class HandshakeManagerTest {
         val (a, b, endpoints) = newPair()
         val left = endpoints.first
         val right = endpoints.second
-        val pool = pool()
+        val pool = handshakePool()
         try {
             val dialerFuture = pool.submit<HandshakeOutcome> {
                 HandshakeManager(a, registry(), info = {}).handshake(left, LinkChannel.BLE_L2CAP_SECURE, dialer = true)
@@ -136,7 +75,7 @@ class HandshakeManagerTest {
         responderPeers.evaluate(a.deviceId, a.publicKey, "Phone")
         assertTrue(responderPeers.trust(a.deviceId))
 
-        val pool = pool()
+        val pool = handshakePool()
         try {
             val dialerFuture = pool.submit<HandshakeOutcome> {
                 HandshakeManager(a, dialerPeers).handshake(left, LinkChannel.RFCOMM_SECURE, dialer = true)
@@ -168,7 +107,7 @@ class HandshakeManagerTest {
         assertTrue(dialerPeers.trust(b.deviceId))
         assertTrue(dialerPeers.revoke(b.deviceId))
 
-        val pool = pool()
+        val pool = handshakePool()
         try {
             val dialerFuture = pool.submit<HandshakeOutcome> {
                 HandshakeManager(a, dialerPeers).handshake(left, LinkChannel.BLE_GATT, dialer = true)
@@ -193,7 +132,7 @@ class HandshakeManagerTest {
         val (a, _, endpoints) = newPair()
         val left = endpoints.first
         val right = endpoints.second
-        val pool = pool()
+        val pool = handshakePool()
         try {
             val dialerFuture = pool.submit<HandshakeOutcome> {
                 HandshakeManager(a, registry()).handshake(left, LinkChannel.RFCOMM_SPP, dialer = true)
@@ -231,7 +170,7 @@ class HandshakeManagerTest {
         val (a, b, endpoints) = newPair()
         val left = endpoints.first
         val right = endpoints.second
-        val pool = pool()
+        val pool = handshakePool()
         try {
             val dialerFuture = pool.submit<HandshakeOutcome> {
                 HandshakeManager(a, registry()).handshake(left, LinkChannel.BLE_GATT, dialer = true)
@@ -264,7 +203,7 @@ class HandshakeManagerTest {
         val (_, b, endpoints) = newPair()
         val left = endpoints.first
         val right = endpoints.second
-        val pool = pool()
+        val pool = handshakePool()
         try {
             val responderFuture = pool.submit<HandshakeOutcome> {
                 HandshakeManager(b, registry()).handshake(right, LinkChannel.RFCOMM_INSECURE, dialer = false)

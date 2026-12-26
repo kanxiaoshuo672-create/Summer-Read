@@ -5,7 +5,6 @@ import com.dsh.srbt.model.Hello
 import com.dsh.srbt.model.Messages
 import com.dsh.srbt.security.PeerAuth
 import com.dsh.srbt.security.PeerRegistry
-import com.dsh.srbt.security.PeerStore
 import com.dsh.srbt.security.PeerTrust
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -75,15 +74,7 @@ class PeerAuthTest {
 }
 
 class PeerRegistryTest {
-    private class MemoryStore : PeerStore {
-        var value: String? = null
-        override fun read(): String? = value
-        override fun write(value: String) {
-            this.value = value
-        }
-    }
-
-    private val store = MemoryStore()
+    private val store = MemoryPeerStore()
     private val registry = PeerRegistry(store)
     private val keyA = PeerAuth.encodePublicKey(PeerAuth.generateKeyPair().public)
     private val keyB = PeerAuth.encodePublicKey(PeerAuth.generateKeyPair().public)

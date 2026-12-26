@@ -33,18 +33,6 @@ class LibraryViewModelTest {
     @Before fun setUp() = Dispatchers.setMain(Dispatchers.Unconfined)
     @After fun tearDown() = Dispatchers.resetMain()
 
-    private fun book(
-        name: String,
-        pinned: Boolean = false,
-        percent: Int = 0,
-        seconds: Int = 0,
-    ) = ShelfBook(
-        name = name,
-        pinned = pinned,
-        progress = ReadingProgress(0, 0, percent, "", 0),
-        seconds = seconds,
-    )
-
     private fun snapshot(vararg books: ShelfBook): LibrarySnapshot {
         val all = books.toList()
         return LibrarySnapshot(

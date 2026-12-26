@@ -6,18 +6,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ShelfOrderTest {
-    private fun book(
-        name: String,
-        pinned: Boolean = false,
-        percent: Int = 0,
-        seconds: Int = 0,
-    ) = ShelfBook(
-        name = name,
-        pinned = pinned,
-        progress = ReadingProgress(0, 0, percent, "", 0L),
-        seconds = seconds,
-    )
-
     @Test
     fun recentBookRisesBelowPinnedAndKeepsPinnedOrder() {
         val books = listOf(
@@ -72,13 +60,10 @@ class ShelfOrderTest {
         )
         val order = listOf("D.epub", "B.epub", "A.epub", "C.epub")
 
-        for (mode in ShelfSortMode.values()) {
-            assertEquals(
-                "mode=$mode",
-                order,
-                orderShelfBooks(books, order, recentBook = "C.epub", mode = null).map { it.name },
-            )
-        }
+        assertEquals(
+            order,
+            orderShelfBooks(books, order, recentBook = "C.epub", mode = null).map { it.name },
+        )
     }
 
     @Test

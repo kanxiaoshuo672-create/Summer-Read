@@ -40,4 +40,22 @@ class TransferFilePolicyTest {
         assertTrue(BtUtil.supportedBook("A.TXT"))
         assertNull(BtUtil.sanitizeFileName("../book.exe"))
     }
+
+    @Test
+    fun stripsDirectoriesAndKeepsSupportedExtensions() {
+        assertEquals("book.txt", BtUtil.sanitizeFileName("../../book.txt"))
+        assertEquals("book.epub", BtUtil.sanitizeFileName("C:\\novels\\book.epub"))
+        assertEquals("a_b.txt", BtUtil.sanitizeFileName("a:b.txt"))
+        assertNull(BtUtil.sanitizeFileName("book.pdf"))
+        assertNull(BtUtil.sanitizeFileName(".."))
+        assertEquals("caf\u00e9.txt", BtUtil.sanitizeFileName("cafe\u0301.txt"))
+    }
+
+    @Test
+    fun truncatesLongNamesButPreservesExtension() {
+        val name = "很".repeat(400) + ".epub"
+        val safe = BtUtil.sanitizeFileName(name)!!
+        assertTrue(safe.length <= 160)
+        assertTrue(safe.endsWith(".epub"))
+    }
 }

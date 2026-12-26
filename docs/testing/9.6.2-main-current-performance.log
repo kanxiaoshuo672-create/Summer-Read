@@ -1,0 +1,224 @@
+> Task :preBuild UP-TO-DATE
+> Task :preStandardDebugBuild UP-TO-DATE
+> Task :generateStandardDebugResources
+> Task :packageStandardDebugResources
+> Task :btcore:preBuild UP-TO-DATE
+> Task :btcore:preDebugBuild UP-TO-DATE
+> Task :btcore:processDebugNavigationResources
+> Task :processStandardDebugNavigationResources
+> Task :btcore:generateDebugResources
+> Task :parseStandardDebugLocalResources
+> Task :btcore:packageDebugResources
+> Task :generateStandardDebugRFile
+> Task :btcore:javaPreCompileDebug
+> Task :btcore:parseDebugLocalResources
+> Task :javaPreCompileStandardDebug
+> Task :btcore:writeDebugAarMetadata
+> Task :btcore:generateDebugRFile
+> Task :checkStandardDebugAarMetadata
+> Task :mapStandardDebugSourceSetPaths
+> Task :compileStandardDebugNavigationResources
+> Task :mergeStandardDebugResources
+> Task :createStandardDebugCompatibleScreenManifests
+> Task :extractDeepLinksStandardDebug
+> Task :btcore:extractDeepLinksDebug
+> Task :btcore:processDebugManifest
+> Task :processStandardDebugMainManifest
+> Task :processStandardDebugManifest
+> Task :processStandardDebugManifestForPackage
+> Task :btcore:mapDebugSourceSetPaths
+> Task :btcore:compileDebugLibraryResources
+
+> Task :btcore:compileDebugKotlin
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/BtEngine.kt:561:72 Unchecked cast of 'Array<(out) Parcelable!>?' to 'Array<ParcelUuid?>'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/BtEngine.kt:566:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:30:30 This class is not recommended for use in Kotlin. Use 'kotlin.Any' instead.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:46:20 'fun connectGatt(p0: Context!, p1: Boolean, p2: BluetoothGattCallback!, p3: Int): BluetoothGatt!' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:61:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:124:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:127:17 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:212:21 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:223:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:288:22 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:29:30 This class is not recommended for use in Kotlin. Use 'kotlin.Any' instead.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:70:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:83:21 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:85:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:155:33 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:193:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:215:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattStream.kt:127:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/GattStream.kt:133:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkDeadline.kt:22:17 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:238:48 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:264:51 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:265:52 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:351:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:590:52 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:605:41 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:666:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkStream.kt:26:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:81:81 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:86:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:92:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:111:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:120:82 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:125:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:131:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/model/ListenerRegistry.kt:29:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/security/HandshakeManager.kt:74:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/security/HandshakeManager.kt:218:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/security/PeerAuth.kt:121:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:112:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:121:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:121:65 Unnecessary safe call on a receiver of non-null type 'PowerManager.WakeLock'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:143:64 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:269:52 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:286:48 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:298:48 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:343:53 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:344:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:344:61 Unnecessary safe call on a receiver of non-null type 'PowerManager.WakeLock'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:80:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:227:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:284:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:295:46 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:315:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:327:17 Unnecessary safe call on a receiver of non-null type 'PeerConnection'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/TaskStore.kt:142:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/TransferFilePublisher.kt:54:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/btcore/src/main/java/com/dsh/srbt/transfer/TransferSessions.kt:16:26 This class is not recommended for use in Kotlin. Use 'kotlin.Any' instead.
+
+> Task :btcore:compileDebugJavaWithJavac NO-SOURCE
+> Task :btcore:bundleLibCompileToJarDebug
+> Task :processStandardDebugResources
+> Task :preStandardDebugUnitTestBuild UP-TO-DATE
+> Task :javaPreCompileStandardDebugUnitTest
+> Task :btcore:bundleLibRuntimeToJarDebug
+> Task :btcore:compressDebugJavaRes
+
+> Task :compileStandardDebugKotlin
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/MainActivity.kt:303:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/BookFilesInventory.kt:68:37 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/FullBackupFileStore.kt:239:21 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/FullBackupModels.kt:319:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/FullBackupTransaction.kt:160:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/FullBackupZipInspector.kt:31:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/FullBackupZipInspector.kt:84:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/RestoreJournal.kt:140:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/RestoreJournalRecovery.kt:160:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/RestoreJournalRecovery.kt:204:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/backup/RestoreJournalRecovery.kt:214:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/bt/BtDevicesView.kt:188:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/bt/BtFilePickerView.kt:179:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/bt/BtService.kt:110:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/bt/BtService.kt:129:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/bt/BtService.kt:146:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/bt/BtTasksView.kt:245:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/epub/EpubBook.kt:52:13 'lateinit' is unnecessary: definitely initialized in constructors.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/import/ImportIntentHandler.kt:59:22 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/import/ImportIntentHandler.kt:76:22 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/import/ImportIntentHandler.kt:90:22 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/import/ImportIntentHandler.kt:150:35 'fun <T : Parcelable!> getParcelableExtra(p0: String!): T?' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/import/ImportIntentHandler.kt:155:46 'fun <T : Parcelable!> getParcelableArrayListExtra(p0: String!): ArrayList<T!>?' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/import/TransferServerController.kt:104:33 'val allNetworks: Array<(out) Network!>' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/import/UploadView.kt:88:43 Unnecessary safe call on a receiver of non-null type 'TransferServer'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/reading/BookSearch.kt:144:97 Redundant call of conversion method.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/reading/txt/StreamingTxtBook.kt:230:26 Unused return value of 'next'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/reading/txt/TxtArtifactStore.kt:56:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/reading/txt/TxtArtifactStore.kt:232:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/reading/txt/TxtIndex.kt:124:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/reading/txt/TxtNormalizedStore.kt:39:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/reading/txt/TxtNormalizedStore.kt:187:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/reading/txt/TxtNormalizer.kt:68:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/reading/txt/TxtNormalizer.kt:111:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/AllBookmarksView.kt:293:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/BookmarkView.kt:260:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/CollectionNameDialog.kt:133:65 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/CollectionPickerView.kt:254:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/LibrarySearchDialog.kt:165:65 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/LibrarySearchDialog.kt:269:22 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/M3eControls.kt:299:14 'var isChecked: Boolean' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/ReadingRecordView.kt:643:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/ReadingStatsView.kt:743:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/ui/reader/BookSearchDialog.kt:152:30 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/usecase/BackupWorkflow.kt:75:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/usecase/BackupWorkflow.kt:82:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read/src/com/dsh/watchreader/viewmodel/ReaderHostViewModel.kt:111:36 Elvis operator (?:) always returns the left operand of non-nullable type 'Book'.
+
+> Task :compileStandardDebugJavaWithJavac
+> Task :bundleStandardDebugClassesToRuntimeJar
+> Task :bundleStandardDebugClassesToCompileJar
+> Task :compressStandardDebugJavaRes
+
+> Task :compileStandardDebugUnitTestKotlin
+w: file:///root/workspace/summer-read/tests/lifecycle/FullBackupRestoreTest.kt:226:39 Unnecessary non-null assertion (!!) on a non-null receiver of type 'StatsBackup'.
+w: file:///root/workspace/summer-read/tests/lifecycle/FullBackupRestoreTest.kt:229:48 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ProgressBackup'.
+w: file:///root/workspace/summer-read/tests/lifecycle/FullBackupRestoreTest.kt:232:42 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ShelfBackup'.
+w: file:///root/workspace/summer-read/tests/lifecycle/LegacyFacadeSurfaceTest.kt:10:21 'object Prefs : Any' is deprecated. 兼容旧调用；新代码请使用 ReaderRepository / ReaderStores / ReadingDuration.
+w: file:///root/workspace/summer-read/tests/lifecycle/LegacyFacadeSurfaceTest.kt:26:21 'object Bookmarks : Any' is deprecated. 兼容旧调用；新代码请使用 ReaderRepository / BookmarkStore.
+w: file:///root/workspace/summer-read/tests/lifecycle/ReadingPerformanceTest.kt:168:58 'val id: Long' is deprecated. Deprecated in Java.
+
+> Task :compileStandardDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :compressStandardDebugUnitTestJavaRes
+> Task :extractStandardDebugUnitTestJavaRes
+
+> Task :testStandardDebugUnitTest
+
+PerformanceBaselineTest > largeTxtOpenAndCharCountBaseline STANDARD_OUT
+    PERF txt_bytes=12060013 open_ms=148 chapter0_ms=0 char_count_ms=31 chars=3960004 blocks=158
+
+PerformanceBaselineTest > epubPackageOpenBaseline STANDARD_OUT
+    PERF epub_bytes=34024 open_ms=35 chapters=200
+
+ReadingPerformanceTest > txtPerformanceMatrix STANDARD_OUT
+    PERF txt bytes=1000 open_ms=0 chapter0_ms=0 char_count_ms=0 search_ms=5 search_miss_ms=0 open_alloc_mb=0.2 search_alloc_mb=0.4 alloc_mb=0.6 retained_mb=0.1 chapters=1 blocks=11 chars=330 hits=11 misses=0
+    PERF txt bytes=100000 open_ms=2 chapter0_ms=0 char_count_ms=1 search_ms=3 search_miss_ms=7 open_alloc_mb=0.4 search_alloc_mb=0.4 alloc_mb=0.8 retained_mb=0.1 chapters=10 blocks=110 chars=34470 hits=200 misses=0
+    PERF txt bytes=1000000 open_ms=10 chapter0_ms=0 char_count_ms=7 search_ms=1 search_miss_ms=28 open_alloc_mb=2.5 search_alloc_mb=2.9 alloc_mb=5.4 retained_mb=1.1 chapters=95 blocks=110 chars=344820 hits=200 misses=0
+    PERF txt bytes=10000000 open_ms=59 chapter0_ms=0 char_count_ms=14 search_ms=0 search_miss_ms=158 open_alloc_mb=23.4 search_alloc_mb=28.4 alloc_mb=51.8 retained_mb=8.1 chapters=949 blocks=110 chars=3448260 hits=200 misses=0
+    PERF txt bytes=33554432 open_ms=174 chapter0_ms=0 char_count_ms=58 search_ms=0 search_miss_ms=519 open_alloc_mb=78.0 search_alloc_mb=95.1 alloc_mb=173.1 retained_mb=25.3 chapters=3182 blocks=110 chars=11570490 hits=200 misses=0
+
+ReadingPerformanceTest > epubSpinePerformanceMatrix STANDARD_ERROR
+    SR/EpubBook WARN chapter parse failed index=0 RuntimeException
+    SR/EpubBook WARN chapter parse failed index=9 RuntimeException
+
+ReadingPerformanceTest > epubSpinePerformanceMatrix STANDARD_OUT
+    PERF epub chapters=10 open_ms=0 first_ms=16 last_ms=0 count_ms=1 alloc_mb=1.7 retained_mb=0.1 chars=150
+
+ReadingPerformanceTest > epubSpinePerformanceMatrix STANDARD_ERROR
+    SR/EpubBook WARN chapter parse failed index=0 RuntimeException
+    SR/EpubBook WARN chapter parse failed index=499 RuntimeException
+
+ReadingPerformanceTest > epubSpinePerformanceMatrix STANDARD_OUT
+    PERF epub chapters=500 open_ms=7 first_ms=0 last_ms=0 count_ms=9 alloc_mb=21.7 retained_mb=0.2 chars=8390
+
+ReadingPerformanceTest > epubSpinePerformanceMatrix STANDARD_ERROR
+    SR/EpubBook WARN chapter parse failed index=0 RuntimeException
+    SR/EpubBook WARN chapter parse failed index=1999 RuntimeException
+
+ReadingPerformanceTest > epubSpinePerformanceMatrix STANDARD_OUT
+    PERF epub chapters=2000 open_ms=17 first_ms=0 last_ms=0 count_ms=33 alloc_mb=86.0 retained_mb=0.7 chars=34890
+
+ShelfPerformanceTest > shelfAssemblyScalesToAThousandBooks STANDARD_OUT
+    PERF shelf count=50 groups=27 rows=53 group_ms=3 rows_ms=0 offsets_ms=0 layout_cached_ms=0 full_scan_us=2 visible_range_us=0 index_at_us=0
+    PERF shelf count=100 groups=57 rows=103 group_ms=1 rows_ms=0 offsets_ms=0 layout_cached_ms=0 full_scan_us=3 visible_range_us=0 index_at_us=0
+    PERF shelf count=300 groups=177 rows=303 group_ms=4 rows_ms=0 offsets_ms=0 layout_cached_ms=0 full_scan_us=9 visible_range_us=0 index_at_us=0
+    PERF shelf count=500 groups=297 rows=503 group_ms=6 rows_ms=0 offsets_ms=0 layout_cached_ms=0 full_scan_us=4 visible_range_us=0 index_at_us=0
+    PERF shelf count=1000 groups=597 rows=1003 group_ms=23 rows_ms=0 offsets_ms=0 layout_cached_ms=0 full_scan_us=9 visible_range_us=0 index_at_us=0
+
+TxtKernelBenchmarkTest > reportsStageTimingsAndCacheEstimate STANDARD_OUT
+    PERF9 kind=stage cold_open_ms=178 cold_long_chapter_ms=14 warm_open_ms=3 checkpoint_4k_ms=0 checkpoint_4k_avg_us=152 uncached_chapter_ms=1 cached_chapter_ms=0 jump_last_ms=0 jump_first_ms=11 preload_neighbors_ms=7 cached_entries=3 cached_estimate_bytes=352388
+    PERF9 kind=cache sequential_reads=440 hits=6 misses=434 hit_rate=1.4% sequential_ms=58 cache_hit_avg_us=1 cached_entries=3 cached_estimate_bytes=76992
+    PERF9 kind=preload sequential_pages=159 hits=158 misses=1 hit_rate=99.4% total_ms=911 cached_entries=3 cached_estimate_bytes=77604
+
+TxtStreamingPerformanceTest > largeTxtStreamsAndReopensConsistently STANDARD_OUT
+    PERF stream_txt bytes=33554432 open_ms=360 chapters=203 last_chapter_ms=0 chars=12128125 blocks=201 retained_mb=0.1
+    PERF stream_txt_reopen open_ms=1 chapters=203
+
+[Incubating] Problems report is available at: file:///root/workspace/summer-read/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 24s
+41 actionable tasks: 41 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.4/userguide/configuration_cache_enabling.html
+ELAPSED_SECONDS=25
+EXIT=0

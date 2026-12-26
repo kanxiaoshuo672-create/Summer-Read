@@ -1,0 +1,240 @@
+> Task :preBuild UP-TO-DATE
+> Task :preStandardDebugBuild UP-TO-DATE
+> Task :generateStandardDebugResources
+> Task :packageStandardDebugResources
+> Task :btcore:preBuild UP-TO-DATE
+> Task :btcore:preDebugBuild UP-TO-DATE
+> Task :btcore:processDebugNavigationResources
+> Task :processStandardDebugNavigationResources
+> Task :btcore:generateDebugResources
+> Task :btcore:packageDebugResources
+> Task :parseStandardDebugLocalResources
+> Task :btcore:parseDebugLocalResources
+> Task :btcore:generateDebugRFile
+> Task :generateStandardDebugRFile
+> Task :btcore:javaPreCompileDebug
+> Task :javaPreCompileStandardDebug
+> Task :btcore:writeDebugAarMetadata
+> Task :checkStandardDebugAarMetadata
+> Task :mapStandardDebugSourceSetPaths
+> Task :compileStandardDebugNavigationResources
+
+> Task :btcore:compileDebugKotlin
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/BtEngine.kt:561:72 Unchecked cast of 'Array<(out) Parcelable!>?' to 'Array<ParcelUuid?>'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/BtEngine.kt:566:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:30:30 This class is not recommended for use in Kotlin. Use 'kotlin.Any' instead.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:46:20 'fun connectGatt(p0: Context!, p1: Boolean, p2: BluetoothGattCallback!, p3: Int): BluetoothGatt!' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:61:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:124:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:127:17 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:212:21 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:223:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattClientChannel.kt:288:22 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:29:30 This class is not recommended for use in Kotlin. Use 'kotlin.Any' instead.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:70:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:83:21 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:85:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:155:33 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:193:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattServerChannel.kt:215:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattStream.kt:127:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/GattStream.kt:133:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkDeadline.kt:22:17 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:238:48 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:264:51 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:265:52 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:351:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:590:52 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:605:41 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkManager.kt:666:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkStream.kt:26:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:81:81 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:86:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:92:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:111:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:120:82 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:125:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/link/LinkTransport.kt:131:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/model/ListenerRegistry.kt:29:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/security/HandshakeManager.kt:74:13 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/security/HandshakeManager.kt:218:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/security/PeerAuth.kt:121:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:112:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:121:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:121:65 Unnecessary safe call on a receiver of non-null type 'PowerManager.WakeLock'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:143:64 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:269:52 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:286:48 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:298:48 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:343:53 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:344:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/FileTransferManager.kt:344:61 Unnecessary safe call on a receiver of non-null type 'PowerManager.WakeLock'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:80:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:227:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:284:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:295:46 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:315:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/ReceiveTransferHandler.kt:327:17 Unnecessary safe call on a receiver of non-null type 'PeerConnection'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/TaskStore.kt:142:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/TransferFilePublisher.kt:54:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/main/java/com/dsh/srbt/transfer/TransferSessions.kt:16:26 This class is not recommended for use in Kotlin. Use 'kotlin.Any' instead.
+
+> Task :btcore:compileDebugJavaWithJavac NO-SOURCE
+> Task :btcore:bundleLibCompileToJarDebug
+> Task :mergeStandardDebugResources
+> Task :createStandardDebugCompatibleScreenManifests
+> Task :extractDeepLinksStandardDebug
+> Task :btcore:extractDeepLinksDebug
+> Task :btcore:processDebugManifest
+> Task :processStandardDebugMainManifest
+> Task :processStandardDebugManifest
+> Task :processStandardDebugManifestForPackage
+> Task :btcore:mapDebugSourceSetPaths
+> Task :btcore:compileDebugLibraryResources
+> Task :processStandardDebugResources
+> Task :preStandardDebugUnitTestBuild UP-TO-DATE
+> Task :javaPreCompileStandardDebugUnitTest
+> Task :btcore:bundleLibRuntimeToJarDebug
+> Task :btcore:compressDebugJavaRes
+> Task :btcore:preDebugUnitTestBuild UP-TO-DATE
+> Task :btcore:generateDebugUnitTestStubRFile
+
+> Task :btcore:compileDebugUnitTestKotlin
+w: file:///root/workspace/summer-read-test-audit/btcore/src/test/java/com/dsh/srbt/BtTestSupport.kt:50:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/test/java/com/dsh/srbt/BtTestSupport.kt:51:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/test/java/com/dsh/srbt/ConnectionCoordinatorTest.kt:46:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/test/java/com/dsh/srbt/ConnectionCoordinatorTest.kt:47:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/btcore/src/test/java/com/dsh/srbt/TransferComponentsTest.kt:36:9 Unused return value of 'runCatching'.
+
+> Task :btcore:javaPreCompileDebugUnitTest
+> Task :btcore:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :btcore:compressDebugUnitTestJavaRes
+> Task :btcore:extractDebugUnitTestJavaRes
+> Task :btcore:testDebugUnitTest
+> Task :phone:preBuild UP-TO-DATE
+> Task :phone:preDebugBuild UP-TO-DATE
+> Task :phone:generateDebugResources
+> Task :phone:packageDebugResources
+> Task :phone:processDebugNavigationResources
+> Task :phone:parseDebugLocalResources
+> Task :phone:generateDebugRFile
+
+> Task :phone:compileDebugKotlin
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/LinkBackupArchive.kt:42:18 Unused return value of 'getOrElse'.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/LinkService.kt:98:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/LinkService.kt:119:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/LinkService.kt:135:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:97:16 'var statusBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:98:16 'var navigationBarColor: Int' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:138:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:143:15 'fun onRequestPermissionsResult(p0: Int, p1: Array<(out) String!>, p2: IntArray): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:151:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:152:15 'fun onActivityResult(p0: Int, p1: Int, p2: Intent?): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:178:13 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:286:13 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:299:17 Unused return value of 'runCatching'. It was coerced to 'Unit' due to a functional parameter type.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:308:13 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:325:13 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:352:29 Condition is always 'true'.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:413:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/MainActivity.kt:446:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/phone/src/main/java/com/dsh/link/PhonePublish.kt:59:13 Unused return value of 'runCatching'.
+
+> Task :phone:javaPreCompileDebug
+> Task :phone:compileDebugJavaWithJavac NO-SOURCE
+> Task :phone:checkDebugAarMetadata
+> Task :phone:mapDebugSourceSetPaths
+> Task :phone:compileDebugNavigationResources
+> Task :phone:mergeDebugResources
+> Task :phone:createDebugCompatibleScreenManifests
+> Task :phone:extractDeepLinksDebug
+> Task :phone:processDebugMainManifest
+> Task :phone:processDebugManifest
+> Task :phone:processDebugManifestForPackage
+> Task :phone:processDebugResources
+> Task :phone:bundleDebugClassesToRuntimeJar
+> Task :phone:bundleDebugClassesToCompileJar
+> Task :phone:preDebugUnitTestBuild UP-TO-DATE
+> Task :phone:compileDebugUnitTestKotlin
+> Task :phone:javaPreCompileDebugUnitTest
+> Task :phone:compileDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :phone:compressDebugJavaRes
+> Task :phone:compressDebugUnitTestJavaRes
+> Task :phone:extractDebugUnitTestJavaRes
+> Task :phone:testDebugUnitTest
+
+> Task :compileStandardDebugKotlin
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/MainActivity.kt:303:18 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/BookFilesInventory.kt:68:37 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/FullBackupFileStore.kt:239:21 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/FullBackupModels.kt:319:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/FullBackupTransaction.kt:160:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/FullBackupZipInspector.kt:31:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/FullBackupZipInspector.kt:84:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/RestoreJournal.kt:140:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/RestoreJournalRecovery.kt:160:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/RestoreJournalRecovery.kt:204:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/backup/RestoreJournalRecovery.kt:214:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/bt/BtDevicesView.kt:185:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/bt/BtFilePickerView.kt:176:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/bt/BtService.kt:110:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/bt/BtService.kt:129:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/bt/BtService.kt:146:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/bt/BtTasksView.kt:245:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/epub/EpubBook.kt:52:13 'lateinit' is unnecessary: definitely initialized in constructors.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/import/ImportIntentHandler.kt:59:22 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/import/ImportIntentHandler.kt:76:22 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/import/ImportIntentHandler.kt:90:22 'fun startActivityForResult(p0: Intent, p1: Int): Unit' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/import/ImportIntentHandler.kt:150:35 'fun <T : Parcelable!> getParcelableExtra(p0: String!): T?' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/import/ImportIntentHandler.kt:155:46 'fun <T : Parcelable!> getParcelableArrayListExtra(p0: String!): ArrayList<T!>?' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/import/TransferServerController.kt:104:33 'val allNetworks: Array<(out) Network!>' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/import/UploadView.kt:88:43 Unnecessary safe call on a receiver of non-null type 'TransferServer'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/reading/BookSearch.kt:144:97 Redundant call of conversion method.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/reading/txt/StreamingTxtBook.kt:230:26 Unused return value of 'next'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/reading/txt/TxtArtifactStore.kt:56:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/reading/txt/TxtArtifactStore.kt:232:9 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/reading/txt/TxtIndex.kt:124:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/reading/txt/TxtNormalizedStore.kt:39:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/reading/txt/TxtNormalizedStore.kt:187:17 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/reading/txt/TxtNormalizer.kt:68:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/reading/txt/TxtNormalizer.kt:111:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/AllBookmarksView.kt:293:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/BookmarkView.kt:260:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/CollectionNameDialog.kt:133:65 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/CollectionPickerView.kt:254:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/LibrarySearchDialog.kt:165:65 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/LibrarySearchDialog.kt:269:22 This declaration overrides a deprecated member but is not marked as deprecated itself. Add the '@Deprecated' annotation or suppress the diagnostic.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/M3eControls.kt:298:14 'var isChecked: Boolean' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/ReadingRecordView.kt:627:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/ReadingStatsView.kt:739:31 The corresponding parameter in the supertype 'Screen' is named 'e'. This may cause problems when calling this function with named arguments.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/ui/reader/BookSearchDialog.kt:152:30 'static field SOFT_INPUT_ADJUST_RESIZE: Int' is deprecated. Deprecated in Java.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/usecase/BackupWorkflow.kt:75:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/usecase/BackupWorkflow.kt:82:13 Unused return value of 'runCatching'.
+w: file:///root/workspace/summer-read-test-audit/src/com/dsh/watchreader/viewmodel/ReaderHostViewModel.kt:111:36 Elvis operator (?:) always returns the left operand of non-nullable type 'Book'.
+
+> Task :compileStandardDebugJavaWithJavac
+> Task :bundleStandardDebugClassesToRuntimeJar
+> Task :bundleStandardDebugClassesToCompileJar
+> Task :compressStandardDebugJavaRes
+
+> Task :compileStandardDebugUnitTestKotlin
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/FullBackupRestoreTest.kt:226:39 Unnecessary non-null assertion (!!) on a non-null receiver of type 'StatsBackup'.
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/FullBackupRestoreTest.kt:229:48 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ProgressBackup'.
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/FullBackupRestoreTest.kt:232:42 Unnecessary non-null assertion (!!) on a non-null receiver of type 'ShelfBackup'.
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/LegacyFacadeSurfaceTest.kt:10:21 'object Prefs : Any' is deprecated. 兼容旧调用；新代码请使用 ReaderRepository / ReaderStores / ReadingDuration.
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/LegacyFacadeSurfaceTest.kt:26:21 'object Bookmarks : Any' is deprecated. 兼容旧调用；新代码请使用 ReaderRepository / BookmarkStore.
+w: file:///root/workspace/summer-read-test-audit/tests/lifecycle/ReadingPerformanceTest.kt:168:58 'val id: Long' is deprecated. Deprecated in Java.
+
+> Task :compileStandardDebugUnitTestJavaWithJavac NO-SOURCE
+> Task :compressStandardDebugUnitTestJavaRes
+> Task :extractStandardDebugUnitTestJavaRes
+> Task :testStandardDebugUnitTest
+w: Detected multiple Kotlin daemon sessions at
+
+[Incubating] Problems report is available at: file:///root/workspace/summer-read-test-audit/build/reports/problems/problems-report.html
+
+BUILD SUCCESSFUL in 1m 40s
+72 actionable tasks: 72 executed
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.9.4/userguide/configuration_cache_enabling.html
+ELAPSED_SECONDS=100
+EXIT=0

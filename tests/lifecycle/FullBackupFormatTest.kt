@@ -2,6 +2,7 @@ package com.dsh.watchreader.backup
 
 import com.dsh.watchreader.Bookmark
 import com.dsh.watchreader.data.Limits
+import com.dsh.watchreader.data.preferences.FakeSharedPreferences
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import java.io.File
 import java.io.FileOutputStream
@@ -19,8 +20,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class FullBackupFormatTest {
-    private val today = LocalDate.now().toString()
-    private val now = System.currentTimeMillis()
+    private val today = BackupTestClock.TODAY
+    private val now = BackupTestClock.NOW
 
     private fun identity(name: String, content: String): BackupBookIdentity =
         BackupBookIdentity(name, bookFormatOf(name), content.toByteArray().size.toLong(),
@@ -124,7 +125,7 @@ class FullBackupFormatTest {
     }
 
     @Test
-    fun unknownSettingFieldParsesButIsNotAppliedByDataStore() {
+    fun unknownSettingFieldIsParsedButNotGuaranteedToApply() {
         val parsed = FullBackupCodec.parseSettings(
             """{"entries":[{"key":"futureSetting","type":"int","value":7}]}""",
         )
@@ -137,7 +138,7 @@ class FullBackupFormatTest {
             formatVersion = 1,
             backupId = "backup-1",
             createdAt = now - 1000,
-            createdAtText = "2026-12-12 12:00:00",
+            createdAtText = "2026-12-16 12:00:00",
             timeZone = "Asia/Shanghai",
             appVersion = "9.2.0",
             platform = "android",
@@ -395,12 +396,12 @@ class FullBackupFormatTest {
             "autoignore.v1" to """["b.epub"]""",
         )
         val settingsStore = com.dsh.watchreader.data.preferences.SettingsDataStore(
-            com.dsh.watchreader.data.preferences.PreferenceFiles.of(FakePrefs(prefs)),
+            com.dsh.watchreader.data.preferences.PreferenceFiles.of(FakeSharedPreferences(prefs)),
         )
         return FullBackupSnapshot(
             selection = BackupSelection.all(),
             createdAt = now,
-            createdAtText = "2026-12-12 12:00:00",
+            createdAtText = "2026-12-16 12:00:00",
             timeZone = "Asia/Shanghai",
             readerPrefs = prefs,
             shelfViewPrefs = mapOf("library_view_custom_order" to """["b.epub","a.txt"]"""),
@@ -417,25 +418,6 @@ class FullBackupFormatTest {
             }),
             books = listOf(file("a.txt", a, "A"), file("b.epub", b, "B")),
         )
-    }
-
-    private class FakePrefs(private val values: Map<String, Any?>) :
-        android.content.SharedPreferences {
-        override fun getAll(): MutableMap<String, *> = LinkedHashMap(values)
-        override fun getString(key: String, defValue: String?): String? = values[key] as? String ?: defValue
-        override fun getStringSet(key: String, defValues: MutableSet<String>?): MutableSet<String>? = defValues
-        override fun getInt(key: String, defValue: Int): Int = values[key] as? Int ?: defValue
-        override fun getLong(key: String, defValue: Long): Long = values[key] as? Long ?: defValue
-        override fun getFloat(key: String, defValue: Float): Float = values[key] as? Float ?: defValue
-        override fun getBoolean(key: String, defValue: Boolean): Boolean = values[key] as? Boolean ?: defValue
-        override fun contains(key: String): Boolean = values.containsKey(key)
-        override fun edit(): android.content.SharedPreferences.Editor = throw UnsupportedOperationException()
-        override fun registerOnSharedPreferenceChangeListener(
-            listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener,
-        ) = Unit
-        override fun unregisterOnSharedPreferenceChangeListener(
-            listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener,
-        ) = Unit
     }
 
     /** 手工写一个含两个同名条目的 ZIP；ZipOutputStream 默认禁止重复名称。 */

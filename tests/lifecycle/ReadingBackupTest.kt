@@ -19,8 +19,8 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 class ReadingBackupTest {
-    private val now = System.currentTimeMillis()
-    private val today = java.time.LocalDate.now().toString()
+    private val now = BackupTestClock.NOW
+    private val today = BackupTestClock.TODAY
 
     private fun progress(chapter: Int = 1, offset: Int = 20) = ReadingBackupProgress(
         chapter = chapter,
@@ -48,7 +48,7 @@ class ReadingBackupTest {
         format = ReadingBackupFormat.CURRENT,
         backupId = "backup-1234",
         exportedAt = now - 10_000,
-        exportedAtText = "2026-12-09 18:00:00",
+        exportedAtText = "2026-12-16 12:00:00",
         timeZone = "Asia/Shanghai",
         totalSeconds = total,
         days = days,
@@ -315,6 +315,7 @@ class ReadingBackupTest {
         val plan = ReadingBackupImporter.plan(parsed, emptyMap(), emptySet(), emptyList(), now)
         assertTrue(repository.apply(plan))
         assertEquals(7, store.snapshotValue["ch:a.txt"])
+        assertEquals(70, store.snapshotValue["of:a.txt"])
         assertEquals(50, store.snapshotValue["pc:a.txt"])
         assertEquals(600, store.snapshotValue["sec:a.txt"])
         assertEquals(600, store.snapshotValue["sec_total"])
@@ -357,6 +358,12 @@ class ReadingBackupTest {
         assertTrue(repository.apply(plan))
         assertEquals(3, store.snapshotValue["ch:a.txt"])
         assertEquals(4, store.snapshotValue["ch:b.txt"])
+        assertEquals(30, store.snapshotValue["of:a.txt"])
+        assertEquals(40, store.snapshotValue["of:b.txt"])
+        assertEquals(15, store.snapshotValue["pc:a.txt"])
+        assertEquals(15, store.snapshotValue["pc:b.txt"])
+        assertEquals("第二章", store.snapshotValue["ct:a.txt"])
+        assertEquals(now - 60_000, store.snapshotValue["t:a.txt"])
         assertNull(store.snapshotValue["ch:local-only.txt"])
         assertEquals(100, store.snapshotValue["sec:a.txt"])
         assertEquals(200, store.snapshotValue["sec:b.txt"])
@@ -428,6 +435,7 @@ class ReadingBackupTest {
         )
         store.failNext = true
         assertFalse(repository.apply(plan))
+        assertFalse(repository.lastRollbackFailed)
         assertEquals(before, store.snapshotValue)
         assertEquals(2, store.commits)
     }
@@ -462,23 +470,6 @@ class ReadingBackupTest {
         store.failAll = true
         assertFalse(repository.apply(plan))
         assertTrue("rollback failure must be visible to the manager", repository.lastRollbackFailed)
-        assertEquals(before, store.snapshotValue)
-    }
-
-    @Test
-    fun successfulRollbackClearsFailureFlag() {
-        val source = backup(listOf(book("a.txt", 100, progress(1, 10))))
-        val parsed = parse(source)
-        val before = mutableMapOf<String, Any?>("ch:a.txt" to 7, "sec:a.txt" to 10, "sec_total" to 10)
-        val store = FakeStore(before)
-        val repository = ReadingBackupRepository(store)
-        val plan = ReadingBackupImporter.plan(
-            parsed, mapOf("a.txt" to LocalBookInfo("a.txt", "TXT", 1024L, "a".repeat(64), 10)),
-            setOf("a.txt"), emptyList(), now,
-        )
-        store.failNext = true
-        assertFalse(repository.apply(plan))
-        assertFalse(repository.lastRollbackFailed)
         assertEquals(before, store.snapshotValue)
     }
 

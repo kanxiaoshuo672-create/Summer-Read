@@ -21,6 +21,22 @@
 ./gradlew :phone:testDebugUnitTest
 ```
 
+普通 JVM 回归默认不执行性能基准。`PerformanceBaselineTest`、`ReadingPerformanceTest`、
+`ShelfPerformanceTest`、`TxtKernelBenchmarkTest`、`TxtStreamingPerformanceTest` 共 7 项
+由根项目显式排除；需要记录趋势时单独运行：
+
+```bash
+./gradlew testStandardDebugUnitTest -Pperformance --rerun-tasks
+```
+
+该任务只选择上述基准类并打开标准输出（`PERF` 行），数值仍只是 Host JVM 记录，
+不是目标手表指标。新增基准类时需同步 `build.gradle.kts` 的
+`performanceBenchmarkClasses` 清单；原 `TxtKernelOptimizationTest` 已按实际职责
+重命名为 `TxtStreamingRegressionTest`，是普通功能回归，不在该清单中。测试专用依赖中
+`kxml2` 只作为 JVM 测试运行期 XMLPull 实现，不进入正式依赖；`org.json` 和
+`kotlinx-coroutines-test` 仍为测试期直接依赖。`tests/lifecycle` 与 `tests/androidTest`
+同时明确绑定 java/kotlin 目录，避免测试源码落入未配置的默认目录。
+
 三类测试分别位于：
 
 - `tests/lifecycle`：根项目的主机测试。测试范围包括 TXT 编码和章节、EPUB 解析/CSS/导航/图片限制、布局和手势、阅读会话与统计、书架分组、备份格式/恢复事务/回滚、导入和 HTTPS 服务器逻辑等；

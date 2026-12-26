@@ -29,8 +29,8 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 
-/** 第二阶段：随机读取、超长章节、缓存协作、取消与关闭的回归。 */
-class TxtKernelOptimizationTest {
+/** 流式 TXT 普通 JVM 回归：随机读取、超长章节、缓存协作、取消与关闭；不属于性能基准。 */
+class TxtStreamingRegressionTest {
     @get:Rule val files = TemporaryFolder()
 
     @Test
@@ -660,6 +660,26 @@ class TxtKernelOptimizationTest {
         assertThrows(IllegalStateException::class.java) { book.chapter(1) }
         book.onReadingChapter(1)
         assertTrue(book.cachedKeys().isEmpty())
+    }
+
+    @Test
+    fun onReadingChapterPrefetchesBothNeighbors() {
+        val file = files.newFile("neighbor-prefetch.txt")
+        file.writeText(
+            "第一章\n甲\n第二章\n乙\n第三章\n丙\n第四章\n丁\n第五章\n戊\n",
+            Charsets.UTF_8,
+        )
+        StreamingTxtBook(
+            file,
+            TxtCacheConfig(maxEntries = 4, maxTotalBytes = 10_000L, maxChapterBytes = 5_000L, preloadRadius = 1),
+        ).use { book ->
+            book.onReadingChapter(2)
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(4)
+            while (!book.cachedKeys().containsAll(setOf(1, 3)) && System.nanoTime() < deadline) {
+                Thread.sleep(5)
+            }
+            assertTrue("应预加载前后邻章: ${book.cachedKeys()}", book.cachedKeys().containsAll(setOf(1, 3)))
+        }
     }
 
     @Test

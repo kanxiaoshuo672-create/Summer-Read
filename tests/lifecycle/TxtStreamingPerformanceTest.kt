@@ -9,6 +9,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.rules.TemporaryFolder
 
 /**
@@ -17,11 +18,12 @@ import org.junit.rules.TemporaryFolder
  * 这里只记录宿主 JVM 的打开/跳章耗时与 GC 后堆占用，不是手表真机结论。
  * 真机还需要用同一批 32 MiB 样本在目标设备复测。
  */
+@Category(PerformanceTest::class)
 class TxtStreamingPerformanceTest {
     @get:Rule val files = TemporaryFolder()
 
     @Test
-    fun largeTxtOpensWithoutKeepingWholeBook() {
+    fun largeTxtStreamsAndReopensConsistently() {
         val file = files.newFile("stream-32m.txt")
         writeLarge(file, 32 * 1024 * 1024)
 
