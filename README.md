@@ -8,8 +8,6 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 当前源码版本：手表端 **9.6.7**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
-**9.6.7 已发布**：[Release 页面](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/tag/9.6.7) · [下载标准 APK](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/download/9.6.7/summerread-9.6.7.apk)（1,602,693 字节，SHA-256 `f2014f2f2cb129fe1abefccf207df858c25d58e61b0dded0cf8bbc620a7c94c4`）。本版完善 EPUB 阅读引擎：正文链接与脚注、CSS 字体/间距/内边距、内嵌字体混淆与回退、表格与列表、静态 SVG；普通正文、章节标题和表格统一接入共享中文标点排版，并扩展排版与设备冒烟测试。签名不变，可直接覆盖安装，Summer Link 1.5 未变化。**风险提示**：本版未在真实手表上逐项人工验收，EPUB 排版、字体重载、SVG 与表格边界仍可能存在机型差异；真机冒烟测试已编译但当前无设备，未执行。建议升级前先通过应用内「数据备份」导出完整备份，首次启动后核对书签、进度、合集和统计记录。如需回退旧版本，请先确认备份可用；Android 通常不允许更低 versionCode 直接覆盖安装，卸载会清除本地数据。逐条变更见 [CHANGELOG.md](CHANGELOG.md)。
-
 ## 文档导航
 
 | 文档 | 内容 |
