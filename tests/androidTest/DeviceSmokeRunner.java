@@ -1,6 +1,9 @@
 package com.dsh.watchreader;
 
 import com.dsh.watchreader.epub.EpubBook;
+import com.dsh.watchreader.epub.EpubFootnote;
+import com.dsh.watchreader.epub.EpubLinkKind;
+import com.dsh.watchreader.epub.EpubLinkSpan;
 import com.dsh.watchreader.reading.TxtBook;
 import android.app.Activity;
 import android.app.Instrumentation;
@@ -87,6 +90,7 @@ public final class DeviceSmokeRunner extends Instrumentation {
             failures += smokeTxtEncodings(context, report);
             failures += smokeEpub(context, report);
             failures += smokeEpubStyles(context, report);
+            failures += smokeEpubRichContent(context, report);
             failures += smokeEpubLimits(context, report);
             failures += smokeBluetooth(context, report);
         } catch (Throwable error) {
@@ -182,6 +186,104 @@ public final class DeviceSmokeRunner extends Instrumentation {
             book.close();
         }
         failures += check(file.delete() || !file.exists(), "style cleanup", report);
+        return failures;
+    }
+
+    private static int smokeEpubRichContent(Context context, StringBuilder report) throws Exception {
+        File file = new File(context.getCacheDir(), "smoke-rich.epub");
+        Map<String, byte[]> entries = new LinkedHashMap<>();
+        entries.put("META-INF/container.xml",
+                ("<container><rootfiles><rootfile full-path=\"OPS/book.opf\"/></rootfiles></container>")
+                        .getBytes("UTF-8"));
+        entries.put("OPS/book.opf",
+                ("<package><manifest>" +
+                        "<item id=\"ch1\" href=\"ch1.xhtml\" media-type=\"application/xhtml+xml\"/>" +
+                        "<item id=\"ch2\" href=\"ch2.xhtml\" media-type=\"application/xhtml+xml\"/>" +
+                        "</manifest><spine><itemref idref=\"ch1\"/><itemref idref=\"ch2\"/>" +
+                        "</spine></package>").getBytes("UTF-8"));
+        entries.put("OPS/ch1.xhtml",
+                ("<html><head><style>" +
+                        "p { font-family: \"missing\", sans-serif; letter-spacing: 0.05em; white-space: pre-wrap; }" +
+                        "</style></head><body>" +
+                        "<p>正文 <a href=\"#target\">锚点</a> " +
+                        "<a href=\"#fn1\" epub:type=\"noteref\">[1]</a> " +
+                        "<a href=\"ch2.xhtml#target\">下一章</a> " +
+                        "<a href=\"https://example.com/page\">外部</a> " +
+                        "<a href=\"file:///sdcard/secret.txt\">本地</a></p>" +
+                        "<p id=\"target\">目标段落</p>" +
+                        "<ul><li>第一项</li><li><ul><li>嵌套项</li></ul></li></ul>" +
+                        "<table><tr><th>列A</th><th>列B</th></tr>" +
+                        "<tr><td>值1</td><td>值2</td></tr></table>" +
+                        "<svg viewBox=\"0 0 10 10\"><rect x=\"1\" y=\"1\" width=\"8\" height=\"8\" fill=\"red\"/></svg>" +
+                        "<aside id=\"fn1\" epub:type=\"footnote\"><p>脚注内容</p></aside>" +
+                        "<p>结尾</p></body></html>").getBytes("UTF-8"));
+        entries.put("OPS/ch2.xhtml",
+                "<html><body><h1 id=\"target\">第二章</h1></body></html>".getBytes("UTF-8"));
+        entries.put("OPS/icon.svg",
+                "<svg viewBox=\"0 0 10 10\"><circle cx=\"5\" cy=\"5\" r=\"4\" fill=\"blue\"/></svg>"
+                        .getBytes("UTF-8"));
+        entries.put("OPS/broken.svg", "<svg><path d=\"M0 0".getBytes("UTF-8"));
+        entries.put("OPS/huge.svg", new byte[600 * 1024]);
+        writeZip(file, entries);
+        int failures = 0;
+        EpubBook book = new EpubBook(file);
+        try {
+            Chapter chapter = book.chapter(0);
+            failures += check(chapter.error == null, "rich chapter no error", report);
+            int table = 0;
+            int listItems = 0;
+            int nestedItems = 0;
+            int inlineSvg = 0;
+            boolean footnoteInBody = false;
+            for (Block block : chapter.blocks) {
+                if (block.type == Block.TABLE) table++;
+                if (block.inlineSvg != null) inlineSvg++;
+                if (block.listMarker != null) {
+                    listItems++;
+                    if (block.listDepth >= 2) nestedItems++;
+                }
+                if (block.text != null && block.text.toString().contains("脚注内容")) {
+                    footnoteInBody = true;
+                }
+            }
+            failures += check(table == 1, "epub table block", report);
+            failures += check(listItems >= 2 && nestedItems >= 1, "epub nested list markers", report);
+            failures += check(inlineSvg == 1, "epub inline svg block", report);
+            failures += check(!footnoteInBody, "epub footnote excluded from body", report);
+            EpubFootnote footnote = chapter.footnotes.get("fn1");
+            failures += check(footnote != null && footnote.getContent().contains("脚注内容"),
+                    "epub footnote target collected", report);
+
+            int same = 0;
+            int cross = 0;
+            int external = 0;
+            int unsupported = 0;
+            int footnotes = 0;
+            boolean validRanges = true;
+            for (EpubLinkSpan link : chapter.links) {
+                EpubLinkKind kind = link.getKind();
+                if (kind == EpubLinkKind.SAME_CHAPTER) same++;
+                else if (kind == EpubLinkKind.INTERNAL) cross++;
+                else if (kind == EpubLinkKind.EXTERNAL) external++;
+                else if (kind == EpubLinkKind.UNSUPPORTED) unsupported++;
+                else if (kind == EpubLinkKind.FOOTNOTE) footnotes++;
+                if (link.getStart() < 0 || link.getEnd() <= link.getStart() || link.getEnd() > chapter.chars) {
+                    validRanges = false;
+                }
+            }
+            failures += check(same == 1 && footnotes == 1 && cross == 1,
+                    "epub same/cross/footnote links classified", report);
+            failures += check(external == 1 && unsupported == 1,
+                    "epub external and unsafe links classified", report);
+            failures += check(validRanges, "epub link ranges valid", report);
+            failures += check(book.chapter(1).error == null, "epub second chapter readable", report);
+            failures += check(book.image("OPS/icon.svg", 32) != null, "epub external svg decodes", report);
+            failures += check(book.image("OPS/broken.svg", 32) == null, "epub malformed svg degrades", report);
+            failures += check(book.image("OPS/huge.svg", 32) == null, "epub oversized svg rejected", report);
+        } finally {
+            book.close();
+        }
+        failures += check(file.delete() || !file.exists(), "rich epub cleanup", report);
         return failures;
     }
 

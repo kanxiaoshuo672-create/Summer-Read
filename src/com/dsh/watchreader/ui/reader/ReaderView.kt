@@ -20,10 +20,17 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.engine.ReaderChapterLayout
+import com.dsh.watchreader.epub.EpubBook
+import com.dsh.watchreader.epub.EpubFootnote
+import com.dsh.watchreader.epub.EpubLinkKind
+import com.dsh.watchreader.epub.EpubLinkSpan
 import com.dsh.watchreader.ui.Haptics
 import com.dsh.watchreader.viewmodel.NextBookState
 import com.dsh.watchreader.viewmodel.ReadingViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.sign
 /**
@@ -83,6 +90,8 @@ internal class ReaderView(
     private var pillDown = false
     private val uiHandler = Handler(Looper.getMainLooper())
     private var longPress: Runnable? = null
+    private var linkToken = 0
+    private var footnoteToken = 0
 
     // ------------------------------------------------------------------ 自动滚动与合集续读
     private var autoOnReturn = false
@@ -707,6 +716,13 @@ internal class ReaderView(
     }
 
     private fun tap(x: Float, y: Float) {
+        // Link hit-testing must happen before page/nav gestures so a small hyperlink
+        // does not also turn the page. Coordinates here are relative to the content.
+        val link = chapterLayout?.linkAt(x - padX, y - padTop + state.scrollY())
+        if (link != null) {
+            handleLink(link)
+            return
+        }
         val nav = navTargetAt(x, y)
         val action = ReaderGestureHandler.tap(
             state.layoutFailed(), chapterLayout != null, nav,
@@ -729,6 +745,126 @@ internal class ReaderView(
             ReaderGestureHandler.TapAction.PAGE_BACK -> pageStep(0f)
             else -> Unit
         }
+    }
+
+    private fun handleLink(link: EpubLinkSpan) {
+        when (link.kind) {
+            EpubLinkKind.EXTERNAL -> {
+                val href = link.href.trim()
+                val lower = href.lowercase(java.util.Locale.US)
+                if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
+                    host.showMessage("暂不支持此链接")
+                    return
+                }
+                stopAuto()
+                Haptics.click(context)
+                saveNow()
+                host.openUrl(href)
+            }
+            EpubLinkKind.FOOTNOTE -> openFootnote(link)
+            EpubLinkKind.SAME_CHAPTER, EpubLinkKind.INTERNAL -> openInternalLink(link)
+            else -> host.showMessage("暂不支持此链接")
+        }
+    }
+
+    private fun openInternalLink(link: EpubLinkSpan) {
+        val target = link.targetChapter
+        if (target !in 0 until book.chapterCount()) {
+            host.showMessage("链接目标不可用")
+            return
+        }
+        val fragment = link.targetFragment
+        if (target == chapterIndex() && fragment.isNullOrEmpty()) return
+        if (fragment.isNullOrEmpty()) {
+            stopAuto()
+            Haptics.click(context)
+            goToChapter(target, 0)
+            return
+        }
+        val epub = book as? EpubBook
+        if (epub == null) {
+            stopAuto()
+            Haptics.click(context)
+            goToChapter(target, 0)
+            return
+        }
+        stopAuto()
+        Haptics.click(context)
+        val returnChapter = chapterIndex()
+        val returnOffset = charOffset()
+        saveNow()
+        val token = ++linkToken
+        launchWhileAttached {
+            val resolved: Pair<Int, EpubFootnote?> = withContext(Dispatchers.IO) {
+                try {
+                    val chapter = epub.chapter(target)
+                    val note = chapter.footnotes[fragment]
+                    val offset = chapter.anchors[fragment] ?: 0
+                    Pair(offset, note)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Pair(0, null)
+                } catch (_: OutOfMemoryError) {
+                    Pair(0, null)
+                }
+            }
+            post {
+                if (token != linkToken || !host.isCurrent(this@ReaderView)) return@post
+                val note = resolved.second
+                if (note != null) {
+                    showFootnote(note, returnChapter, returnOffset)
+                } else {
+                    goToChapter(target, resolved.first)
+                }
+            }
+        }
+    }
+
+    private fun openFootnote(link: EpubLinkSpan) {
+        val target = link.targetChapter
+        val id = link.footnoteTarget
+        val epub = book as? EpubBook
+        if (epub == null || target !in 0 until book.chapterCount() || id.isNullOrEmpty()) {
+            host.showMessage("脚注内容不可用")
+            return
+        }
+        stopAuto()
+        Haptics.click(context)
+        val returnChapter = chapterIndex()
+        val returnOffset = charOffset()
+        saveNow()
+        val token = ++footnoteToken
+        launchWhileAttached {
+            val note = withContext(Dispatchers.IO) {
+                try {
+                    epub.chapter(target).footnotes[id]
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                } catch (_: OutOfMemoryError) {
+                    null
+                }
+            }
+            post {
+                if (token != footnoteToken || !host.isCurrent(this@ReaderView)) return@post
+                if (note == null) {
+                    host.showMessage("脚注内容不可用")
+                } else {
+                    showFootnote(note, returnChapter, returnOffset)
+                }
+            }
+        }
+    }
+
+    private fun showFootnote(note: EpubFootnote, returnChapter: Int, returnOffset: Int) {
+        host.setScreen(
+            ReaderFootnoteView(
+                host, this@ReaderView,
+                note.copy(returnChapter = returnChapter, returnOffset = returnOffset),
+            ),
+        )
     }
 
     private fun pageStep(y: Float) {

@@ -54,9 +54,16 @@ class EpubPackageParserTest {
         }
 
         val drm = zip(
-            mapOf(
-                "META-INF/encryption.xml" to "<encryption/>",
-                "META-INF/container.xml" to "<container/>",
+            linkedMapOf(
+                "META-INF/container.xml" to
+                    """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>""",
+                "book.opf" to
+                    """<package><manifest><item id="ch" href="ch.xhtml" media-type="application/xhtml+xml"/>""" +
+                    """</manifest><spine><itemref idref="ch"/></spine></package>""",
+                "META-INF/encryption.xml" to
+                    """<encryption><EncryptedData><EncryptionMethod""" +
+                    """ Algorithm="http://www.w3.org/2001/04/xmlenc#aes256-cbc"/>""" +
+                    """<CipherData><CipherReference URI="ch.xhtml"/></CipherData></EncryptedData></encryption>""",
             ),
         )
         EpubArchive(drm).use { archive ->
@@ -82,6 +89,37 @@ class EpubPackageParserTest {
         EpubArchive(malformedOpf).use { archive ->
             val error = assertThrows(IOException::class.java) { EpubPackageParser.parse(archive, malformedOpf) }
             assertEquals("OPF 解析失败", error.message)
+        }
+    }
+
+    @Test
+    fun fontObfuscationIsReadAsFontMetadataRatherThanDrm() {
+        val file = zip(
+            linkedMapOf(
+                "META-INF/container.xml" to
+                    """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>""",
+                "book.opf" to
+                    """<package unique-identifier="uid"><metadata>""" +
+                    """<dc:identifier id="uid">urn:uuid:01234567-89ab-cdef-0123-456789abcdef</dc:identifier>""" +
+                    """</metadata><manifest>""" +
+                    """<item id="ch" href="ch.xhtml" media-type="application/xhtml+xml"/>""" +
+                    """<item id="font" href="OPS/fonts/one.ttf" media-type="font/ttf"/>""" +
+                    """</manifest><spine><itemref idref="ch"/></spine></package>""",
+                "META-INF/encryption.xml" to
+                    """<encryption><EncryptedData><EncryptionMethod""" +
+                    """ Algorithm="http://www.idpf.org/2008/embedding"/>""" +
+                    """<CipherData><CipherReference URI="OPS/fonts/one.ttf"/></CipherData>""" +
+                    """</EncryptedData></encryption>""",
+            ),
+        )
+        EpubArchive(file).use { archive ->
+            val parsed = EpubPackageParser.parse(archive, file)
+            assertEquals("urn:uuid:01234567-89ab-cdef-0123-456789abcdef", parsed.uniqueIdentifier)
+            assertEquals(
+                EpubEncryptionKind.IDPF_FONT,
+                parsed.encryption.find("OPS/fonts/one.ttf")?.kind,
+            )
+            assertEquals(listOf("OPS/fonts/one.ttf"), parsed.fontItems.map { it.href })
         }
     }
 

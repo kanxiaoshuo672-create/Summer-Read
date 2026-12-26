@@ -34,6 +34,9 @@ internal object EpubCssParser {
         "font-weight", "font-style", "text-align", "text-indent",
         "margin-left", "margin-right", "margin-top", "margin-bottom",
         "font-size", "line-height", "text-decoration", "display",
+        "font-family", "vertical-align", "padding-left", "padding-right",
+        "padding-top", "padding-bottom", "letter-spacing", "word-spacing",
+        "white-space",
     )
 
     private val SPACE = Pattern.compile("\\s+")
@@ -52,6 +55,10 @@ internal object EpubCssParser {
     private val DISPLAY = Pattern.compile(
         "none|block|inline|inline-block|list-item|table|table-row|table-cell|table-caption|flex|grid",
     )
+    private val VERTICAL_ALIGN = Pattern.compile("baseline|sub|super|top|text-top|middle|bottom|text-bottom")
+    private val WHITE_SPACE = Pattern.compile("normal|nowrap|pre|pre-wrap|pre-line|break-spaces")
+    private val PADDING_LENGTH =
+        Pattern.compile("\\+?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:em|rem|px|pt|%)?")
 
     fun parse(
         source: String,
@@ -172,17 +179,25 @@ internal object EpubCssParser {
             val importantSuffix = IMPORTANT.matcher(value)
             val important = importantSuffix.find()
             if (important) value = value.substring(0, importantSuffix.start()).trimAscii()
-            if (property == "margin") {
+            if (property == "margin" || property == "padding") {
+                val prefix = if (property == "padding") "padding" else "margin"
+                if (value == "inherit" || value == "initial" || value == "unset") {
+                    result.add(CssDeclaration("$prefix-top", value, important))
+                    result.add(CssDeclaration("$prefix-right", value, important))
+                    result.add(CssDeclaration("$prefix-bottom", value, important))
+                    result.add(CssDeclaration("$prefix-left", value, important))
+                    continue
+                }
                 val parts = SPACE.split(value)
-                if (parts.size !in 1..4 || parts.any { !validValue("margin-top", it) }) continue
+                if (parts.size !in 1..4 || parts.any { !validValue("$prefix-top", it) }) continue
                 val top = parts[0]
                 val right = parts.getOrElse(1) { top }
                 val bottom = parts.getOrElse(2) { top }
                 val left = parts.getOrElse(3) { right }
-                result.add(CssDeclaration("margin-top", top, important))
-                result.add(CssDeclaration("margin-right", right, important))
-                result.add(CssDeclaration("margin-bottom", bottom, important))
-                result.add(CssDeclaration("margin-left", left, important))
+                result.add(CssDeclaration("$prefix-top", top, important))
+                result.add(CssDeclaration("$prefix-right", right, important))
+                result.add(CssDeclaration("$prefix-bottom", bottom, important))
+                result.add(CssDeclaration("$prefix-left", left, important))
             } else if (property in PROPERTIES && validValue(property, value)) {
                 result.add(CssDeclaration(property, value, important))
             }
@@ -202,8 +217,146 @@ internal object EpubCssParser {
                 LENGTH.matcher(value).matches() || ZERO.matcher(value).matches()
             "text-decoration" -> TEXT_DECORATION.matcher(value).matches()
             "display" -> DISPLAY.matcher(value).matches()
+            "font-family" -> validFontFamily(value)
+            "vertical-align" -> VERTICAL_ALIGN.matcher(value).matches() ||
+                LENGTH.matcher(value).matches() || ZERO.matcher(value).matches()
+            "padding-left", "padding-right", "padding-top", "padding-bottom" ->
+                PADDING_LENGTH.matcher(value).matches()
+            "letter-spacing", "word-spacing" -> value == "normal" ||
+                LENGTH.matcher(value).matches() || ZERO.matcher(value).matches()
+            "white-space" -> WHITE_SPACE.matcher(value).matches()
             else -> LENGTH.matcher(value).matches() || ZERO.matcher(value).matches()
         }
+    }
+
+    /**
+     * CSS family lists may contain quoted names, spaces and CJK characters. We keep
+     * the list as a normalized lookup key and only reject control/syntax characters;
+     * quoting and commas are preserved so later fallback selection remains possible.
+     */
+    private fun validFontFamily(value: String): Boolean {
+        if (value.isEmpty() || value.length > 512) return false
+        var quote = '\u0000'
+        var itemStart = 0
+        fun itemText(end: Int): String? {
+            val item = value.substring(itemStart, end).trimAscii()
+            if (item.isEmpty()) return null
+            val unquoted = if (item.length >= 2 &&
+                ((item.first() == '\'' && item.last() == '\'') || (item.first() == '"' && item.last() == '"'))
+            ) {
+                item.substring(1, item.length - 1).trimAscii()
+            } else {
+                item
+            }
+            return unquoted.takeIf { it.isNotEmpty() }
+        }
+        for (index in value.indices) {
+            val ch = value[index]
+            when {
+                quote != '\u0000' -> if (ch == quote) quote = '\u0000' else if (ch == '\n' || ch == '\r') return false
+                ch == '\'' || ch == '"' -> quote = ch
+                ch == ',' -> {
+                    if (itemText(index) == null) return false
+                    itemStart = index + 1
+                }
+                ch == ';' || ch == '{' || ch == '}' || ch == '<' || ch == '>' || ch == '\u0000' -> return false
+            }
+        }
+        return quote == '\u0000' && itemText(value.length) != null
+    }
+
+    /**
+     * Extracts @font-face rules without changing the main rule-list parser. A broken
+     * face is skipped locally; it must never discard the rest of the stylesheet.
+     */
+    fun fontFaces(source: String, baseDir: String): List<EpubFontFace> {
+        val css = stripComments(source)
+        val result = ArrayList<EpubFontFace>(2)
+        var search = 0
+        while (true) {
+            val at = css.indexOf("@font-face", search, ignoreCase = true)
+            if (at < 0) break
+            val before = if (at == 0) '\u0000' else css[at - 1]
+            if (before != '\u0000' && (before.isLetterOrDigit() || before == '-' || before == '_')) {
+                search = at + 11
+                continue
+            }
+            val open = css.indexOf('{', at + 11)
+            if (open < 0) break
+            var depth = 1
+            var end = open + 1
+            while (end < css.length && depth > 0) {
+                when (css[end++]) {
+                    '{' -> depth++
+                    '}' -> depth--
+                }
+            }
+            if (depth != 0) break
+            val body = css.substring(open + 1, end - 1)
+            var family = ""
+            var sources: List<String> = emptyList()
+            var weight = "400"
+            var style = "normal"
+            for (entry in body.split(';')) {
+                val colon = entry.indexOf(':')
+                if (colon < 0) continue
+                val property = entry.substring(0, colon).trimAscii().lowercase(Locale.US)
+                val value = entry.substring(colon + 1).trimAscii()
+                val lower = value.lowercase(Locale.US)
+                when (property) {
+                    "font-family" -> family = normalizeFontFamily(lower)
+                    "src" -> sources = fontSources(value, baseDir)
+                    "font-weight" -> {
+                        val numeric = lower.toIntOrNull()
+                        if (WEIGHT.matcher(lower).matches() || (numeric != null && numeric in 100..900)) {
+                            weight = lower
+                        }
+                    }
+                    "font-style" -> if (FONT_STYLE.matcher(lower).matches()) style = lower
+                }
+            }
+            if (family.isNotEmpty() && sources.isNotEmpty()) {
+                result.add(EpubFontFace(family, sources, weight, style))
+            }
+            search = end
+        }
+        return result
+    }
+
+    private fun normalizeFontFamily(value: String): String {
+        if (!validFontFamily(value)) return ""
+        val first = value.split(',').firstOrNull()?.trimAscii() ?: return ""
+        return if (first.length >= 2 &&
+            ((first.first() == '\'' && first.last() == '\'') || (first.first() == '"' && first.last() == '"'))
+        ) {
+            first.substring(1, first.length - 1).trimAscii()
+        } else {
+            first
+        }
+    }
+
+    /** Only archive-relative url() sources are accepted; network/data sources are ignored. */
+    private fun fontSources(value: String, baseDir: String): List<String> {
+        val sources = ArrayList<String>(2)
+        var index = 0
+        while (true) {
+            val start = value.indexOf("url(", index, ignoreCase = true)
+            if (start < 0) break
+            val close = value.indexOf(')', start + 4)
+            if (close < 0) break
+            var raw = value.substring(start + 4, close).trimAscii()
+            if (raw.length >= 2 &&
+                ((raw.first() == '\'' && raw.last() == '\'') || (raw.first() == '"' && raw.last() == '"'))
+            ) {
+                raw = raw.substring(1, raw.length - 1).trimAscii()
+            }
+            if (raw.isNotEmpty() && !raw.startsWith("//") && ':' !in raw && '\u0000' !in raw) {
+                val path = EpubPathResolver.resolve(baseDir, raw)
+                if (path.isNotEmpty() && path !in sources) sources.add(path)
+            }
+            index = close + 1
+        }
+        return sources
     }
 
     // Exactly Java's default \s token boundaries, without allocating a split array per match.

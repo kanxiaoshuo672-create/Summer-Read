@@ -47,14 +47,26 @@ internal object ReadingEngine {
             chars = source.chars
             weight = source.weight
             error = source.error
+            links.addAll(source.links)
+            footnotes.putAll(source.footnotes)
+            anchors.putAll(source.anchors)
             for (block in source.blocks) {
                 checkInterrupted()
                 blocks.add(block.copyForLayout().apply {
                     val path = image
-                    if (type == Block.IMAGE && path != null) {
-                        bitmap = if (book is EpubBook && imageBudget != null) {
-                            book.image(path, width, height * 2, imageBudget)
-                        } else book.image(path, width)
+                    if (type == Block.IMAGE) {
+                        bitmap = when {
+                            inlineSvg != null && book is EpubBook && imageBudget != null -> {
+                                book.inlineImage(
+                                    inlineSvg!!, svgBaseDir.orEmpty(), width, height * 2, imageBudget,
+                                )
+                            }
+                            path != null && book is EpubBook && imageBudget != null -> {
+                                book.image(path, width, height * 2, imageBudget)
+                            }
+                            path != null -> book.image(path, width)
+                            else -> null
+                        }
                     }
                 })
             }

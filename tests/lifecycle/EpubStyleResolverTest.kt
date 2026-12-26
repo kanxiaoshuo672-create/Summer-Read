@@ -125,6 +125,42 @@ class EpubStyleResolverTest {
     }
 
     @Test
+    fun newTypographyPropertiesFollowInheritanceRules() {
+        val body = node(
+            "body", null,
+            "style" to "font-family: 'Source Han Serif', serif; letter-spacing: 0.05em; " +
+                "word-spacing: 2px; white-space: pre-wrap; vertical-align: super; padding-left: 2em",
+        )
+        val paragraph = node("p", body)
+        val bodyStyle = EpubStyleResolver.computed(body, emptyMap(), emptyList())
+        val style = EpubStyleResolver.computed(paragraph, bodyStyle, emptyList())
+        assertEquals("'source han serif', serif", style["font-family"])
+        assertEquals("0.05em", style["letter-spacing"])
+        assertEquals("2px", style["word-spacing"])
+        assertEquals("pre-wrap", style["white-space"])
+        assertEquals("baseline", style["vertical-align"])
+        assertEquals("0", style["padding-left"])
+    }
+
+    @Test
+    fun paddingShorthandAndLonghandUseDeclarationOrder() {
+        val leadingLonghand = EpubStyleResolver.computed(
+            node("p", null, "style" to "padding-left: 2em; padding: 1em"),
+            emptyMap(),
+            emptyList(),
+        )
+        assertEquals("1em", leadingLonghand["padding-left"])
+        assertEquals("1em", leadingLonghand["padding-right"])
+        val trailingLonghand = EpubStyleResolver.computed(
+            node("p", null, "style" to "padding: 1em; padding-left: 2em"),
+            emptyMap(),
+            emptyList(),
+        )
+        assertEquals("2em", trailingLonghand["padding-left"])
+        assertEquals("1em", trailingLonghand["padding-top"])
+    }
+
+    @Test
     fun headingLevelIsOnlyH1ToH6() {
         assertEquals(1, EpubStyleResolver.headingLevel("h1"))
         assertEquals(6, EpubStyleResolver.headingLevel("h6"))

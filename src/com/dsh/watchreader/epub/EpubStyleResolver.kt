@@ -36,6 +36,15 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
     val lineHeight: String? get() = values[SLOT_LINE_HEIGHT]
     val textDecoration: String? get() = values[SLOT_TEXT_DECORATION]
     val display: String? get() = values[SLOT_DISPLAY]
+    val fontFamily: String? get() = values[SLOT_FONT_FAMILY]
+    val verticalAlign: String? get() = values[SLOT_VERTICAL_ALIGN]
+    val paddingLeft: String? get() = values[SLOT_PADDING_LEFT]
+    val paddingRight: String? get() = values[SLOT_PADDING_RIGHT]
+    val paddingTop: String? get() = values[SLOT_PADDING_TOP]
+    val paddingBottom: String? get() = values[SLOT_PADDING_BOTTOM]
+    val letterSpacing: String? get() = values[SLOT_LETTER_SPACING]
+    val wordSpacing: String? get() = values[SLOT_WORD_SPACING]
+    val whiteSpace: String? get() = values[SLOT_WHITE_SPACE]
 
     internal fun toMap(): Map<String, String?> {
         val map = LinkedHashMap<String, String?>(COUNT)
@@ -44,7 +53,7 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
     }
 
     companion object {
-        const val COUNT = 12
+        const val COUNT = 21
         const val SLOT_WEIGHT = 0
         const val SLOT_STYLE = 1
         const val SLOT_ALIGN = 2
@@ -57,6 +66,15 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
         const val SLOT_LINE_HEIGHT = 9
         const val SLOT_TEXT_DECORATION = 10
         const val SLOT_DISPLAY = 11
+        const val SLOT_FONT_FAMILY = 12
+        const val SLOT_VERTICAL_ALIGN = 13
+        const val SLOT_PADDING_LEFT = 14
+        const val SLOT_PADDING_RIGHT = 15
+        const val SLOT_PADDING_TOP = 16
+        const val SLOT_PADDING_BOTTOM = 17
+        const val SLOT_LETTER_SPACING = 18
+        const val SLOT_WORD_SPACING = 19
+        const val SLOT_WHITE_SPACE = 20
 
         fun indexOf(property: String): Int = when (property) {
             "font-weight" -> SLOT_WEIGHT
@@ -71,6 +89,15 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
             "line-height" -> SLOT_LINE_HEIGHT
             "text-decoration" -> SLOT_TEXT_DECORATION
             "display" -> SLOT_DISPLAY
+            "font-family" -> SLOT_FONT_FAMILY
+            "vertical-align" -> SLOT_VERTICAL_ALIGN
+            "padding-left" -> SLOT_PADDING_LEFT
+            "padding-right" -> SLOT_PADDING_RIGHT
+            "padding-top" -> SLOT_PADDING_TOP
+            "padding-bottom" -> SLOT_PADDING_BOTTOM
+            "letter-spacing" -> SLOT_LETTER_SPACING
+            "word-spacing" -> SLOT_WORD_SPACING
+            "white-space" -> SLOT_WHITE_SPACE
             else -> -1
         }
 
@@ -82,12 +109,19 @@ internal class ComputedStyle internal constructor(private val values: Array<Stri
             SLOT_LINE_HEIGHT -> "normal"
             SLOT_TEXT_DECORATION -> "none"
             SLOT_DISPLAY -> "inline"
+            SLOT_FONT_FAMILY -> ""
+            SLOT_VERTICAL_ALIGN -> "baseline"
+            SLOT_LETTER_SPACING -> "normal"
+            SLOT_WORD_SPACING -> "normal"
+            SLOT_WHITE_SPACE -> "normal"
             else -> "0"
         }
 
         fun inherited(slot: Int): Boolean = when (slot) {
-            SLOT_FONT_SIZE, SLOT_LINE_HEIGHT, SLOT_TEXT_DECORATION -> true
-            else -> slot <= SLOT_INDENT
+            SLOT_WEIGHT, SLOT_STYLE, SLOT_ALIGN, SLOT_INDENT,
+            SLOT_FONT_SIZE, SLOT_LINE_HEIGHT, SLOT_TEXT_DECORATION,
+            SLOT_FONT_FAMILY, SLOT_LETTER_SPACING, SLOT_WORD_SPACING, SLOT_WHITE_SPACE -> true
+            else -> false
         }
     }
 }

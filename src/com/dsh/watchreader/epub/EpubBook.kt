@@ -3,6 +3,7 @@ package com.dsh.watchreader.epub
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Chapter
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
@@ -46,9 +47,15 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
 
     private val archive = EpubArchive(file)
     private val images = EpubImageLoader(archive)
-    private val content = EpubContentParser(archive) { checkChapterInterrupted() }
+    private var fontLoader: EpubFontLoader? = null
+    private val content = EpubContentParser(
+        archive = archive,
+        onFontFace = { face -> fontLoader?.register(face) },
+        checkCancelled = { checkChapterInterrupted() },
+    )
     private val closed = AtomicBoolean(false)
     private val spine = mutableListOf<SpineItem>()
+    private val spineByHref = HashMap<String, Int>()
     private lateinit var packageInfo: EpubPackage
     private var title = stripExtension(file.name)
     private var author = ""
@@ -81,6 +88,16 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             title = parsed.title
             author = parsed.author
             for (href in parsed.spineHrefs) spine.add(SpineItem(href))
+            for (index in spine.indices) spineByHref[spine[index].href] = index
+            val fontCache = file.parentFile?.let { File(it, ".epub-font-cache") }
+            fontLoader = EpubFontLoader(
+                archive = archive,
+                encryption = parsed.encryption,
+                uniqueIdentifier = parsed.uniqueIdentifier,
+                cacheDirectory = fontCache,
+            ).apply {
+                for (item in parsed.fontItems) registerManifestFont(item.href, item.mediaType)
+            }
             parseToc()
             loadWeights()
             if (spine.isEmpty()) throw IOException("这本 EPUB 没有正文")
@@ -219,7 +236,13 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             try {
                 // 两遍流式解析：本章 XHTML 各打开一次，不把整棵树或整份文件读进堆。
                 val path = item.href
-                content.parse({ archive.openStream(path) }, EpubPathResolver.directory(path), chapter)
+                content.parse(
+                    { archive.openStream(path) },
+                    EpubPathResolver.directory(path),
+                    chapter,
+                    chapterIndex = clamped,
+                )
+                resolveLinks(chapter, clamped)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -233,6 +256,42 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         }
         checkChapterInterrupted()
         chapter
+    }
+
+    private fun resolveLinks(chapter: Chapter, chapterIndex: Int) {
+        if (chapter.links.isEmpty()) return
+        val item = spine.getOrNull(chapterIndex) ?: return
+        val baseDir = EpubPathResolver.directory(item.href)
+        val resolved = ArrayList<EpubLinkSpan>(chapter.links.size)
+        for (link in chapter.links) {
+            val target = EpubLinkResolver.classify(
+                href = link.href,
+                baseDir = baseDir,
+                currentHref = item.href,
+                currentChapter = chapterIndex,
+                spineByHref = spineByHref,
+                noteref = link.noteref,
+            )
+            var kind = target.kind
+            var footnoteTarget = target.footnoteTarget
+            if ((kind == EpubLinkKind.SAME_CHAPTER || kind == EpubLinkKind.INTERNAL) &&
+                target.targetFragment != null && target.targetChapter == chapterIndex &&
+                target.targetFragment in chapter.footnotes
+            ) {
+                kind = EpubLinkKind.FOOTNOTE
+                footnoteTarget = target.targetFragment
+            }
+            resolved.add(
+                link.copy(
+                    kind = kind,
+                    targetChapter = target.targetChapter,
+                    targetFragment = target.targetFragment,
+                    footnoteTarget = footnoteTarget,
+                ),
+            )
+        }
+        chapter.links.clear()
+        chapter.links.addAll(resolved)
     }
 
     /** 仅测试/诊断使用：统计真正进入解析的章节次数。 */
@@ -252,6 +311,37 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
                 null
             }
         }
+
+    /** Decodes an inline XHTML <svg>; failure becomes the normal image placeholder. */
+    internal fun inlineImage(
+        svgXml: String,
+        baseDir: String,
+        targetWidth: Int,
+        targetHeight: Int,
+        maxPixels: Int = MAX_IMAGE_PIXELS,
+    ): Bitmap? = withRead {
+        try {
+            images.decodeInlineSvg(svgXml, baseDir, targetWidth, targetHeight, maxPixels)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Null means the chapter should keep the reader's system font. */
+    internal fun fontTypeface(family: String?): Typeface? {
+        if (family.isNullOrBlank() || closed.get()) return null
+        return try {
+            withRead { fontLoader?.typeface(family) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        } catch (_: OutOfMemoryError) {
+            null
+        }
+    }
 
     override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int): Int {
         if (totalWeight <= 0L || spine.isEmpty()) return 0
@@ -308,6 +398,8 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             } finally {
                 content.clearCache()
                 images.clear()
+                fontLoader?.close()
+                fontLoader = null
             }
         } finally {
             write.unlock()

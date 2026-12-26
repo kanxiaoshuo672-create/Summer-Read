@@ -3,6 +3,10 @@ package com.dsh.watchreader.engine
 import com.dsh.watchreader.Block
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Chapter
+import com.dsh.watchreader.epub.EpubBook
+import com.dsh.watchreader.epub.EpubFontFamilySpan
+import com.dsh.watchreader.epub.EpubLinkSpan
+import android.graphics.Typeface
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -18,7 +22,7 @@ import java.util.Locale
 internal class ReaderChapterLayout(
     private val unit: Float,
     private val highlightColor: Int,
-    book: Book,
+    private val book: Book,
     chapter: Chapter,
     chapterIndex: Int,
     private val contentWidth: Int,
@@ -45,6 +49,7 @@ internal class ReaderChapterLayout(
     }
     private val tops = IntArray(blocks.size)
     private val charOffsets = IntArray(blocks.size)
+    private val links: List<EpubLinkSpan> = chapter.links
     @JvmField val totalHeight: Int
     val chapterChars = chapter.chars
 
@@ -59,7 +64,8 @@ internal class ReaderChapterLayout(
             charOffsets[i] = chars
             when (block.type) {
                 Block.TEXT, Block.HEADING -> {
-                    y += maxOf(0, Math.round(cssLength(block.marginTop, bodyPaint.textSize, contentWidth)))
+                    y += maxOf(0, Math.round(cssLength(block.marginTop, bodyPaint.textSize, contentWidth))) +
+                        maxOf(0, Math.round(cssLength(block.paddingTop, bodyPaint.textSize, contentWidth)))
                     val text = block.text!!
                     val layout = buildText(block, text, chars, checkCancelled)
                     block.layout = layout
@@ -70,6 +76,24 @@ internal class ReaderChapterLayout(
                     }
                     tops[i] = y
                     if (!block.notice) chars += text.length
+                }
+                Block.TABLE -> {
+                    y += maxOf(0, Math.round(cssLength(block.marginTop, bodyPaint.textSize, contentWidth))) +
+                        maxOf(0, Math.round(cssLength(block.paddingTop, bodyPaint.textSize, contentWidth)))
+                    val table = block.table
+                    if (table != null) {
+                        val tableLayout = EpubTableLayout.measure(
+                            table, bodyPaint, contentWidth, unit,
+                            maxOf(1.1f, lineSpacingPercent / 100f), checkCancelled,
+                        )
+                        block.tableLayout = tableLayout
+                        block.height = tableLayout.height
+                        tops[i] = y
+                        chars += table.plainText.length
+                    } else {
+                        block.height = 0
+                        tops[i] = y
+                    }
                 }
                 Block.IMAGE -> {
                     val bitmap = block.bitmap
@@ -85,19 +109,36 @@ internal class ReaderChapterLayout(
                 else -> block.height = Math.round(unit * 10f)
             }
             y += block.height + gap
-            if (block.type == Block.TEXT || block.type == Block.HEADING) {
-                y += maxOf(0, Math.round(cssLength(block.marginBottom, bodyPaint.textSize, contentWidth)))
+            if (block.type == Block.TEXT || block.type == Block.HEADING || block.type == Block.TABLE) {
+                y += maxOf(0, Math.round(cssLength(block.marginBottom, bodyPaint.textSize, contentWidth))) +
+                    maxOf(0, Math.round(cssLength(block.paddingBottom, bodyPaint.textSize, contentWidth)))
             }
         }
         totalHeight = y
     }
 
     private fun buildText(block: Block, source: CharSequence, blockOffset: Int, checkCancelled: () -> Unit): StaticLayout {
-        val paint = if (block.type == Block.HEADING) headingPaints[block.level.coerceIn(1, 6)] else bodyPaint
-        val left = maxOf(0, Math.round(cssLength(block.marginLeft, paint.textSize, contentWidth)))
-        val right = maxOf(0, Math.round(cssLength(block.marginRight, paint.textSize, contentWidth)))
+        val basePaint = if (block.type == Block.HEADING) headingPaints[block.level.coerceIn(1, 6)] else bodyPaint
+        val baseStyle = basePaint.typeface?.style ?: Typeface.NORMAL
+        val customFont = (book as? EpubBook)?.fontTypeface(block.fontFamily)
+        var paint = if (customFont == null) {
+            basePaint
+        } else {
+            try {
+                TextPaint(basePaint).apply { typeface = Typeface.create(customFont, baseStyle) }
+            } catch (_: Exception) {
+                basePaint
+            }
+        }
+        val listIndent = if (block.listMarker == null) 0 else {
+            Math.round(unit * 18f * block.listDepth.coerceAtLeast(1))
+        }
+        val left = maxOf(0, Math.round(cssLength(block.marginLeft, paint.textSize, contentWidth))) +
+            maxOf(0, Math.round(cssLength(block.paddingLeft, paint.textSize, contentWidth))) + listIndent
+        val right = maxOf(0, Math.round(cssLength(block.marginRight, paint.textSize, contentWidth))) +
+            maxOf(0, Math.round(cssLength(block.paddingRight, paint.textSize, contentWidth)))
         val width = maxOf(20, contentWidth - left - right)
-        block.drawLeft = maxOf(0, Math.round(cssLength(block.marginLeft, bodyPaint.textSize, contentWidth)))
+        block.drawLeft = left
         val text = SpannableStringBuilder(source)
         if (searchLength > 0) {
             val start = maxOf(0, searchOffset - blockOffset)
@@ -125,6 +166,16 @@ internal class ReaderChapterLayout(
                 text.setSpan(LeadingMarginSpan.Standard(indent, 0), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
+        applyLinkSpans(text, blockOffset)
+        resolveFamilySpans(text)
+        val letterSpacing = cssLetterSpacing(block.letterSpacing, paint.textSize)
+        val wordSpacing = cssWordSpacing(block.wordSpacing, paint.textSize)
+        if (letterSpacing != null || wordSpacing != null) {
+            val adjusted = TextPaint(paint)
+            if (letterSpacing != null) adjusted.letterSpacing = letterSpacing
+            if (wordSpacing != null) adjusted.wordSpacing = wordSpacing
+            paint = adjusted
+        }
         val typographyIndent = maxOf(0, Math.round(cssLength(block.textIndent, paint.textSize, width)))
         val styled = ChineseTypography.apply(text, paint, maxOf(1, width - typographyIndent), checkCancelled)
         checkCancelled()
@@ -146,6 +197,36 @@ internal class ReaderChapterLayout(
             builder.setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
         }
         return builder.build()
+    }
+
+    private fun applyLinkSpans(text: SpannableStringBuilder, blockOffset: Int) {
+        if (links.isEmpty() || text.isEmpty()) return
+        val blockEnd = blockOffset + text.length
+        for (link in links) {
+            if (link.end <= blockOffset) continue
+            if (link.start >= blockEnd) break
+            val start = maxOf(0, link.start - blockOffset)
+            val end = minOf(text.length, link.end - blockOffset)
+            if (start < end) {
+                text.setSpan(UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+    }
+
+    private fun resolveFamilySpans(text: SpannableStringBuilder) {
+        if (text.isEmpty()) return
+        val spans = text.getSpans(0, text.length, EpubFontFamilySpan::class.java)
+        for (span in spans) {
+            val start = text.getSpanStart(span)
+            val end = text.getSpanEnd(span)
+            val flags = text.getSpanFlags(span)
+            text.removeSpan(span)
+            if (start < 0 || end <= start) continue
+            val face = (book as? EpubBook)?.fontTypeface(span.family)
+            if (face != null) {
+                text.setSpan(EpubFontFamilySpan(span.family, face), start, end, flags)
+            }
+        }
     }
 
     /** CSS font-size → RelativeSizeSpan 比例；用户字号仍是基准，书籍只能相对缩放。 */
@@ -194,6 +275,51 @@ internal class ReaderChapterLayout(
             1f
         }
         return if (multiplier.isFinite()) multiplier.coerceIn(1f, 2.8f) else 1f
+    }
+
+    /** CSS letter-spacing is a Paint.em ratio; unsupported lengths safely fall back. */
+    private fun cssLetterSpacing(value: String?, fontSize: Float): Float? {
+        if (value == null || fontSize <= 0f) return null
+        val raw = cssRelativeLength(value, fontSize) ?: return null
+        return (raw / fontSize).takeIf { it.isFinite() }?.coerceIn(-.2f, 1.2f)
+    }
+
+    /** Android word spacing is in pixels. */
+    private fun cssWordSpacing(value: String?, fontSize: Float): Float? {
+        if (value == null || fontSize <= 0f) return null
+        val raw = cssRelativeLength(value, fontSize) ?: return null
+        return raw.takeIf { it.isFinite() }?.coerceIn(-.5f * fontSize, fontSize * 4f)
+    }
+
+    private fun cssRelativeLength(value: String?, fontSize: Float): Float? {
+        if (value == null) return null
+        var text = value.trim { it <= ' ' }.lowercase(Locale.US)
+        if (text == "normal") return null
+        return try {
+            val multiplier = when {
+                text.endsWith("rem") -> {
+                    text = text.dropLast(3)
+                    bodyPaint.textSize
+                }
+                text.endsWith("em") -> {
+                    text = text.dropLast(2)
+                    fontSize
+                }
+                text.endsWith("px") -> {
+                    text = text.dropLast(2)
+                    unit
+                }
+                text.endsWith("pt") -> {
+                    text = text.dropLast(2)
+                    unit * 4f / 3f
+                }
+                else -> return null
+            }
+            val result = text.toFloat() * multiplier
+            if (result.isFinite()) result else null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     /** Resolves EPUB CSS lengths against the reader font and viewport. */
@@ -266,6 +392,31 @@ internal class ReaderChapterLayout(
             offset += layout.getLineStart(layout.getLineForVertical(local))
         }
         return offset
+    }
+
+    /** Horizontal hit-test offset; table/binary blocks map to their starting char. */
+    fun charOffsetAt(x: Float, y: Float): Int {
+        if (blocks.isEmpty()) return 0
+        val index = findFirst(y)
+        val block = blocks[index]
+        var offset = charOffsets[index]
+        val layout = block.layout
+        if ((block.type == Block.TEXT || block.type == Block.HEADING) && layout != null && layout.height > 0) {
+            val localY = (y - tops[index]).toInt().coerceIn(0, layout.height - 1)
+            val line = layout.getLineForVertical(localY)
+            val localX = x - block.drawLeft
+            offset += layout.getOffsetForHorizontal(line, localX)
+        }
+        return offset
+    }
+
+    fun linkAt(x: Float, y: Float): EpubLinkSpan? {
+        if (links.isEmpty() || y < 0f || y > totalHeight) return null
+        val index = findFirst(y)
+        val block = blocks[index]
+        if (y < tops[index] || y > tops[index] + block.height) return null
+        val offset = charOffsetAt(x, y)
+        return links.firstOrNull { it.contains(offset) }
     }
 
     fun topForOffset(offset: Int): Float {

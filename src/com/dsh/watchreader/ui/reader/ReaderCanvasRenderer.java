@@ -10,6 +10,7 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.text.TextPaint;
 
+import com.dsh.watchreader.engine.EpubTableLayout;
 import com.dsh.watchreader.engine.ReaderChapterLayout;
 
 import java.util.List;
@@ -20,6 +21,9 @@ final class ReaderCanvasRenderer {
     private final Path imageClipPath = new Path();
     private final Paint edgeFade = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint imageBackground = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tableFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint tableBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF cellRect = new RectF();
 
     // 上下渐隐的 Shader 按颜色复用：滚动时颜色只在边界附近变化，其余帧直接命中缓存。
     private LinearGradient topShader;
@@ -52,6 +56,38 @@ final class ReaderCanvasRenderer {
                     canvas.translate(padX + block.drawLeft, y);
                     block.layout.draw(canvas);
                     canvas.restore();
+                    if (block.listMarker != null) {
+                        label.setTextSize(11f * unit);
+                        label.setTypeface(Ui.BODY_FACE);
+                        label.setColor(colors[Ui.C_ON_SURFACE]);
+                        String marker = block.listMarker;
+                        float right = padX + block.drawLeft - 4f * unit;
+                        float baseline = y + block.layout.getLineBaseline(0);
+                        canvas.drawText(marker, right - label.measureText(marker), baseline, label);
+                    }
+                }
+            } else if (block.type == Block.TABLE) {
+                EpubTableLayout table = block.tableLayout;
+                if (table != null) {
+                    tableBorder.setStyle(Paint.Style.STROKE);
+                    tableBorder.setStrokeWidth(Math.max(1f, unit));
+                    tableBorder.setColor(Ui.withAlpha(colors[Ui.C_OUTLINE], 130));
+                    for (EpubTableLayout.Cell cell : table.getCells()) {
+                        if (cell.getHeight() <= 0) continue;
+                        cellRect.set(
+                                padX + cell.getX(), y + cell.getY(),
+                                padX + cell.getX() + cell.getWidth(), y + cell.getY() + cell.getHeight()
+                        );
+                        if (cell.getHeader()) {
+                            tableFill.setColor(colors[Ui.C_SURFACE_LOW]);
+                            canvas.drawRect(cellRect, tableFill);
+                        }
+                        canvas.drawRect(cellRect, tableBorder);
+                        canvas.save();
+                        canvas.translate(cellRect.left + cell.getPaddingX(), cellRect.top + cell.getPaddingY());
+                        cell.getLayout().draw(canvas);
+                        canvas.restore();
+                    }
                 }
             } else if (block.type == Block.IMAGE) {
                 blockRect.set(padX, y, padX + contentW, y + block.height);

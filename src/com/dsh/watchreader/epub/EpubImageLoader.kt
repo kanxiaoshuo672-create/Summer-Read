@@ -5,6 +5,8 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import com.dsh.watchreader.diagnostics.AppLog
 import com.dsh.watchreader.reading.SingleFlight
+import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.CancellationException
 
 /**
@@ -36,7 +38,37 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
         // callers asking for the same key share the first decode through SingleFlight.
         return inFlight.run(key) {
             synchronized(this) { cache().get(key) }?.let { return@run it }
-            decodeAndCache(key)
+            if (key.path.endsWith(".svg", ignoreCase = true)) {
+                decodeAndCache(key) {
+                    EpubSvgRenderer.render(archive, key.path, key.width, key.height, key.maxPixels)
+                }
+            } else {
+                decodeAndCache(key) { decodeRaster(key) }
+            }
+        }
+    }
+
+    /** Inline SVG uses a content hash so two chapters with the same XML share one bitmap. */
+    fun decodeInlineSvg(
+        svgXml: String,
+        baseDir: String,
+        width: Int,
+        height: Int,
+        maxPixels: Int,
+    ): Bitmap? {
+        if (svgXml.isEmpty()) return null
+        val key = ImageKey(
+            "inline-svg:$baseDir:${contentHash(svgXml)}",
+            width.coerceAtLeast(1),
+            height.coerceAtLeast(1),
+            maxPixels,
+        )
+        synchronized(this) { cache().get(key) }?.let { return it }
+        return inFlight.run(key) {
+            synchronized(this) { cache().get(key) }?.let { return@run it }
+            decodeAndCache(key) {
+                EpubSvgRenderer.renderInline(svgXml, key.width, key.height, key.maxPixels)
+            }
         }
     }
 
@@ -45,20 +77,35 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
      * and a missing image becomes a placeholder instead of killing the reader.
      */
     @Synchronized
-    private fun decodeAndCache(key: ImageKey): Bitmap? {
+    private fun decodeAndCache(key: ImageKey, loader: () -> Bitmap?): Bitmap? {
         val bitmap = ImageDecodeSafety.run(TAG) {
-            val size = archive.size(key.path)
-            val decoded = if (size in 1..MAX_BUFFERED_IMAGE_BYTES) {
-                decodeFromBytes(key)
-            } else {
-                decodeFromStream(key)
-            }
+            val decoded = loader()
             checkInterrupted()
             if (decoded != null && decoded.allocationByteCount <= IMAGE_CACHE_BYTES) cache().put(key, decoded)
             decoded
         }
         if (bitmap == null) evictAll()
         return bitmap
+    }
+
+    private fun decodeRaster(key: ImageKey): Bitmap? {
+        val size = archive.size(key.path)
+        return if (size in 1..MAX_BUFFERED_IMAGE_BYTES) {
+            decodeFromBytes(key)
+        } else {
+            decodeFromStream(key)
+        }
+    }
+
+    private fun contentHash(value: String): String {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
+            buildString(digest.size * 2) {
+                for (byte in digest) append(String.format(Locale.US, "%02x", byte.toInt() and 0xff))
+            }
+        } catch (_: Exception) {
+            value.hashCode().toString()
+        }
     }
 
     private fun decodeFromBytes(key: ImageKey): Bitmap? {

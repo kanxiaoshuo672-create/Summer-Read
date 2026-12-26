@@ -114,6 +114,66 @@ class EpubCssParserTest {
     }
 
 
+    @Test fun parsesNewTypographyAndPaddingProperties() {
+        val declarations = EpubCssParser.declarations(
+            "font-family: 'Source Han Serif', serif; vertical-align: super; " +
+                "padding: 1em 2em; letter-spacing: 0.05em; word-spacing: 2px; white-space: pre-wrap",
+        )
+        val byName = declarations.associateBy { it.property }
+        assertEquals("'source han serif', serif", byName.getValue("font-family").value)
+        assertEquals("super", byName.getValue("vertical-align").value)
+        assertEquals("0.05em", byName.getValue("letter-spacing").value)
+        assertEquals("2px", byName.getValue("word-spacing").value)
+        assertEquals("pre-wrap", byName.getValue("white-space").value)
+        assertEquals("1em", byName.getValue("padding-top").value)
+        assertEquals("2em", byName.getValue("padding-right").value)
+        assertEquals("1em", byName.getValue("padding-bottom").value)
+        assertEquals("2em", byName.getValue("padding-left").value)
+    }
+
+    @Test fun invalidNewDeclarationsDegradeLocally() {
+        val declarations = EpubCssParser.declarations(
+            "padding: -1em; padding-left: 2em; vertical-align: sideways; " +
+                "letter-spacing: 1px; white-space: normal; " +
+                "font-family: ; word-spacing: nope; text-indent: 1em",
+        )
+        assertEquals(
+            listOf("padding-left", "letter-spacing", "white-space", "text-indent"),
+            declarations.map { it.property },
+        )
+        assertEquals("2em", byName(declarations, "padding-left").value)
+    }
+
+    @Test fun paddingShorthandOrderMatchesCssCascade() {
+        assertTrue(EpubCssParser.validValue("padding-top", "0"))
+        assertFalse(EpubCssParser.validValue("padding-top", "-1em"))
+        assertEquals("2em", byName(EpubCssParser.declarations("padding: 1em; padding-left: 2em"), "padding-left").value)
+        assertEquals("1em", byName(EpubCssParser.declarations("padding-left: 2em; padding: 1em"), "padding-left").value)
+    }
+
+    @Test fun parsesFontFaceSourcesWithoutFetchingThem() {
+        val faces = EpubCssParser.fontFaces(
+            """
+            @font-face {
+              font-family: "Source Han Serif";
+              font-weight: 700;
+              font-style: normal;
+              src: url("../fonts/SourceHan.otf") format("opentype"),
+                   url("https://example.com/remote.woff2") format("woff2");
+            }
+            p { font-family: "Source Han Serif"; }
+            """.trimIndent(),
+            "OPS/text",
+        )
+        assertEquals(1, faces.size)
+        assertEquals("source han serif", faces.single().family)
+        assertEquals(listOf("OPS/fonts/SourceHan.otf"), faces.single().sources)
+        assertEquals("700", faces.single().weight)
+    }
+
+    private fun byName(declarations: List<CssDeclaration>, name: String): CssDeclaration =
+        declarations.last { it.property == name }
+
     @Test fun multipleStyleBlocksShareTheChapterBudget() {
         val archiveFile = files.newFile("archive.epub")
         ZipOutputStream(archiveFile.outputStream()).use { zip -> }

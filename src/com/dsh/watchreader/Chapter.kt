@@ -1,5 +1,8 @@
 package com.dsh.watchreader
 
+import com.dsh.watchreader.epub.EpubFootnote
+import com.dsh.watchreader.epub.EpubLinkSpan
+
 /** 一章：标题 + 若干块。chars 用于章内定位，weight 用于整书进度估算。 */
 open class Chapter {
     @JvmField var title: String? = ""
@@ -16,4 +19,10 @@ open class Chapter {
 
     /** EPUB 内部锚点：XHTML id → 本章 UTF-16 字符偏移；仅内部目录跳转使用。 */
     internal val anchors: HashMap<String, Int> = HashMap()
+
+    /** 正文超链接；解析时先保留原始 href，EpubBook 在章节坐标确定后分类。 */
+    @JvmField internal val links: ArrayList<EpubLinkSpan> = ArrayList()
+
+    /** 本章脚注目标：id → 内容。脚注正文不进入 blocks/chars。 */
+    @JvmField internal val footnotes: HashMap<String, EpubFootnote> = HashMap()
 }

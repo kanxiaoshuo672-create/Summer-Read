@@ -25,6 +25,25 @@ class EpubTextCounterTest {
     }
 
     @Test
+    fun skipsFootnoteTargetsButStillCountsNoterefMarkers() {
+        val html = """
+            <html><body>
+              <p>正文<a href="#fn1" epub:type="noteref">1</a>继续</p>
+              <aside id="fn1" epub:type="footnote"><p>脚注内容</p></aside>
+              <p>结束</p>
+            </body></html>
+        """.trimIndent()
+        val count = EpubTextCounter.count(ByteArrayInputStream(html.toByteArray(Charsets.UTF_8)))
+        assertEquals(7L, count)
+    }
+
+    @Test
+    fun skipsInlineSvgTextSoItMatchesTheChapterParser() {
+        val html = "<html><body><p>前</p><svg><text>inside</text></svg><p>后</p></body></html>"
+        assertEquals(2L, EpubTextCounter.count(ByteArrayInputStream(html.toByteArray(Charsets.UTF_8))))
+    }
+
+    @Test
     fun cancellationIsPropagated() {
         val calls = AtomicInteger()
         val html = "<html><body><p>text</p></body></html>"
