@@ -82,13 +82,13 @@ flowchart TB
 2. 若恢复需要人工处理，保留现场，不让阅读会话结算覆盖待恢复数据；
 3. 否则同步书籍身份、迁移旧统计，并结算崩溃遗留的阅读计时日志。
 
-`MainActivity` 实现 `ScreenHost`，只向页面暴露导航、设置、仓储接口和系统动作，不把整个 Activity 传给页面。`AppNavigator` 负责创建/清理 `Screen`、打开阅读器和恢复 Activity 被重建前的页面。
+`MainActivity` 实现 `ScreenHost`，只向页面暴露导航、设置、仓储接口和系统动作，不把整个 Activity 传给页面。`AppNavigator` 负责创建/清理 `Screen`、打开阅读器和恢复 Activity 被重建前的页面。蓝牙监听、权限与接收后刷新由 `BtActivityCoordinator` 成对管理；备份/恢复文件选择与结果分发由 `BackupDocumentPicker` 处理，Activity 只保留入口和页面生命周期。
 
 ### 手表端页面
 
 - `ui/` 和 `ui/reader/` 是 Canvas 页面及阅读菜单，使用 Material Components 的按钮/输入控件。
 - `navigation/` 只处理页面切换、阅读器视图释放和页面快照恢复。
-- `viewmodel/` 连接 UI 与 Repository；阅读内容的搜索和字数统计复用当前阅读器的 `BookLease`，不再独立打开书籍。
+- `viewmodel/` 连接 UI 与 Repository；阅读内容的搜索和字数统计复用当前阅读器的 `BookLease`，不再独立打开书籍。书架加载、排序/分组组装和后台字数补齐分别由 `ShelfCatalogLoader`、`ShelfWordCountLoader` 承担，ViewModel 只保留取消、generation 校验、发布和页面状态。
 - `import/` 处理导入页面、系统文件选择器、外部分享 Intent、HTTPS 传书以及旧版 JSON 阅读数据路由。
 - `bt/` 处理蓝牙页面、通知、前台服务和接收后的 `WatchPublish`。
 
@@ -105,13 +105,14 @@ flowchart TB
 
 ### 持久化
 
-- **偏好文件**：`ReaderStores` 组合进度、统计、书签、设置、书架、合集、书籍身份和会话 Store；它们共享同一个 `PreferenceAccess` 锁。`AuxiliaryStores` 另外管理字数统计和书架视图偏好。
+- **偏好文件**：`ReaderStores` 组合进度、统计、书签、设置、书架、合集、书籍身份和会话 Store；它们共享同一个 `PreferenceAccess` 锁。`AuxiliaryStores` 另外管理字数统计和书架视图偏好。`ReadingStatisticsStore` 仍是唯一写入与协调入口，只读查询、旧版迁移、备份/恢复转换分别由 `ReadingStatisticsQuery`、`ReadingStatisticsMigration`、`ReadingStatisticsBackupAdapter` 实现，键协议和备份格式不变。
+- **仓库**：`CatalogRepository`、`ReadingProgressRepository`、`BookmarkRepository`、`ReadingCollectionRepository`、`ReadingStatsRepository`、`BookImportRepository`、`ShelfPreferencesRepository` 独立成文件；`ShelfBook`/`ReadingProgress` 模型独立。书籍文件操作提供 `*Suspend` 协程入口，页面/ViewModel 不再调用同步书籍接口；同步入口只保留给已确认不在主线程的旧调用方。
 - **书籍文件**：`BookFiles` 使用应用专属外部文件目录下的 `books/`。导入、网页上传、蓝牙接收和备份恢复最后都通过 `BookFileCoordinator` 在同一锁下发布，避免同名书被并发覆盖。
 - **会话与身份**：`ReaderSessionCoordinator` 把阅读时长写入统计/会话 Store，并在跨日、暂停和销毁时结算；`BookIdentityStore` 把统计身份与展示文件名分开。备份和 ReaderRepository 都能读取这些稳定存储原语。
 
 ### 备份
 
-`ReadingBackupManager` 是统一门面，按职责委托给旧版 JSON 协调器、全量导出协调器、全量恢复协调器、校验服务、事务和启动恢复日志。`BackupCategory` 定义五类数据及其 ZIP 路径；`BackupSnapshotCoordinator` 从一次偏好快照和一次书籍扫描建立快照；`FullBackupTransaction` 负责写入、验证和回滚。
+`ReadingBackupManager` 是统一门面，按职责委托给旧版 JSON 协调器、全量导出协调器、全量恢复协调器、校验服务、事务和启动恢复日志。`BackupCategory` 定义五类数据及其 ZIP 路径；`BackupSnapshotCoordinator` 从一次偏好快照和一次书籍扫描建立快照；`FullBackupTransaction` 负责写入、验证和回滚。`BackupWorkflow`（`usecase/`）负责把备份/恢复调用和 Summer Link 发送前检查串起来；`BackupViewModel` 只维护阶段、进度、错误和待确认准备状态。
 
 备份模块允许依赖 `data.preferences` 的稳定存储原语来读写设置、进度、书签、书架和统计，但不应反向依赖 Repository 或 UI，也不直接依赖书籍文件的具体实现。具体规则见[模块依赖](module-dependencies.md)。
 
@@ -119,9 +120,9 @@ flowchart TB
 
 `btcore` 被手表端和 Summer Link 各自以独立进程加载，每个进程持有自己的 `BtEngine` 单例：
 
-- `BtEngine` 聚合扫描、监听、连接状态、任务和监听器；
+- `BtEngine` 聚合扫描、监听、连接状态、任务和监听器；设备发现目录与合并规则在 `BtDeviceDirectory`，自动重连的纯策略在 `BtReconnectPolicy`；
 - `LinkManager` / `ConnectionCoordinator` 管理传输通道、候选连接、重连和读线程；
-- `HandshakeManager` 进行 `HELLO` 互验、身份可信等级判断和安全会话建立；
+- `HandshakeManager` 进行 `HELLO` 互验、身份可信等级判断和安全会话建立；协议版本统一由 `BtProtocolVersion` 判定，手机端和手表端共用同一套 `btcore` 实现；
 - `PeerAuth`、`SecureHandshake`、`SecureSession` 实现长期身份、临时 ECDH、HKDF 和加密帧；
 - `FileTransferManager` 组合发送、接收、ACK 窗口、任务存储、文件发布和恢复规则；
 - `LinkTransport` 提供 L2CAP、GATT 和经典 RFCOMM 三种字节流适配。

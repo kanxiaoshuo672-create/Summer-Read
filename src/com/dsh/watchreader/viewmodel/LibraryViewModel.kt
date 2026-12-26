@@ -16,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
@@ -82,21 +81,8 @@ internal class LibraryViewModel(
     private var refreshJob: Job? = null
     private var refreshGeneration = 0L
     private var lastRefreshStartedMs = 0L
-
-    private data class LoadTimings(
-        val catalogMs: Long,
-        val directoryMs: Long,
-        val metadataMs: Long,
-        val wordCountMs: Long,
-        val orderMs: Long,
-        val groupMs: Long,
-        val totalMs: Long,
-    )
-
-    private data class LoadedShelf(
-        val snapshot: LibrarySnapshot,
-        val timings: LoadTimings,
-    )
+    private val catalogLoader = ShelfCatalogLoader(catalog, shelf, stats, collections)
+    private val wordCountLoader = ShelfWordCountLoader(catalog)
 
     /**
      * 书架数据和字数缓存都走 IO 线程；有缓存时先把缓存状态交给 UI，再异步校验。
@@ -123,7 +109,7 @@ internal class LibraryViewModel(
         refreshJob = viewModelScope.launch {
             val started = System.nanoTime()
             val loaded = try {
-                withContext(Dispatchers.IO) { loadSnapshot(sort) }
+                withContext(Dispatchers.IO) { catalogLoader.load(sort) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -140,50 +126,7 @@ internal class LibraryViewModel(
         }
     }
 
-    private fun loadSnapshot(sort: SortSettings): LoadedShelf {
-        val totalStarted = System.nanoTime()
-        val catalogStarted = System.nanoTime()
-        val data = catalog.shelfSnapshot()
-        val catalogMs = elapsedMs(catalogStarted)
-
-        val orderStarted = System.nanoTime()
-        val order = shelf.shelfOrder
-        val all = orderShelfBooks(data.books, order, sort.recentBook, if (sort.enabled) sort.mode else null)
-        val present = all.mapTo(linkedSetOf()) { it.name }
-        val known = order.toHashSet()
-        val updatedOrder = order.filter { it in present } + present.filter { it !in known }
-        if (updatedOrder != order) shelf.shelfOrder = updatedOrder
-        val orderMs = elapsedMs(orderStarted)
-
-        val groupStarted = System.nanoTime()
-        val collectionSnapshot = collections.snapshot()
-        val groups = BookGrouping.group(all, collectionSnapshot.collections, collectionSnapshot.autoIgnored)
-        val totalSeconds = stats.totalSeconds()
-        val groupMs = elapsedMs(groupStarted)
-        return LoadedShelf(
-            snapshot = LibrarySnapshot(
-                all = all,
-                groups = groups,
-                wordCounts = data.wordCounts,
-                totalSeconds = totalSeconds,
-                collectionCount = groups.count { it.foldable },
-                collections = collectionSnapshot.collections,
-                autoIgnored = collectionSnapshot.autoIgnored,
-                loadedAtMs = System.currentTimeMillis(),
-            ),
-            timings = LoadTimings(
-                catalogMs = catalogMs,
-                directoryMs = data.directoryMs,
-                metadataMs = data.metadataMs,
-                wordCountMs = data.wordCountMs,
-                orderMs = orderMs,
-                groupMs = groupMs,
-                totalMs = elapsedMs(totalStarted),
-            ),
-        )
-    }
-
-    private fun publish(loaded: LoadedShelf, started: Long) {
+    private fun publish(loaded: ShelfCatalogLoader.Result, started: Long) {
         val snapshot = loaded.snapshot
         val current = mutableState.value
         val query = shelf.shelfQuery
@@ -220,43 +163,24 @@ internal class LibraryViewModel(
         }
     }
 
-    /** 先在后台补齐未统计过的书；每本限时，避免大 EPUB 卡住。 */
+    /** 先在后台补齐未统计过的书；加载器的批次回调再按 allNames 校验并发布。 */
     private fun loadMissingWordCounts(books: List<ShelfBook>, known: Set<String>) {
         wordCountJob?.cancel()
-        val missing = books.filter { it.name !in known }
+        val missing = books.filter { it.name !in known }.map { it.name }
         if (missing.isEmpty()) return
         wordCountJob = viewModelScope.launch {
-            val batch = HashMap<String, Long>(WORD_COUNT_BATCH)
-            try {
-                for (book in missing) {
-                    val counted = try {
-                        withTimeoutOrNull(WORD_COUNT_TIMEOUT_MS) {
-                            runInterruptible(Dispatchers.IO) { catalog.countWords(book.name) }
-                        }
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (_: Exception) {
-                        null
-                    }
-                    if (counted == null) continue
-                    batch[book.name] = counted
-                    if (batch.size >= WORD_COUNT_BATCH) flushWordCounts(batch)
-                }
-            } finally {
-                if (isActive) flushWordCounts(batch)
-            }
+            wordCountLoader.load(missing) { batch -> flushWordCounts(batch) }
         }
     }
 
     /** 批量合并字数更新，避免每算完一本就重建一次布局。 */
-    private fun flushWordCounts(batch: HashMap<String, Long>) {
+    private fun flushWordCounts(batch: Map<String, Long>) {
         if (batch.isEmpty()) return
         val current = mutableState.value
         val valid = HashMap<String, Long>(batch.size)
         for ((name, count) in batch) {
             if (name in allNames) valid[name] = count
         }
-        batch.clear()
         if (valid.isEmpty()) return
         mutableState.value = current.copy(wordCounts = current.wordCounts + valid)
         cache?.updateWordCounts(valid)
@@ -454,20 +378,14 @@ internal class LibraryViewModel(
         return expanded.filterTo(LinkedHashSet()) { it in foldable }
     }
 
-    private data class SortSettings(
-        val enabled: Boolean,
-        val mode: ShelfSortMode,
-        val recentBook: String?,
-    )
-
     /**
      * 每次刷新/局部重排都从宿主读取最新设置；设置页开关或模式变化后无需重建
      * ViewModel，下一次 refresh() 会通过 lastSort 比较强制重排。
      */
-    private fun sortSettings(): SortSettings {
-        if (!sortEnabled()) return SortSettings(false, ShelfSortMode.RECENT, null)
+    private fun sortSettings(): ShelfSortSettings {
+        if (!sortEnabled()) return ShelfSortSettings(false, ShelfSortMode.RECENT, null)
         val mode = sortMode()
-        return SortSettings(
+        return ShelfSortSettings(
             enabled = true,
             mode = mode,
             recentBook = if (mode == ShelfSortMode.RECENT) recentBookProvider() else null,
@@ -475,8 +393,6 @@ internal class LibraryViewModel(
     }
 
     private companion object {
-        const val WORD_COUNT_TIMEOUT_MS = 20_000L
-        const val WORD_COUNT_BATCH = 4
         const val REFRESH_DEBOUNCE_MS = 500L
     }
 }
@@ -518,7 +434,7 @@ internal class BookDetailsViewModel(
             val size = catalog.bookSize(name)
             val title = if (name.endsWith(".epub", ignoreCase = true)) {
                 try {
-                    catalog.epubTitle(name)
+                    catalog.epubTitleSuspend(name)
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: Exception) {
@@ -541,7 +457,7 @@ internal class BookDetailsViewModel(
         if (base.wordCount == null) {
             val counted = try {
                 withTimeoutOrNull(WORD_COUNT_TIMEOUT_MS) {
-                    runInterruptible(Dispatchers.IO) { catalog.countWords(name) }
+                    catalog.countWordsSuspend(name)
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled

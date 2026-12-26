@@ -134,7 +134,7 @@ internal class ReadingProgressStore(private val access: PreferenceAccess) {
                 progress.chapter.coerceAtLeast(0),
                 progress.offset.coerceAtLeast(0),
                 progress.percent.coerceIn(0, 100),
-                progress.title.take(com.dsh.watchreader.data.Limits.MAX_READING_CHAPTER_TITLE),
+                progress.title.take(Limits.MAX_READING_CHAPTER_TITLE),
                 progress.lastRead.coerceAtLeast(0L),
             )
         }

@@ -41,6 +41,7 @@ flowchart LR
 | 应用装配 | `app/` | `AppCompositionRoot` 创建具体实现并处理启动顺序 |
 | UI | `ui/`、`navigation/`、`import/`、`bt/` | 页面、Canvas 渲染、导航、传输页面、系统动作 |
 | 领域与仓储 | `repository/`、根目录的 `Book` / `Chapter` / `Block` 等 | 阅读实体和持久化契约 |
+| 用例 | `usecase/` | 跨仓储/备份的独立业务流程，不持有页面状态 |
 | ViewModel | `viewmodel/` | 页面状态、异步任务、阅读器宿主协调 |
 | 备份 | `backup/` | 五类数据快照、ZIP、恢复事务、旧版 JSON |
 | 数据持久化 | `data/`、`data/preferences/` | 书籍文件访问、SharedPreferences、书架、进度、书签、统计和身份 |
@@ -53,11 +54,14 @@ flowchart LR
 - `data` 不依赖 ViewModel、导航、备份或 Repository 的具体实现，也不依赖 Activity/Screen。
 - `backup` 不依赖 Repository 或 UI，不引用 `BookFiles`、`BookFileCoordinator`、`BookImport`；但可以读取 `data.preferences` 和书架偏好原语，因为备份需要按用户可见的稳定格式保存/恢复设置、进度、书签、书架和统计。这是有意保留的例外，不是遗漏。
 - `repository` 不创建或向下强转备份实现，不依赖 ViewModel/UI；它通过注入的文件、Store 和契约完成工作。
-- `viewmodel` 不依赖 Android UI、Activity、导航或备份实现；备份接口和模型可以作为状态/任务输入。
+- `usecase` 承接不依赖页面状态、但需要组合多个仓储/备份接口的业务流程（如 `BackupWorkflow`）；不依赖 Android UI，也不直接依赖备份具体实现。
+- `viewmodel` 不依赖 Android UI、Activity、导航或备份实现；备份接口和模型可以作为状态/任务输入，备份执行流程经 `usecase` 进入。
 - `ui` 不引用备份实现或书籍文件实现，不持有 `MainActivity`（`MainActivity`、`AppNavigator`、`ImportIntentHandler` 等明确入口除外），页面从 `ScreenHost` 获得系统能力。
 - `btcore` 不引用手表端 UI；它只依赖 Android 蓝牙 API 和自身模块。
-- 代码 import 形成的层间图不能有环；禁止 `GlobalScope`；备份契约不能写 `UnsupportedOperationException` 的默认实现掩盖未实现方法。
-- `MainActivity` 的蓝牙监听器注册和移除必须成对；不得强转 `ReadingBackupManager` 获取备份能力。
+- 代码 import 形成的层间图不能有环；Gradle 模块只能 `根项目 -> :btcore`、`:phone -> :btcore`，不能反向或循环依赖。
+- 禁止 `GlobalScope`；备份契约不能写 `UnsupportedOperationException` 的默认实现掩盖未实现方法。
+- 监听器注册和移除必须在同一文件成对；不得强转 `ReadingBackupManager` 获取备份能力。
+- 生产 Kotlin 代码不得使用完全限定名跨层引用；`runBlocking` 只允许出现在 `BookLease.emergencyClose` 和 `OneShotBook` 同步兼容入口；ViewModel/UI 不得直接调用仓储的同步书籍接口；应用层不得显式 `Thread.sleep`/`wait`。
 
 `AppCompositionRoot` 是唯一集中创建具体实现的装配点，所以“装配层向具体类依赖”是有意的。其他层通过接口和 Store 合作，不能为了减少构造参数互相反向引用。
 
@@ -76,6 +80,6 @@ python3 tools/check-style.py
 bash tools/check-legacy-facades.sh
 ```
 
-架构检查同时输出扫描文件数和层间边数；具体数量随源码变化，不作为验收常量。该脚本扫描根项目和 `:btcore`，不扫描 `:phone` 和仪器测试源码；这些部分由各自编译/测试任务覆盖。`tools/ci.sh` 会先版本检查，再运行这些静态检查、lint、主机测试、AndroidTest 构建和 Release 构建。
+架构检查同时输出扫描文件数和层间边数；具体数量随源码变化，不作为验收常量。该脚本扫描根项目、`:btcore` 和 `:phone` 的生产源码，不扫描仪器测试源码；AndroidTest 由编译任务覆盖。`tools/ci.sh` 会先版本检查，再运行这些静态检查、lint、主机测试、AndroidTest 构建和 Release 构建。
 
 完整测试边界见[测试指南](../development/testing-guide.md)；模块内部职责见[架构总览](overview.md)。

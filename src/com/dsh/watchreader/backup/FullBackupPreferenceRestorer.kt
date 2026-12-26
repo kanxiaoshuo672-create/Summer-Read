@@ -30,7 +30,7 @@ internal class FullBackupPreferenceRestorer(
             val collections = plan.shelfPlan.shelf.collections.mapNotNull { collection ->
                 val members = collection.books.filter { it in restored }
                 if (members.isEmpty()) null
-                else com.dsh.watchreader.data.preferences.ReadingCollection(collection.name, members)
+                else ReadingCollection(collection.name, members)
             }
             val autoIgnored = plan.shelfPlan.shelf.autoIgnored.filter { it in restored }.toSet()
             if (!stores.collections.replaceAll(collections, autoIgnored)) {

@@ -1,5 +1,7 @@
 package com.dsh.watchreader.bt
 
+import com.dsh.srbt.link.ConnectionPhase
+
 import com.dsh.srbt.model.BtUtil
 import com.dsh.srbt.model.TaskDirection
 import com.dsh.srbt.model.TaskState
@@ -65,7 +67,7 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
 
     override fun onShown() {
         engine.addListener(listener)
-        if (engine.snapshot().phase == com.dsh.srbt.link.ConnectionPhase.CONNECTED) BtService.start(context)
+        if (engine.snapshot().phase == ConnectionPhase.CONNECTED) BtService.start(context)
         refresh()
     }
 

@@ -1,13 +1,18 @@
 package com.dsh.srbt.link
 
+import com.dsh.srbt.model.BtProtocolException as ProtocolException
+
 import com.dsh.srbt.model.BtConstants
+import com.dsh.srbt.model.BtProtocolVersion
 import java.io.EOFException
-import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.zip.CRC32
 
-class BtProtocolException(message: String) : IOException(message)
+/**
+ * 旧包路径兼容别名。实现已移到 model 包，避免协议消息解析依赖链路实现包。
+ */
+typealias BtProtocolException = ProtocolException
 
 /** One length-prefixed, CRC-protected protocol frame. */
 data class Frame(val type: Int, val payload: ByteArray)
@@ -45,7 +50,7 @@ object FrameCodec {
         val magic = getInt(header, 0)
         if (magic != MAGIC) throw BtProtocolException("bad frame magic")
         val version = header[4].toInt() and 0xff
-        if (version != BtConstants.PROTOCOL_VERSION) {
+        if (!BtProtocolVersion.isCompatible(version)) {
             throw BtProtocolException("unsupported protocol $version")
         }
         val type = header[5].toInt() and 0xff

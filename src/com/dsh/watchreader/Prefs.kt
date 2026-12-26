@@ -20,15 +20,15 @@ import com.dsh.watchreader.data.preferences.readingFontName
     replaceWith = ReplaceWith("AppCompositionRoot(context).repository"),
 )
 object Prefs {
-    const val DPI_MIN = com.dsh.watchreader.data.preferences.SettingsDataStore.DPI_MIN
-    const val DPI_MAX = com.dsh.watchreader.data.preferences.SettingsDataStore.DPI_MAX
-    const val DPI_BASE = com.dsh.watchreader.data.preferences.SettingsDataStore.DPI_BASE
-    const val DPI_STEP = com.dsh.watchreader.data.preferences.SettingsDataStore.DPI_STEP
+    const val DPI_MIN = SettingsDataStore.DPI_MIN
+    const val DPI_MAX = SettingsDataStore.DPI_MAX
+    const val DPI_BASE = SettingsDataStore.DPI_BASE
+    const val DPI_STEP = SettingsDataStore.DPI_STEP
 
-    internal const val AUTO_SPEED_MIN = com.dsh.watchreader.data.preferences.SettingsDataStore.AUTO_SPEED_MIN
-    internal const val AUTO_SPEED_MAX = com.dsh.watchreader.data.preferences.SettingsDataStore.AUTO_SPEED_MAX
-    internal const val AUTO_SPEED_STEP = com.dsh.watchreader.data.preferences.SettingsDataStore.AUTO_SPEED_STEP
-    internal const val HAPTIC_STEP = com.dsh.watchreader.data.preferences.SettingsDataStore.HAPTIC_STEP
+    internal const val AUTO_SPEED_MIN = SettingsDataStore.AUTO_SPEED_MIN
+    internal const val AUTO_SPEED_MAX = SettingsDataStore.AUTO_SPEED_MAX
+    internal const val AUTO_SPEED_STEP = SettingsDataStore.AUTO_SPEED_STEP
+    internal const val HAPTIC_STEP = SettingsDataStore.HAPTIC_STEP
 
     internal const val DAY_PREFIX = ReadingPreferenceKeys.DAY_PREFIX
     internal const val BOOK_SECONDS_PREFIX = ReadingPreferenceKeys.BOOK_SECONDS_PREFIX

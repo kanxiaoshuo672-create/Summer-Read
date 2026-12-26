@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MAIN = ROOT / "src" / "com" / "dsh" / "watchreader"
 BTCORE = ROOT / "btcore" / "src" / "main" / "java" / "com" / "dsh" / "srbt"
+PHONE = ROOT / "phone" / "src" / "main" / "java" / "com" / "dsh" / "link"
 
 BACKUP_IMPLS = (
     "ReadingBackupManager",
@@ -61,6 +62,8 @@ def package_of(lines: list[str]) -> str:
 def layer_of(path: Path) -> str:
     if path.is_relative_to(BTCORE):
         return "btcore"
+    if path.is_relative_to(PHONE):
+        return "phone"
     rel = path.relative_to(MAIN).as_posix()
     if rel.startswith("contracts/"):
         return "contracts"
@@ -70,6 +73,8 @@ def layer_of(path: Path) -> str:
         return "backup"
     if rel.startswith("repository/"):
         return "repository"
+    if rel.startswith("usecase/"):
+        return "usecase"
     if rel.startswith("viewmodel/"):
         return "viewmodel"
     if rel.startswith("app/"):
@@ -134,6 +139,12 @@ def check_file(path: Path, violations: list[Violation]) -> str:
             ):
                 violations.append(Violation("Repository→UI/ViewModel", path, index, imp))
 
+        if layer == "usecase":
+            if imp.startswith(("android.app.Activity", "androidx.activity", "android.view", "android.widget")):
+                violations.append(Violation("UseCase→Android UI", path, index, imp))
+            if target in BACKUP_IMPLS:
+                violations.append(Violation("UseCase→Backup 具体实现", path, index, imp))
+
         if layer == "viewmodel":
             if imp.startswith(("android.app.Activity", "android.view", "android.widget", "androidx.activity")) or target in (
                 "MainActivity", "Screen", "ScreenHost",
@@ -152,8 +163,14 @@ def check_file(path: Path, violations: list[Violation]) -> str:
                 violations.append(Violation("UI→Data 实现", path, index, imp))
 
         if path.is_relative_to(BTCORE):
-            if imp.startswith(("com.dsh.watchreader", "androidx.activity", "android.widget")):
-                violations.append(Violation("btcore→主应用 UI", path, index, imp))
+            if imp.startswith(("com.dsh.watchreader", "com.dsh.link", "androidx.activity", "android.widget",
+                               "androidx.compose")):
+                violations.append(Violation("btcore→主应用/手机 UI", path, index, imp))
+        if path.is_relative_to(PHONE):
+            if imp.startswith("com.dsh.watchreader"):
+                violations.append(Violation("Phone→主应用", path, index, imp))
+        if path.is_relative_to(MAIN) and imp.startswith("com.dsh.link"):
+            violations.append(Violation("主应用→Phone", path, index, imp))
 
     # Screen/View 不得直接持有 MainActivity 具体类型。
     if layer == "ui" and path.suffix in (".kt", ".java") and path.name not in {
@@ -175,7 +192,8 @@ def check_file(path: Path, violations: list[Violation]) -> str:
 def main() -> int:
     files = sorted(
         list(MAIN.rglob("*.kt")) + list(MAIN.rglob("*.java")) +
-        list(BTCORE.rglob("*.kt")) + list(BTCORE.rglob("*.java"))
+        list(BTCORE.rglob("*.kt")) + list(BTCORE.rglob("*.java")) +
+        list(PHONE.rglob("*.kt")) + list(PHONE.rglob("*.java"))
     )
     violations: list[Violation] = []
     layers: dict[Path, str] = {}
@@ -202,6 +220,8 @@ def main() -> int:
                 dst = "backup"
             elif rel.startswith("repository"):
                 dst = "repository"
+            elif rel.startswith("usecase"):
+                dst = "usecase"
             elif rel.startswith("viewmodel"):
                 dst = "viewmodel"
             elif rel.startswith("app"):
@@ -231,9 +251,18 @@ def main() -> int:
         violations.append(Violation("备份契约含默认不支持实现", contract, 1, "UnsupportedOperationException"))
 
     for path in files:
+        check_safety(path, violations)
         for index, line in enumerate(read(path), start=1):
             if "GlobalScope" in line:
                 violations.append(Violation("禁止 GlobalScope", path, index, line.strip()))
+
+    check_gradle_modules(violations)
+
+    lease = MAIN / "reading" / "BookLease.kt"
+    if lease.exists():
+        lease_text = lease.read_text(encoding="utf-8")
+        if "NonCancellable" not in lease_text or "awaitClosed()" not in lease_text:
+            violations.append(Violation("BookLease 释放不完整", lease, 1, "use() 必须在 NonCancellable 中等待关闭"))
 
     if violations:
         print("架构检查失败：")
@@ -242,6 +271,151 @@ def main() -> int:
         return 1
     print(f"架构检查通过：{len(files)} 个文件，{len(edges)} 条层间依赖，无违规。")
     return 0
+
+
+def check_gradle_modules(violations: list[Violation]) -> None:
+    """构建模块依赖方向和循环；只看 Gradle 项目依赖，不把测试源码集算进去。"""
+    allowed = {
+        "": {":btcore"},
+        ":phone": {":btcore"},
+        ":btcore": set(),
+    }
+    graph: dict[str, set[str]] = {}
+    for build in sorted(ROOT.glob("build.gradle.kts")) + sorted(ROOT.glob("*/build.gradle.kts")):
+        rel = build.relative_to(ROOT).as_posix()
+        module = "" if rel == "build.gradle.kts" else ":" + rel.split("/")[0]
+        deps = set(re.findall(r'project\("(:[\w-]+)"\)', build.read_text(encoding="utf-8")))
+        graph[module] = deps
+        for dep in sorted(deps - allowed.get(module, set())):
+            violations.append(Violation("Gradle 模块依赖方向", build, 1, f"{module or 'root'} -> {dep}"))
+    cycle = find_cycle({(a, b) for a, targets in graph.items() for b in targets})
+    if cycle:
+        violations.append(Violation("Gradle 模块循环依赖", ROOT / "settings.gradle.kts", 1, " -> ".join(cycle)))
+
+
+def strip_noise(text: str) -> str:
+    """注释和字符串替换为等长空白，保留换行；只用于依赖/并发静态检查。"""
+    out = list(text)
+    i = 0
+    n = len(text)
+    state = "code"
+    while i < n:
+        c = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if state == "code":
+            if c == "/" and nxt == "/":
+                state, out[i], out[i + 1] = "line", " ", " "
+                i += 2
+                continue
+            if c == "/" and nxt == "*":
+                state, out[i], out[i + 1] = "block", " ", " "
+                i += 2
+                continue
+            if c == '"':
+                if text.startswith('"""', i):
+                    state = "raw"
+                    for k in range(3):
+                        out[i + k] = " "
+                    i += 3
+                    continue
+                state, out[i] = "string", " "
+                i += 1
+                continue
+            if c == "'":
+                state, out[i] = "char", " "
+                i += 1
+                continue
+            i += 1
+            continue
+        if state == "line":
+            if c == "\n":
+                state = "code"
+            else:
+                out[i] = " "
+            i += 1
+            continue
+        if state == "block":
+            if c == "*" and nxt == "/":
+                out[i] = out[i + 1] = " "
+                state = "code"
+                i += 2
+                continue
+            if c != "\n":
+                out[i] = " "
+            i += 1
+            continue
+        if state in ("string", "char"):
+            if c == "\\":
+                out[i] = " "
+                if i + 1 < n and text[i + 1] != "\n":
+                    out[i + 1] = " "
+                i += 2
+                continue
+            if (state == "string" and c == '"') or (state == "char" and c == "'"):
+                out[i] = " "
+                state = "code"
+                i += 1
+                continue
+            if c != "\n":
+                out[i] = " "
+            i += 1
+            continue
+        if text.startswith('"""', i):
+            for k in range(3):
+                out[i + k] = " "
+            state = "code"
+            i += 3
+            continue
+        if c != "\n":
+            out[i] = " "
+        i += 1
+    return "".join(out)
+
+
+def check_safety(path: Path, violations: list[Violation]) -> None:
+    """并发与资源的结构性守卫；无法静态判定的取消/关闭语义由 BookLease/Store 测试补充。"""
+    text = path.read_text(encoding="utf-8", errors="ignore")
+    masked = strip_noise(text)
+    layer = layer_of(path)
+    name = path.name
+
+    # 全限定名依赖：必须通过 import 暴露依赖，不能把跨层路径写进业务代码。
+    if path.suffix == ".kt":
+        for index, (raw, clean) in enumerate(zip(text.splitlines(), masked.splitlines()), start=1):
+            stripped = raw.strip()
+            if stripped.startswith(("package ", "import ")) or "com.dsh." not in clean:
+                continue
+            violations.append(Violation("完全限定名依赖", path, index, stripped[:160]))
+
+    # runBlocking 只允许出现在两个明确的兼容/关闭边界。
+    if "runBlocking" in masked and name not in {"BookLease.kt", "OneShotBook.kt"}:
+        for index, line in enumerate(masked.splitlines(), start=1):
+            if "runBlocking" in line:
+                violations.append(Violation("未批准的 runBlocking", path, index, line.strip()))
+
+    if "withOneShotBookBlocking" in masked and layer != "repository":
+        violations.append(Violation("同步书籍入口被上层调用", path, 1, "withOneShotBookBlocking"))
+
+    # 页面/ViewModel 不得直接调用仓储中已知的同步文件接口（必须走 *Suspend）。
+    if layer in ("viewmodel", "ui", "phone"):
+        for index, line in enumerate(masked.splitlines(), start=1):
+            if re.search(r"\bcatalog\.(?:countWords|epubTitle|searchBook)\s*\(", line):
+                violations.append(Violation("ViewModel/UI 同步书籍调用", path, index, line.strip()))
+
+    # 主应用和手机端不应在自己的线程里 sleep/wait 阻塞；btcore 的链路/传输工作线程另行审查。
+    if layer != "btcore" and re.search(r"\bThread\.sleep\s*\(|\.wait\s*\(", masked):
+        for index, line in enumerate(masked.splitlines(), start=1):
+            if re.search(r"\bThread\.sleep\s*\(|\.wait\s*\(", line):
+                violations.append(Violation("应用层显式阻塞等待", path, index, line.strip()))
+
+    # Activity/页面监听器必须与注销成对；BtEngine 等实现内部按对象去重。
+    for kind in ("Listener",):
+        adds = set(re.findall(r"\.add" + kind + r"\((\w+)\)", masked))
+        removes = set(re.findall(r"\.remove" + kind + r"\((\w+)\)", masked))
+        for missing in sorted(adds - removes):
+            violations.append(Violation("监听器未成对释放", path, 1, f"add {kind}({missing}) 没有 remove"))
+        for missing in sorted(removes - adds):
+            violations.append(Violation("监听器只移除未注册", path, 1, f"remove {kind}({missing}) 没有 add"))
 
 
 def find_cycle(edges: set[tuple[str, str]]) -> list[str] | None:

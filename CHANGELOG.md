@@ -24,6 +24,15 @@
 - 索引格式 v2 兼容读取 v1，构建时保存完整 SHA-256；构建前后与编码探测后再次校验源文件，日常热打开只走 stat/样本快路径。
 - 补充 UTF-8 损坏字节、不完整 UTF-16、GB18030 和 ASCII 的流式 TXT 测试。
 
+### 架构治理
+
+- `ReadingStatisticsStore` 保留为写入与协调入口，查询、旧版迁移、备份/恢复转换拆到 `ReadingStatisticsQuery`、`ReadingStatisticsMigration`、`ReadingStatisticsBackupAdapter`；统计键、迁移 ledger 和备份格式不变。
+- `BackupViewModel` 的 Summer Link 文件检查与发送流程下沉到 `BackupWorkflow`；`MainActivity` 的蓝牙监听/权限和备份文件选择拆到 `BtActivityCoordinator`、`BackupDocumentPicker`；`LibraryViewModel` 使用独立书架加载与字数补齐组件。
+- `RepositoryServices.kt` 拆为独立 Repository 文件，书籍操作新增 suspend 入口；`runBlocking` 只保留在 `BookLease.emergencyClose` 和同步兼容入口 `OneShotBook`。
+- 书籍删除统一走 `BookDeletionService`（文件 → TXT 缓存 → 元数据，失败可幂等重试），书架和局域网删除共用同一入口。
+- `btcore` 抽出 `BtDeviceDirectory`、`BtReconnectPolicy`、`BtProtocolVersion`；协议版本、设备和重连策略由手机/手表共享，协议字段与版本 1 保持不变。
+- `check-architecture.py` 增加模块方向/循环、完全限定名、runBlocking、同步书籍调用、阻塞等待和监听器成对检查；`check-style.py` 增加重复函数体检查。Host 测试主模块 **672**、btcore **107**、phone **5** 全部通过。
+
 ## 9.6.1 — 2026-12-25
 
 ### 阅读统计筛选

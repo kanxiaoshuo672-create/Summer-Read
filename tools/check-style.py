@@ -22,6 +22,9 @@ FILE_LINES = 900
 FUNCTION_LINES = 170
 NESTING_DEPTH = 12
 COMPLEXITY = 60
+# 重复业务逻辑：忽略短小的样板函数，只比较足够长且确有控制流的函数体。
+DUPLICATE_MIN_LINES = 20
+DUPLICATE_MIN_COMPLEXITY = 8
 
 SOURCES = [
     ROOT / "src",
@@ -178,7 +181,9 @@ def main() -> int:
     baseline = load_baseline()
     base_files = baseline.get("files", {})
     base_funcs = baseline.get("functions", {})
+    base_duplicates = set(baseline.get("duplicates", []))
     violations = []
+    bodies: dict[str, list[str]] = {}
 
     files = sorted(
         p for source in SOURCES for p in source.rglob("*") if p.suffix in (".kt", ".java") and p.is_file()
@@ -194,8 +199,12 @@ def main() -> int:
                 violations.append(f"[trailing-space] {rel}:{number}")
             if "\t" in line:
                 violations.append(f"[tab-indent] {rel}:{number}")
+        clean_lines = strip_noise(text).splitlines()
         for name, start, end, length, depth, complexity in function_blocks(path):
             key = f"{rel}::{name}"
+            if length >= DUPLICATE_MIN_LINES and complexity >= DUPLICATE_MIN_COMPLEXITY:
+                normalized = "\n".join(line.strip() for line in clean_lines[start - 1:end] if line.strip())
+                bodies.setdefault(normalized, []).append(key)
             allowed = base_funcs.get(key, {})
             if length > FUNCTION_LINES and length > allowed.get("lines", 0):
                 violations.append(f"[function-lines] {rel}:{start} {name} {length} > {FUNCTION_LINES}")
@@ -203,6 +212,13 @@ def main() -> int:
                 violations.append(f"[nesting] {rel}:{start} {name} depth {depth} > {NESTING_DEPTH}")
             if complexity > COMPLEXITY and complexity > allowed.get("complexity", 0):
                 violations.append(f"[complexity] {rel}:{start} {name} {complexity} > {COMPLEXITY}")
+
+    for keys in bodies.values():
+        if len(keys) < 2:
+            continue
+        new_keys = sorted(key for key in keys if key not in base_duplicates)
+        if new_keys:
+            violations.append(f"[duplicate-logic] 相同函数体: " + ", ".join(sorted(keys)))
 
     if violations:
         print("样式/复杂度检查失败：")

@@ -6,9 +6,11 @@ import com.dsh.srbt.link.Frame
 import com.dsh.srbt.link.LinkManager
 import com.dsh.srbt.link.PeerConnection
 import com.dsh.srbt.model.BtConstants
+import com.dsh.srbt.model.BtDeviceDirectory
 import com.dsh.srbt.model.BtDeviceInfo
 import com.dsh.srbt.model.BtIdentity
 import com.dsh.srbt.model.BtPeer
+import com.dsh.srbt.model.BtReconnectPolicy
 import com.dsh.srbt.model.BtPermissions
 import com.dsh.srbt.model.ListenerRegistry
 import com.dsh.srbt.model.MessageType
@@ -98,7 +100,7 @@ class BtEngine private constructor(context: Context) {
     private val scheduler: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { runnable ->
         Thread(runnable, "srbt-sched").apply { isDaemon = true }
     }
-    private val discovered = java.util.concurrent.ConcurrentHashMap<String, BtDeviceInfo>()
+    private val discovery = BtDeviceDirectory()
     private val lastMessages = java.util.ArrayDeque<TextMessage>()
     private val pendingOffers = java.util.concurrent.ConcurrentHashMap<String, TransferTask>()
 
@@ -146,8 +148,7 @@ class BtEngine private constructor(context: Context) {
                     val rssi = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE)
                         .takeIf { it != Short.MIN_VALUE }?.toInt()
                     val bonded = runCatching { device.bondState == BluetoothDevice.BOND_BONDED }.getOrDefault(false)
-                    if (!discovered.containsKey(device.address)) {
-                        discovered[device.address] = BtDeviceInfo(device.address, name, bonded, rssi)
+                    if (discovery.recordClassic(BtDeviceInfo(device.address, name, bonded, rssi))) {
                         notifyDevices()
                     }
                 }
@@ -215,27 +216,7 @@ class BtEngine private constructor(context: Context) {
 
     fun recentMessages(): List<TextMessage> = synchronized(lastMessages) { lastMessages.toList() }
 
-    fun devices(): List<BtDeviceInfo> {
-        val paired = pairedDevices().associateBy { it.address }
-        val merged = LinkedHashMap<String, BtDeviceInfo>()
-        paired.values.forEach { merged[it.address] = it }
-        discovered.values.forEach { found ->
-            val old = merged[found.address]
-            merged[found.address] = if (old != null) old.copy(
-                rssi = found.rssi ?: old.rssi,
-                name = found.name ?: old.name,
-                securePsm = found.securePsm ?: old.securePsm,
-                insecurePsm = found.insecurePsm ?: old.insecurePsm,
-                ble = found.ble || old.ble,
-                supportsL2cap = found.supportsL2cap || old.supportsL2cap,
-                supportsGatt = found.supportsGatt || old.supportsGatt,
-                supportsRfcomm = found.supportsRfcomm || old.supportsRfcomm,
-            ) else found
-        }
-        return merged.values.sortedWith(
-            compareByDescending<BtDeviceInfo> { it.bonded }.thenBy { it.name ?: it.address },
-        )
-    }
+    fun devices(): List<BtDeviceInfo> = discovery.merged(pairedDevices())
 
     @SuppressLint("MissingPermission")
     fun pairedDevices(): List<BtDeviceInfo> {
@@ -261,7 +242,7 @@ class BtEngine private constructor(context: Context) {
         }
         scanToken++
         val token = scanToken
-        discovered.values.removeAll { it.securePsm == null && it.insecurePsm == null && it.ble }
+        discovery.clearStaleBle()
         if (!connections.startScan()) {
             updateState { it.copy(scanning = false) }
             return false
@@ -320,13 +301,13 @@ class BtEngine private constructor(context: Context) {
 
     fun connect(address: String) {
         manualDisconnect = false
-        val known = discovered[address] ?: devices().firstOrNull { it.address.equals(address, ignoreCase = true) }
+        val known = discovery.find(address) ?: devices().firstOrNull { it.address.equals(address, ignoreCase = true) }
         val info = known ?: BtDeviceInfo(address, null, bonded = isBonded(address))
         connections.connect(info)
     }
 
     fun describeBle(address: String): String? {
-        val info = discovered[address] ?: devices().firstOrNull { it.address.equals(address, ignoreCase = true) }
+        val info = discovery.find(address) ?: devices().firstOrNull { it.address.equals(address, ignoreCase = true) }
         if (info != null && info.ble) {
             val text = describeText(info)
             notice(text)
@@ -492,28 +473,17 @@ class BtEngine private constructor(context: Context) {
 
     private fun maybeAutoResumeOnStart() {
         val address = lastPeerAddress ?: return
-        val unfinished = store.all().any {
-            it.state == TaskState.INTERRUPTED || it.state == TaskState.QUEUED ||
-                it.state == TaskState.WAITING_ACCEPT
-        }
-        if (!unfinished) return
+        if (!BtReconnectPolicy.shouldResumeOnStart(store.all())) return
         scheduler.schedule({
             if (state.adapterEnabled && connections.current == null) connect(address)
         }, 2_500L, TimeUnit.MILLISECONDS)
     }
 
     private fun scheduleReconnect() {
-        if (manualDisconnect) return
-        if (lastPeerAddress == null) return
-        val unfinished = store.all().any {
-            it.state == TaskState.INTERRUPTED || it.state == TaskState.QUEUED ||
-                it.state == TaskState.TRANSFERRING || it.state == TaskState.WAITING_ACCEPT
-        }
-        if (!unfinished) return
-        if (reconnectAttempts >= BtConstants.RECONNECT_ATTEMPTS) return
+        val address = lastPeerAddress ?: return
+        if (!BtReconnectPolicy.shouldReconnect(manualDisconnect, address, store.all(), reconnectAttempts)) return
         reconnectAttempts++
         reconnectFuture?.cancel(false)
-        val address = lastPeerAddress ?: return
         connections.setReconnecting(true)
         reconnectFuture = scheduler.schedule({
             if (connections.current == null && state.adapterEnabled) {
@@ -733,7 +703,7 @@ class BtEngine private constructor(context: Context) {
         override fun canReplaceActive(): Boolean = !fileManager.hasActiveTransfer()
 
         override fun onBleDevice(device: BtDeviceInfo) {
-            discovered[device.address] = device
+            discovery.recordBle(device)
             notifyDevices()
             val pending = pendingBleAddress
             if (pending != null &&

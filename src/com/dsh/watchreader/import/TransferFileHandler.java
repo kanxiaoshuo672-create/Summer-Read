@@ -46,11 +46,18 @@ final class TransferFileHandler {
         }
         String name = TransferNames.clean(raw);
         File file = name == null ? null : new File(dir, name);
-        if (file == null || !BookFileCoordinator.delete(file)) {
+        boolean deleted;
+        if (events.hasBookDeletionHandler()) {
+            // 统一删除入口仍按“文件存在”返回 404，避免把从未存在的书报成成功。
+            deleted = file != null && file.isFile() && events.deleteBook(name);
+        } else {
+            deleted = file != null && BookFileCoordinator.delete(file);
+            if (deleted) events.deleted(name);
+        }
+        if (!deleted) {
             writeJson(out, 404, "error", "书籍不存在或删除失败");
             return;
         }
-        events.deleted(name);
         writeJson(out, 200, "ok", "已删除");
     }
 

@@ -1,12 +1,11 @@
 package com.dsh.srbt.model
 
-import com.dsh.srbt.link.ConnectionPhase
 /**
  * 连接生命周期的显式状态。
  *
  * - [SCANNING] 只在“没有连接、也没有在监听”时代表发现阶段；监听与扫描可以同时
- *   存在，因此扫描不覆盖监听态（对外仍由 `ConnectionPhase.LISTENING` 表示）。
- * - [TRANSFERRING] 与 [RECONNECTING] 不改写对外的 [ConnectionPhase]，只用于内部
+ *   存在，因此扫描不覆盖监听态（对外仍由 link 包的 ConnectionPhase.LISTENING 表示）。
+ * - [TRANSFERRING] 与 [RECONNECTING] 不改写对外的 ConnectionPhase，只用于内部
  *   可观测性与日志，避免为了内部状态改动用户可见文案。
  */
 internal enum class LinkState {

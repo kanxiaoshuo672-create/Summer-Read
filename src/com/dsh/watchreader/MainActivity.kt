@@ -1,10 +1,6 @@
 package com.dsh.watchreader
 
-import com.dsh.srbt.model.BtPermissions
-import com.dsh.watchreader.bt.BtService
-import com.dsh.watchreader.bt.WatchPublish
 import com.dsh.watchreader.repository.ReaderSettings
-import android.bluetooth.BluetoothAdapter
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.net.Uri
@@ -17,6 +13,8 @@ import kotlinx.coroutines.launch
 import com.dsh.watchreader.imports.TransferServer
 import com.dsh.watchreader.imports.TransferServerController
 import com.dsh.watchreader.imports.UploadView
+import com.dsh.watchreader.bt.BtActivityCoordinator
+import com.dsh.watchreader.ui.BackupDocumentPicker
 import com.dsh.watchreader.ui.BackupView
 import com.dsh.watchreader.ui.LibraryView
 import com.dsh.watchreader.ui.OnboardingView
@@ -29,7 +27,6 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
-import com.dsh.srbt.BtEngine
 import com.dsh.watchreader.imports.ImportIntentHandler
 import com.dsh.watchreader.navigation.AppNavigator
 import com.dsh.watchreader.navigation.LibraryViewport
@@ -54,7 +51,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import java.io.File
 
 @Suppress("DEPRECATION")
 internal open class MainActivity : ComponentActivity(), ScreenHost {
@@ -62,7 +58,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     @JvmField var screen: Screen? = null
     @JvmField var server: TransferServer? = null
     @get:JvmName("readingSettingsRepository")
-    override val settings: com.dsh.watchreader.repository.ReaderSettings by lazy { SettingsRepository.get(this) }
+    override val settings: ReaderSettings by lazy { SettingsRepository.get(this) }
     @get:JvmName("readerRepository")
     private val composition get() = (application as SummerReadApp).graph
     internal val repository get() = composition.repository
@@ -88,7 +84,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     }
     override val importModel by lazy { model { ImportViewModel(repository.imports) } }
     override val backupModel by lazy {
-        model { BackupViewModel(composition.backup) { file -> sendBackupToLink(file) } }
+        model { BackupViewModel(composition.backup) { file -> bluetooth.sendBackup(file) } }
     }
     override fun libraryModel() = model {
         LibraryViewModel(
@@ -123,6 +119,21 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
         AppNavigator(this, hostModel, importModel, screenState)
     }
     private val importHandler by lazy { ImportIntentHandler(this, navigator) }
+    private val bluetooth by lazy {
+        BtActivityCoordinator(applicationContext, composition.bookFiles) {
+            runOnUiThread { (screen as? LibraryView)?.refreshShelfNow() }
+        }
+    }
+    private val backupPicker by lazy {
+        BackupDocumentPicker(
+            activity = this,
+            showBackup = { showBackupView() },
+            exportSelected = { uri -> backupModel.exportSelected(uri) },
+            restoreSelected = { uri -> backupModel.restoreFrom(uri) },
+            restoreLegacyStats = { uri -> backupModel.restore(uri) },
+            showMessage = { message -> showMessage(message) },
+        )
+    }
     private var bookSearchDialog: Dialog? = null
     private var renderOpening: Job? = null
     override var libraryScroll: Int = 0
@@ -133,19 +144,6 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     override var libraryExpanded: MutableSet<String> = LinkedHashSet()
 
     private var transferController: TransferServerController? = null
-    private val btShelfListener = object : BtEngine.Listener {
-        private val seenCompleted = HashSet<String>()
-
-        override fun onTasksChanged(tasks: List<com.dsh.srbt.model.TransferTask>) {
-            val completed = tasks.filter {
-                it.direction == com.dsh.srbt.model.TaskDirection.RECEIVE && it.state == com.dsh.srbt.model.TaskState.COMPLETED
-            }.map { it.id }
-            val fresh = completed.filter { seenCompleted.add(it) }
-            if (fresh.isNotEmpty()) {
-                runOnUiThread { (screen as? LibraryView)?.refreshShelfNow() }
-            }
-        }
-    }
 
     private val transferListener = object : TransferServer.Listener {
         override fun onUploadStarted(name: String?, totalBytes: Long) {
@@ -177,7 +175,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
         if (recovery?.handled == true) {
             Toast.makeText(this, recovery.message, Toast.LENGTH_LONG).show()
         }
-        setupBluetooth()
+        bluetooth.initialize()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         val container = FrameLayout(this)
         root = container
@@ -214,13 +212,12 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
         // 防御重复 onStart：先取消上一份收集，避免两个 openState 收集同时创建 ReaderView。
         renderOpening?.cancel()
         renderOpening = viewScope.launch { hostModel.openState.collect(::showOpenState) }
-        // 书架只在可见时关心蓝牙接收完成事件；add/remove 必须成对，
-        // BtEngine.addListener 自身按对象去重，重复 onStart 不会产生重复回调。
-        BtEngine.get(this).addListener(btShelfListener)
+        // 监听器由协调器成对管理；重复 onStart 不会产生重复回调。
+        bluetooth.start()
     }
 
     override fun onStop() {
-        BtEngine.get(this).removeListener(btShelfListener)
+        bluetooth.stop()
         renderOpening?.cancel()
         renderOpening = null
         super.onStop()
@@ -306,18 +303,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (data != null && importHandler.onActivityResult(requestCode, resultCode, data)) return
-        if (resultCode != RESULT_OK || data == null) return
-        when (requestCode) {
-            REQ_RESTORE_STATS -> data.data?.let { restoreStats(it) }
-            REQ_BACKUP_CREATE -> data.data?.let { uri ->
-                showBackupView()
-                backupModel.exportSelected(uri)
-            }
-            REQ_BACKUP_OPEN -> data.data?.let { uri ->
-                showBackupView()
-                backupModel.restoreFrom(uri)
-            }
-        }
+        backupPicker.handleResult(requestCode, resultCode, data)
     }
 
     private fun showBackupView() {
@@ -326,106 +312,27 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
 
     /** 全量备份：优先 SAF 保存；没有文件选择器时明确回退到下载目录。 */
     override fun pickBackupDestination() {
-        try {
-            val name = backupModel.suggestedBackupName()
-            val picker = Intent(Intent.ACTION_CREATE_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/zip")
-                .putExtra(Intent.EXTRA_TITLE, name)
-                .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-            startActivityForResult(picker, REQ_BACKUP_CREATE)
-        } catch (_: Exception) {
-            runOnUiThread {
-                val message = "当前手表没有文件选择器，改为保存到下载目录"
-                val view = screen as? BackupView
-                if (view != null) view.onMessage(message)
-                else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                backupModel.exportSelectedToDownloads()
-            }
-        }
+        backupPicker.pickBackupDestination(
+            suggestedName = backupModel.suggestedBackupName(),
+            fallbackDownload = { backupModel.exportSelectedToDownloads() },
+        )
     }
 
     /** 恢复：选择 ZIP 或旧版 JSON。 */
     override fun pickBackupFile() {
-        try {
-            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("*/*")
-                .putExtra(
-                    Intent.EXTRA_MIME_TYPES,
-                    arrayOf("application/zip", "application/json", "application/octet-stream", "text/plain"),
-                )
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivityForResult(picker, REQ_BACKUP_OPEN)
-        } catch (_: Exception) {
-            runOnUiThread {
-                val message = "当前手表没有文件选择器，请用手机传书页恢复"
-                val view = screen as? BackupView
-                if (view != null) view.onMessage(message)
-                else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-            }
-        }
+        backupPicker.pickBackupFile()
     }
 
     override fun requestBtPermissions() {
-        val permissions = (BtPermissions.requiredForScan(this) + BtPermissions.requiredForNotifications(this))
-            .distinct()
-        requestPermissions(permissions.toTypedArray(), REQ_BT_PERMISSION)
+        bluetooth.requestPermissions(this)
     }
 
     override fun requestEnableBluetooth() {
-        try {
-            startActivityForResult(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), REQ_BT_ENABLE)
-        } catch (error: Exception) {
-            Toast.makeText(this, "无法打开蓝牙开关", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    /** 备份页一键发送：队列里保留本地 ZIP，连接手机后自动续传。 */
-    private fun sendBackupToLink(file: File) {
-        val engine = BtEngine.get(applicationContext)
-        if (engine.isAdapterEnabled() && BtPermissions.canConnect(this)) {
-            BtService.start(this)
-            if (!engine.snapshot().listening) engine.startListening()
-        }
-        engine.enqueueBackup(file)
-    }
-
-    private fun setupBluetooth() {
-        val app = applicationContext
-        val engine = BtEngine.get(this)
-        engine.setReceiveSizeLimit(WatchPublish::receiveLimit)
-        // Use the application context only: the engine can outlive this Activity via the
-        // foreground service, and a bound Activity reference here would leak it.
-        engine.publishCallback = { task, temp -> WatchPublish.publish(composition.bookFiles, task, temp) }
-        if (engine.wantsListening() && BtPermissions.canConnect(this) && engine.isAdapterEnabled()) {
-            BtService.start(this)
-            engine.startListening()
-        }
+        bluetooth.requestEnableBluetooth(this)
     }
 
     open fun pickStatsFile() {
-        try {
-            val picker = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/json")
-                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/json", "text/plain", "application/octet-stream"))
-                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            startActivityForResult(picker, REQ_RESTORE_STATS)
-        } catch (_: Exception) {
-            runOnUiThread {
-                val message = "当前手表没有文件选择器，请用手机传书页恢复"
-                val view = screen as? BackupView
-                if (view != null) view.onMessage(message)
-                else Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-            }
-        }
-    }
-
-    private fun restoreStats(uri: Uri) {
-        // 恢复必须经过预览 + 用户确认；如果用户已经离开备份页，先回到备份页。
-        if (screen !is BackupView) setScreen(BackupView(this, Runnable { recreate() }))
-        backupModel.restore(uri)
+        backupPicker.pickLegacyStatsFile()
     }
 
     override fun currentServer(): TransferServer? = server
@@ -484,7 +391,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
         // 把 BookLease 的关闭任务交给进程级清理作用域。传书服务绑定 Activity 实例，重建后
         // 由 UploadView 重新 ensureServer()，旧服务在这里完整停止。
         val changing = isChangingConfigurations
-        BtEngine.get(this).removeListener(btShelfListener)
+        bluetooth.stop()
         viewScope.cancel()
         dismissBookSearch()
         stopServer()
@@ -556,11 +463,4 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
         }
     }
 
-    companion object {
-        private const val REQ_RESTORE_STATS = 1203
-        private const val REQ_BACKUP_CREATE = 1206
-        private const val REQ_BACKUP_OPEN = 1207
-        private const val REQ_BT_PERMISSION = 1204
-        private const val REQ_BT_ENABLE = 1205
-    }
 }

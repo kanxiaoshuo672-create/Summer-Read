@@ -37,6 +37,7 @@ internal class TransferServerController(
         val transfer = TransferServer(books.booksDirectory(), books.transferPage(), listener)
         server = transfer
         transfer.setAddressProvider { wifiAddress() }
+        transfer.setBookDeletionHandler { name -> books.deleteBook(name) }
         transfer.setStatsProvider(object : TransferServer.StatsProvider {
             override fun exportJson(): String = backup.exportJson()
 

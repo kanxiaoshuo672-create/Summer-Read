@@ -118,7 +118,7 @@ internal object BackupResultFormatter {
         if (progress.label.isNotBlank()) append(" · ${progress.label}")
     }
 
-    fun restoreFailureDetail(result: com.dsh.watchreader.backup.ReadingRestoreResult): String =
+    fun restoreFailureDetail(result: ReadingRestoreResult): String =
         if (result.rollbackFailed) "写入和回滚均未确认，请立即用备份重新恢复"
         else "校验或写入失败，本机数据已回滚"
 

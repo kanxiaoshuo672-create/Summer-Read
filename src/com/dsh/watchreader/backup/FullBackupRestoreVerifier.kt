@@ -1,5 +1,7 @@
 package com.dsh.watchreader.backup
 
+import com.dsh.watchreader.data.preferences.ReadingStatsBackupValues
+
 import com.dsh.watchreader.data.preferences.ReadingCollection
 import com.dsh.watchreader.contracts.BookFileAccess
 import com.dsh.watchreader.Bookmark
@@ -22,7 +24,7 @@ internal class FullBackupRestoreVerifier(
             val expectedCollections = shelf.shelf.collections.mapNotNull { collection ->
                 val members = collection.books.filter { it in restored }
                 if (members.isEmpty()) null
-                else com.dsh.watchreader.data.preferences.ReadingCollection(collection.name, members)
+                else ReadingCollection(collection.name, members)
             }
             if (stores.collections.list() != expectedCollections) throw ReadingBackupException("合集验证失败")
             val expectedOrder = shelf.shelf.order.filter { it in restored }.distinct()
@@ -89,7 +91,7 @@ internal class FullBackupRestoreVerifier(
 
     private fun verifyStatIdentities(
         expected: StatsBackup,
-        actual: com.dsh.watchreader.data.preferences.ReadingStatsBackupValues,
+        actual: ReadingStatsBackupValues,
     ) {
         val usesIds = expected.books.any { !it.bookId.isNullOrBlank() } ||
             expected.dayBooks.any { !it.bookId.isNullOrBlank() } ||

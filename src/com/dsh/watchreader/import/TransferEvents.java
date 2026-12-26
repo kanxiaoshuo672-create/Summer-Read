@@ -16,6 +16,7 @@ final class TransferEvents {
     private final TransferSessionManager sessions;
     private final TransferServer.Listener listener;
     private final AtomicInteger uploaded = new AtomicInteger();
+    private volatile TransferServer.BookDeletionHandler bookDeletionHandler;
 
     TransferEvents(TransferSessionManager sessions, TransferServer.Listener listener) {
         this.sessions = sessions;
@@ -58,6 +59,20 @@ final class TransferEvents {
         } catch (Throwable error) {
             AppLog.w(TAG, "upload aborted callback failed " + AppLog.errorClass(error));
         }
+    }
+
+    void setBookDeletionHandler(TransferServer.BookDeletionHandler handler) {
+        this.bookDeletionHandler = handler;
+    }
+
+    boolean hasBookDeletionHandler() {
+        return bookDeletionHandler != null;
+    }
+
+    /** 统一删除入口；返回 false 表示删除未被业务层确认。 */
+    boolean deleteBook(String name) {
+        TransferServer.BookDeletionHandler handler = bookDeletionHandler;
+        return handler != null && handler.deleteBook(name);
     }
 
     void deleted(String name) {

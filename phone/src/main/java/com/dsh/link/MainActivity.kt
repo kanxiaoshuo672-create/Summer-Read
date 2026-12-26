@@ -379,7 +379,7 @@ class MainActivity : ComponentActivity() {
             ?.trim()
             ?.take(24)
             ?: source
-        val fileName = com.dsh.srbt.model.BtUtil.sanitizeFileName("$title.txt") ?: "$source-${System.currentTimeMillis()}.txt"
+        val fileName = BtUtil.sanitizeFileName("$title.txt") ?: "$source-${System.currentTimeMillis()}.txt"
         // One directory per import: the display name stays clean while two clipboard
         // imports with the same first line cannot overwrite each other's source file.
         val dir = File(cacheDir, "import/${java.util.UUID.randomUUID()}").apply { mkdirs() }

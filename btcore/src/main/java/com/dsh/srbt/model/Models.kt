@@ -1,6 +1,5 @@
 package com.dsh.srbt.model
 
-import com.dsh.srbt.link.LinkCaps
 import com.dsh.srbt.security.PeerIdentityKeys
 import android.content.Context
 import android.os.Build
@@ -53,7 +52,7 @@ data class BtDeviceInfo(
     /** LE L2CAP PSM for an unauthenticated channel, 0/absent when not advertised. */
     val insecurePsm: Int? = null,
     val ble: Boolean = false,
-    /** Advertised channel capabilities; see [LinkCaps]. */
+    /** Advertised channel capabilities; see link 包的 LinkCaps. */
     val supportsL2cap: Boolean = true,
     val supportsGatt: Boolean = false,
     val supportsRfcomm: Boolean = false,

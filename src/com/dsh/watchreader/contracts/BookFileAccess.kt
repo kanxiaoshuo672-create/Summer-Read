@@ -16,6 +16,14 @@ internal interface BookFileAccess {
     fun bookFiles(): List<File>
     fun bookFile(name: String): File?
 
+    /**
+     * 返回书籍在书库中的目标路径，即使文件当前不存在。
+     *
+     * 删除与恢复需要知道“原本应该在哪里”，才能在文件已经删除后继续完成元数据
+     * 清理或幂等重试；默认实现只覆盖文件存在的场景，生产实现必须校验文件名。
+     */
+    fun bookPath(name: String): File? = bookFile(name)
+
     /** 原子发布；overwrite=false 时同名返回 [BookPublishResult.Conflict]。 */
     fun publish(temp: File, target: File, overwrite: Boolean): BookPublishResult
 

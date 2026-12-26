@@ -1,5 +1,7 @@
 package com.dsh.watchreader.ui
 
+import com.dsh.watchreader.ui.settings.SettingsCardLayout
+
 import kotlin.math.roundToInt
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.ui.settings.SettingsCardPage
@@ -129,7 +131,7 @@ internal class SettingsMaterialControls(private val page: FrameLayout, private v
         return true
     }
 
-    private fun com.dsh.watchreader.ui.settings.SettingsCardLayout.Bounds.toRectF(): RectF =
+    private fun SettingsCardLayout.Bounds.toRectF(): RectF =
         RectF(left, top, right, bottom)
 
     private fun styleButton(button: MaterialButton, selected: Boolean) {

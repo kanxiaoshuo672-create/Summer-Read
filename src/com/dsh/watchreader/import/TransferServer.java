@@ -82,6 +82,14 @@ public class TransferServer {
         ReadingRestoreResult importJson(String json) throws Exception;
     }
 
+    /**
+     * 局域网删除的统一业务入口。由宿主注入书架删除服务；未设置时保留旧的
+     * “先删文件、再回调 Listener”兼容路径，方便独立测试服务器。
+     */
+    public interface BookDeletionHandler {
+        boolean deleteBook(String name);
+    }
+
     public interface Listener {
         void onUploadStarted(String name, long totalBytes);
         void onUploadProgress(String name, float progress, long bytesRead, long totalBytes);
@@ -164,6 +172,11 @@ public class TransferServer {
 
     public void setStatsProvider(StatsProvider provider) {
         this.statsProvider = provider;
+    }
+
+    /** 注入统一删除入口；删除流程与书架共用文件、缓存和元数据的顺序。 */
+    public void setBookDeletionHandler(BookDeletionHandler handler) {
+        events.setBookDeletionHandler(handler);
     }
 
     public String token() {

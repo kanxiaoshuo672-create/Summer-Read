@@ -14,14 +14,17 @@ internal class BookFiles(private val context: Context) : BookFileAccess {
 
     fun list(): List<File> = BookFileCoordinator.list(directory()).filter { supports(it.name) }
 
-    fun find(name: String): File? {
+    fun find(name: String): File? = path(name)?.takeIf { it.isFile }
+
+    private fun path(name: String): File? {
         if (name != File(name).name || !supports(name)) return null
-        return File(directory(), name).takeIf { it.isFile }
+        return File(directory(), name)
     }
 
     override fun bookDirectory(): File = directory()
     override fun bookFiles(): List<File> = list()
     override fun bookFile(name: String): File? = find(name)
+    override fun bookPath(name: String): File? = path(name)
 
     override fun publish(temp: File, target: File, overwrite: Boolean): BookPublishResult =
         when (BookFileCoordinator.publish(temp, target, overwrite)) {

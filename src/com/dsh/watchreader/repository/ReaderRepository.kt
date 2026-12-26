@@ -4,23 +4,9 @@ import android.content.Context
 import com.dsh.watchreader.data.BookFiles
 import com.dsh.watchreader.data.ShelfPreferences
 import com.dsh.watchreader.data.preferences.AuxiliaryStores
+import com.dsh.watchreader.data.preferences.BookIdentityScan
 import com.dsh.watchreader.data.preferences.ReaderStores
 import com.dsh.watchreader.reading.ReaderSessionCoordinator
-
-internal data class ReadingProgress(
-    val chapter: Int,
-    val offset: Int,
-    val percent: Int,
-    val title: String,
-    val lastRead: Long,
-)
-
-internal data class ShelfBook(
-    val name: String,
-    val pinned: Boolean,
-    val progress: ReadingProgress,
-    val seconds: Int,
-)
 
 /**
  * 阅读业务的组合层：只装配 Store / Repository，不创建备份实现，也不处理启动恢复。
@@ -42,7 +28,13 @@ internal class ReaderRepository(
     val bookmarks: BookmarkStore = BookmarkRepository(stores.bookmarks)
     val catalog: CatalogRepository = CatalogRepository(
         app, files, reading, stores.shelf, stores.shelfMetadata, auxiliary.wordCounts, bookmarks,
-        BookDeletionCleanup(reading, bookmarks, stores.collections, auxiliary.wordCounts, stores.shelf, stores.identities),
+        BookDeletionService(
+            files = files,
+            reading = reading,
+            cleanup = BookDeletionCleanup(
+                reading, bookmarks, stores.collections, auxiliary.wordCounts, stores.shelf, stores.identities,
+            ),
+        ),
         { settings.current.txtChapterLimit },
     )
     val imports: BookImportStore = BookImportRepository(app, files)
@@ -61,7 +53,7 @@ internal class ReaderRepository(
     /** 启动/恢复后刷新当前文件别名，并把旧版按书名统计幂等迁移到 bookId。 */
     fun prepareReadingStatistics() {
         val scans = files.list().map { file ->
-            com.dsh.watchreader.data.preferences.BookIdentityScan(
+            BookIdentityScan(
                 file.name, "${file.length()}:${file.lastModified()}",
             )
         }

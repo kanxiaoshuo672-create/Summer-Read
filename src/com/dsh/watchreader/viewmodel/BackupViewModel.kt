@@ -8,19 +8,18 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.dsh.watchreader.backup.AnyRestorePreparation
 import com.dsh.watchreader.backup.BackupCategory
+import com.dsh.watchreader.usecase.BackupWorkflow
 import com.dsh.watchreader.backup.BackupContentPreview
 import com.dsh.watchreader.backup.BackupProgress
 import com.dsh.watchreader.backup.BackupSelection
 import com.dsh.watchreader.backup.FullRestorePreparation
 import com.dsh.watchreader.backup.FullRestorePreview
 import com.dsh.watchreader.backup.FullRestoreResult
-import com.dsh.watchreader.backup.LinkBackupService
 import com.dsh.watchreader.backup.ReadingBackupException
 import com.dsh.watchreader.backup.ReadingBackupPreview
 import com.dsh.watchreader.backup.ReadingRestorePreparation
 import com.dsh.watchreader.backup.ReadingRestoreResult
 import com.dsh.watchreader.backup.ReadingBackupStore
-import com.dsh.srbt.model.BtConstants
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,10 +33,12 @@ internal fun fullRestoreFailureDetail(result: FullRestoreResult): String =
     BackupResultFormatter.fullRestoreFailureDetail(result)
 
 internal class BackupViewModel(
-    private val backup: ReadingBackupStore,
+    backup: ReadingBackupStore,
     /** 生成 Summer Link 备份后的发送动作；默认不发送，测试和旧构建可省略。 */
-    private val sendToLink: ((File) -> Unit)? = null,
+    sendToLink: ((File) -> Unit)? = null,
 ) : ViewModel() {
+    private val workflow = BackupWorkflow(backup, sendToLink)
+
     enum class Phase { IDLE, SELECT, REVIEW_BACKUP, PREVIEW, CONFIRM, DONE, ERROR }
 
     data class State(
@@ -163,7 +164,7 @@ internal class BackupViewModel(
         viewModelScope.launch {
             try {
                 val preview = withContext(Dispatchers.IO) {
-                    backup.previewBackup(selection) { progress -> publishProgress(progress) }
+                    workflow.preview(selection) { progress -> publishProgress(progress) }
                 }
                 mutableState.value = State(
                     phase = Phase.REVIEW_BACKUP,
@@ -202,7 +203,7 @@ internal class BackupViewModel(
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    backup.exportBackup(uri, selection) { progress -> publishProgress(progress) }
+                    workflow.export(uri, selection) { progress -> publishProgress(progress) }
                 }
                 mutableState.value = if (result.ok) {
                     State(
@@ -246,7 +247,7 @@ internal class BackupViewModel(
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    backup.exportBackupToDownloads(selection) { progress -> publishProgress(progress) }
+                    workflow.exportToDownloads(selection) { progress -> publishProgress(progress) }
                 }
                 mutableState.value = State(
                     phase = Phase.DONE,
@@ -285,11 +286,6 @@ internal class BackupViewModel(
 
     private fun exportToLink(selection: BackupSelection) {
         if (busy()) return
-        val service = backup as? LinkBackupService
-        if (service == null) {
-            mutableState.value = State(phase = Phase.ERROR, message = "当前构建不支持发送到 Summer Link", error = true)
-            return
-        }
         lastProgress = null
         mutableState.value = State(
             busy = true,
@@ -301,32 +297,7 @@ internal class BackupViewModel(
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    service.exportBackupForLink(selection) { progress -> publishProgress(progress) }
-                }
-                val path = result.filePath
-                if (!result.ok || path.isNullOrBlank()) {
-                    failure(IllegalStateException(result.message), "生成 Summer Link 备份失败")
-                    return@launch
-                }
-                if (result.sizeBytes > BtConstants.MAX_FILE_BYTES) {
-                    runCatching { File(path).delete() }
-                    failure(
-                        IllegalStateException("备份超过蓝牙单文件 256 MiB 上限，请改用全量备份保存到文件"),
-                        "无法发送到 Summer Link",
-                    )
-                    return@launch
-                }
-                val sender = sendToLink
-                if (sender == null) {
-                    runCatching { File(path).delete() }
-                    failure(IllegalStateException("当前构建没有 Summer Link 发送入口"), "无法发送到 Summer Link")
-                    return@launch
-                }
-                try {
-                    sender(File(path))
-                } catch (error: Exception) {
-                    failure(error, "无法发送到 Summer Link")
-                    return@launch
+                    workflow.exportToLink(selection) { progress -> publishProgress(progress) }
                 }
                 val includesStats = BackupCategory.READING_STATS in selection.categories
                 mutableState.value = State(
@@ -351,12 +322,12 @@ internal class BackupViewModel(
     }
 
     fun suggestedBackupName(): String =
-        backup.suggestedBackupName(BackupSelection.of(mutableState.value.selection))
+        workflow.suggestedBackupName(BackupSelection.of(mutableState.value.selection))
 
     /** 从 SAF 选择文件后读取并校验，展示恢复预览；此时不写任何用户数据。 */
     fun restoreFrom(uri: Uri) {
         restoreFromSource {
-            backup.prepareAnyRestore(uri) { progress -> publishProgress(progress) }
+            workflow.prepareAnyRestore(uri) { progress -> publishProgress(progress) }
         }
     }
 
@@ -435,7 +406,7 @@ internal class BackupViewModel(
         viewModelScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
-                    backup.applyFullRestore(preparation, selection) { progress -> publishProgress(progress) }
+                    workflow.applyFullRestore(preparation, selection) { progress -> publishProgress(progress) }
                 }
                 preparedFull = null
                 mutableState.value = if (result.ok) {
@@ -474,7 +445,7 @@ internal class BackupViewModel(
 
     fun message(text: String) {
         prepared = null
-        preparedFull?.let { backup.discardFullRestore(it) }
+        preparedFull?.let { workflow.discardFullRestore(it) }
         preparedFull = null
         mutableState.value = State(message = text, error = true)
     }
@@ -489,7 +460,7 @@ internal class BackupViewModel(
         mutableState.value = State(busy = true, message = "正在保存当前阅读会话并导出…")
         viewModelScope.launch {
             try {
-                val path = withContext(Dispatchers.IO) { backup.exportToDownload() }
+                val path = withContext(Dispatchers.IO) { workflow.exportToDownload() }
                 mutableState.value = State(
                     phase = Phase.DONE,
                     message = "已导出到 $path",
@@ -509,7 +480,7 @@ internal class BackupViewModel(
         mutableState.value = State(busy = true, message = "正在读取本机阅读数据…")
         viewModelScope.launch {
             try {
-                val preview = withContext(Dispatchers.IO) { backup.previewCurrent() }
+                val preview = withContext(Dispatchers.IO) { workflow.previewCurrent() }
                 mutableState.value = State(
                     phase = Phase.PREVIEW,
                     message = "本次备份预览",
@@ -530,7 +501,7 @@ internal class BackupViewModel(
         mutableState.value = State(busy = true, message = "正在校验备份文件…")
         viewModelScope.launch {
             try {
-                val preparation = withContext(Dispatchers.IO) { backup.prepareRestore(uri) }
+                val preparation = withContext(Dispatchers.IO) { workflow.prepareRestore(uri) }
                 prepared = preparation
                 mutableState.value = State(
                     phase = Phase.CONFIRM,
@@ -561,7 +532,7 @@ internal class BackupViewModel(
         )
         viewModelScope.launch {
             try {
-                val result = withContext(Dispatchers.IO) { backup.applyRestore(preparation) }
+                val result = withContext(Dispatchers.IO) { workflow.applyRestore(preparation) }
                 prepared = null
                 mutableState.value = if (result.ok) {
                     State(
@@ -603,7 +574,7 @@ internal class BackupViewModel(
     }
 
     private fun discardFull() {
-        preparedFull?.let { backup.discardFullRestore(it) }
+        preparedFull?.let { workflow.discardFullRestore(it) }
         preparedFull = null
     }
 
@@ -614,7 +585,7 @@ internal class BackupViewModel(
      */
     private fun discardObtained(preparation: AnyRestorePreparation?) {
         when (preparation) {
-            is AnyRestorePreparation.Full -> backup.discardFullRestore(preparation.preparation)
+            is AnyRestorePreparation.Full -> workflow.discardFullRestore(preparation.preparation)
             is AnyRestorePreparation.Legacy -> Unit
             null -> Unit
         }
@@ -655,7 +626,7 @@ internal class BackupViewModel(
     private fun restorePreviewLines(preview: FullRestorePreview): List<String> =
         BackupResultFormatter.restorePreview(preview)
 
-    private fun exportLines(result: com.dsh.watchreader.backup.FullBackupExportResult): List<String> =
+    private fun exportLines(result: FullBackupExportResult): List<String> =
         BackupResultFormatter.export(result)
 
     private fun restoreResultLines(result: FullRestoreResult): List<String> =

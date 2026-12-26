@@ -1,6 +1,5 @@
 package com.dsh.srbt.model
 
-import com.dsh.srbt.link.BtProtocolException
 import com.dsh.srbt.security.PeerAuth
 import java.nio.ByteBuffer
 import java.util.UUID

@@ -46,10 +46,11 @@ python3 tools/check-style.py
 ```
 
 - `check-legacy-facades.sh`：`Prefs` / `Bookmarks` 只作为历史兼容门面，生产源码不得有新调用；
-- `check-architecture.py`：检查 import 分层、备份/书籍实现边界、页面与 Activity 解耦、层间循环、监听器成对释放、旧接口和 `GlobalScope`；
-- `check-style.py`：检查文件/函数规模、嵌套和复杂度门限。
+- `check-architecture.py`：检查 import 分层、备份/书籍实现边界、页面与 Activity 解耦、层间与 Gradle 模块循环、监听器成对释放、旧接口、`GlobalScope`、Kotlin 完全限定名依赖、未批准的 `runBlocking`、应用层 `Thread.sleep`/`wait` 以及 ViewModel/UI 对同步书籍接口的直接调用；
+- `check-style.py`：检查文件/函数规模、嵌套、复杂度和足够长的重复函数体（基线只冻结已有的旧版/新版 TXT 编码探测重复）；
+- 架构检查扫描根项目、`:btcore` 和 `:phone` 的生产源码，不扫描 AndroidTest/主机测试；协程取消、`BookLease` 关闭等待和真实文件事务仍由主机测试与代码审查补充，静态字符串规则不能替代运行验证。
 
-架构检查扫描根项目和 `:btcore`，不扫描 `:phone` 和 AndroidTest 源码。手机端由自身编译、测试和 lint 覆盖；静态脚本通过不代表所有 Android 行为已在设备上验证。
+静态脚本通过不代表所有 Android 行为已在设备上验证。
 
 ## Android Lint
 

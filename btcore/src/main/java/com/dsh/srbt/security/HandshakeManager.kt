@@ -10,6 +10,7 @@ import com.dsh.srbt.link.PeerSecurity
 import com.dsh.srbt.model.BtConstants
 import com.dsh.srbt.model.BtIdentity
 import com.dsh.srbt.model.BtPeer
+import com.dsh.srbt.model.BtProtocolVersion
 import com.dsh.srbt.model.ConnectionKey
 import com.dsh.srbt.model.Hello
 import com.dsh.srbt.model.MessageType
@@ -113,9 +114,7 @@ internal class HandshakeManager(
                 val frame = FrameCodec.read(stream.input)
                 if (frame.type != MessageType.HELLO) throw BtProtocolException("expected hello")
                 remote = Messages.parseHello(frame.payload)
-                if (remote.protocol != BtConstants.PROTOCOL_VERSION) {
-                    throw BtProtocolException("协议版本不一致")
-                }
+                BtProtocolVersion.requireCompatible(remote.protocol)
                 if (remote.deviceId == identity.deviceId) throw BtProtocolException("不能连接本机")
                 validateAuthShape(remote)
                 remoteAuthNonce = remote.authNonce
@@ -154,9 +153,7 @@ internal class HandshakeManager(
                 }
                 FrameCodec.write(stream.output, MessageType.HELLO_ACK, Messages.encodeHello(ack))
             }
-            if (remote.protocol != BtConstants.PROTOCOL_VERSION) {
-                throw BtProtocolException("协议版本不一致")
-            }
+            BtProtocolVersion.requireCompatible(remote.protocol)
             if (remote.deviceId == identity.deviceId) throw BtProtocolException("不能连接本机")
             val peer = BtPeer(
                 remote.deviceId,

@@ -1,5 +1,11 @@
 package com.dsh.watchreader.bt
 
+import com.dsh.srbt.model.TaskState
+
+import com.dsh.srbt.model.BtPeer
+
+import com.dsh.srbt.model.TextMessage
+
 import com.dsh.srbt.model.BtPermissions
 import com.dsh.srbt.model.BtUtil
 import com.dsh.srbt.link.ConnectionPhase
@@ -72,7 +78,7 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
 
         override fun onTasksChanged(tasks: List<TransferTask>) = refresh()
 
-        override fun onTextMessage(message: com.dsh.srbt.model.TextMessage, from: com.dsh.srbt.model.BtPeer?) = refresh()
+        override fun onTextMessage(message: TextMessage, from: BtPeer?) = refresh()
 
         override fun onOffer(task: TransferTask) {
             post { showOffer(task) }
@@ -169,10 +175,10 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
             }
             textButton.isEnabled = state.phase == ConnectionPhase.CONNECTED
             val active = engine.tasks().count {
-                it.state == com.dsh.srbt.model.TaskState.TRANSFERRING ||
-                    it.state == com.dsh.srbt.model.TaskState.WAITING_ACCEPT ||
-                    it.state == com.dsh.srbt.model.TaskState.QUEUED ||
-                    it.state == com.dsh.srbt.model.TaskState.INTERRUPTED
+                it.state == TaskState.TRANSFERRING ||
+                    it.state == TaskState.WAITING_ACCEPT ||
+                    it.state == TaskState.QUEUED ||
+                    it.state == TaskState.INTERRUPTED
             }
             tasksButton.text = if (active > 0) "传输任务（$active）" else "传输任务"
             invalidate()

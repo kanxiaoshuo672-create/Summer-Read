@@ -134,7 +134,7 @@ internal class ReadingViewModel(
     private fun displayForStored(chapter: Int, offset: Int): Pair<Int, Int> =
         book.toDisplayPosition(boundCanonicalChapter(chapter), offset.coerceAtLeast(0))
 
-    private fun displayForSaved(progress: com.dsh.watchreader.repository.ReadingProgress): Pair<Int, Int> =
+    private fun displayForSaved(progress: ReadingProgress): Pair<Int, Int> =
         displayForStored(restoredCanonicalChapter(progress), progress.offset)
 
     /**
@@ -144,7 +144,7 @@ internal class ReadingViewModel(
      *
      * 这里比较的是规范/物理章节标题；TXT 长章分段只影响展示，不会改动持久化下标。
      */
-    private fun restoredCanonicalChapter(progress: com.dsh.watchreader.repository.ReadingProgress): Int {
+    private fun restoredCanonicalChapter(progress: ReadingProgress): Int {
         val base = boundCanonicalChapter(progress.chapter)
         val title = progress.title
         if (title.isBlank()) return base

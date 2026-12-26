@@ -51,7 +51,7 @@ internal object FullBackupShelfCodec {
             if (!names.add(identity.name)) throw BackupFormatException("书架书籍重复：${identity.name}")
             val pinned = optionalBool(item, "pinned", "置顶状态") ?: false
             val collection = optionalString(item, "collection", "合集名", Limits.MAX_COLLECTION_NAME * 2)
-                ?.let { com.dsh.watchreader.data.preferences.ReadingCollectionsCodec.normalizeName(it) }
+                ?.let { ReadingCollectionsCodec.normalizeName(it) }
             books.add(BackupShelfBook(identity, pinned, collection))
         }
         val orderArray = requireArray(root, "order", Limits.MAX_READING_BACKUP_BOOKS, "书架顺序")
@@ -71,7 +71,7 @@ internal object FullBackupShelfCodec {
             for (index in 0 until collectionsArray.length()) {
                 val item = collectionsArray.optJSONObject(index)
                     ?: throw BackupFormatException("合集第 ${index + 1} 项不是对象")
-                val name = com.dsh.watchreader.data.preferences.ReadingCollectionsCodec.normalizeName(
+                val name = ReadingCollectionsCodec.normalizeName(
                     requireString(item, "name", "合集名", Limits.MAX_COLLECTION_NAME * 2),
                 ) ?: throw BackupFormatException("合集名无效")
                 val listArray = requireArray(item, "books", Limits.MAX_COLLECTION_BOOKS, "合集书籍")

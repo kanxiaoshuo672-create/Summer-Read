@@ -1,5 +1,13 @@
 {
  "files": {},
  "functions": {},
- "notes": "9.3.6 把合集续读的「下一本」按钮/倒计时拆分到 ReaderNextPrompt，ReaderView.kt 回落到 896 行，基线清空；其余文件与函数均未超标。"
+ "notes": "9.6.2 架构治理：文件/函数/嵌套/复杂度阈值保持不变，新增重复函数体检查；基线只记录旧版与新版 TXT 编码探测器中已有的三对相同实现，新增重复会失败。",
+ "duplicates": [
+  "src/com/dsh/watchreader/reading/TxtEncoding.kt::Utf8StreamScanner",
+  "src/com/dsh/watchreader/reading/TxtEncoding.kt::feed",
+  "src/com/dsh/watchreader/reading/TxtEncoding.kt::utf16Score",
+  "src/com/dsh/watchreader/reading/txt/TxtStreamEncoding.kt::Utf8StreamScanner",
+  "src/com/dsh/watchreader/reading/txt/TxtStreamEncoding.kt::feed",
+  "src/com/dsh/watchreader/reading/txt/TxtStreamEncoding.kt::utf16Score"
+ ]
 }

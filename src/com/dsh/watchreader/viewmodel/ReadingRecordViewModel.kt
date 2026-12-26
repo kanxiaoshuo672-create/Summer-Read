@@ -13,7 +13,6 @@ import com.dsh.watchreader.repository.ReadingStatisticsSource
 import java.time.LocalDate
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -149,7 +148,7 @@ internal class ReadingRecordViewModel(
             val chars = if (count > 0) (book.progress.percent.coerceIn(0, 100) * count / 100.0).roundToLong() else 0L
             Volume(
                 name = book.name,
-                title = com.dsh.watchreader.data.SeriesTitle.baseTitle(book.name),
+                title = SeriesTitle.baseTitle(book.name),
                 percent = book.progress.percent.coerceIn(0, 100),
                 seconds = book.seconds,
                 chars = chars,
@@ -184,7 +183,7 @@ internal class ReadingRecordViewModel(
                 if (catalog.cachedWordCount(name) != null) continue
                 try {
                     withTimeoutOrNull(WORD_TIMEOUT_MS) {
-                        runInterruptible(Dispatchers.IO) { catalog.countWords(name) }
+                        catalog.countWordsSuspend(name)
                     }
                 } catch (_: Exception) {
                     // 计数失败不阻塞页面；下次进入详情再试。

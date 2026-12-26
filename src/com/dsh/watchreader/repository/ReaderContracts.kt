@@ -20,7 +20,12 @@ internal data class ShelfReadSnapshot(
 internal interface BookCatalog {
     fun bookExists(name: String): Boolean
     fun bookSize(name: String): Long
+
+    /** 同步兼容入口；可能执行文件 I/O，禁止在主线程调用。 */
     fun epubTitle(name: String): String?
+
+    /** 协程入口：读取 EPUB 标题并在 IO 调度器执行，页面应优先使用本方法。 */
+    suspend fun epubTitleSuspend(name: String): String? = epubTitle(name)
     fun books(): List<ShelfBook>
     fun setPinned(name: String, pinned: Boolean)
 
@@ -62,8 +67,11 @@ internal interface BookCatalog {
     /** 已缓存的字数；文件大小或修改时间变化后视为失效。 */
     fun cachedWordCount(name: String): Long?
 
-    /** 打开书籍统计字数并写入缓存；取消或失败返回 null。 */
+    /** 同步兼容入口；可能执行文件 I/O，禁止在主线程调用。 */
     fun countWords(name: String): Long?
+
+    /** 协程入口：统计字数并在 IO 调度器执行，页面应优先使用本方法。 */
+    suspend fun countWordsSuspend(name: String): Long? = countWords(name)
 
     /** 用已打开书籍算出的字数写入缓存。 */
     fun cacheWordCount(name: String, count: Long)
@@ -186,11 +194,21 @@ internal data class ImportResult(val saved: Int, val total: Int, val oversize: I
 internal interface TransferBookStore {
     fun booksDirectory(): java.io.File
     fun transferPage(): String?
+
+    /** 局域网删除必须走与书架相同的统一删除入口。 */
+    fun deleteBook(name: String): Boolean
+
+    /** 兼容旧调用：调用方已删除文件，只继续完成元数据清理。 */
     fun onBookDeleted(name: String)
 }
 
 internal interface BookSearchStore {
+    /** 同步兼容入口；可能执行文件 I/O，禁止在主线程调用。 */
     fun searchBook(name: String, query: String): List<BookSearch.Result>
+
+    /** 协程入口：允许取消并在 IO 调度器执行，页面应优先使用本方法。 */
+    suspend fun searchBookSuspend(name: String, query: String): List<BookSearch.Result> =
+        searchBook(name, query)
 }
 
 /** 每打开一本书创建一个独立会话协调器；由 Repository 提供存储依赖。 */
