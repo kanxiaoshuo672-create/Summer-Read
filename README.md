@@ -4,7 +4,7 @@
 
 Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内置 TXT / EPUB 阅读引擎。手表端负责书籍解析、排版、阅读、书架、进度、书签、阅读统计、备份和传书；[Summer Link](docs/user-guide/summer-link.md) 是可选的手机辅助端，用于蓝牙收发书籍、接收手表备份并查看阅读记录。看书本身不依赖手机、网络、账号或 Google Play 服务。
 
-项目按 **466×466 圆屏、Android 11（API 30）及以上**的 Wear OS / ColorOS 手表调校；目前确认完成真机测试的设备是 OPPO Watch X2。手表端使用 Kotlin/Java，界面按 Material 3 Expressive（M3E）规范自绘并使用 Material Components 控件；手机端使用 Jetpack Compose。阅读数据默认保存在本机，不提供账号、云同步或在线阅读服务；设备间的数据移动只在用户操作时通过蓝牙或局域网传书发生。
+项目面向 **466×466 圆屏、Android 11+** 的 Wear OS / ColorOS 手表，真机测试设备为 OPPO Watch X2。手表端使用 Kotlin/Java 与 M3E 自绘界面，手机端 Summer Link 使用 Jetpack Compose；阅读数据保存在本机，不提供账号、云同步或在线阅读服务，传书只在用户操作时经蓝牙或局域网进行。
 
 当前源码版本：手表端 **9.6.7**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
@@ -129,11 +129,11 @@ Summer Read 仅提供本地电子书文件的解析、排版及阅读功能，�
 
 ### 已完成真机测试
 
-| 设备 | 系统与屏幕 | 已确认的测试范围 | 未被该记录确认的内容 |
-| --- | --- | --- | --- |
-| OPPO Watch X2 | ColorOS 17 / Android 11，466×466 圆屏 | 维护者已确认在该设备上完成真机测试。仓库中可核对的具体范围是 [9.3.2 测试报告](docs/9.3.2-test-report.md) 对应的 9.3.2 阅读引擎改动：TXT/EPUB 解析、编码探测、章节识别、书内搜索和 CSS/样式边界；该报告同时说明自动化环境当时没有连接设备，真机结论来自维护者确认。仓库没有保存逐项设备日志。 | 9.6.1 的统计筛选、书架排序方式与分卷修复改动，以及 9.6.2 的阅读/缓存改动、真机排版帧率、表冠和触摸、图片解码内存、后台和杀进程、Release 包安装、两台真实设备的蓝牙与备份恢复边界等，未逐项记录，不能据此标记为通过。 |
+| 设备 | 系统与屏幕 | 实测结论 |
+| --- | --- | --- |
+| OPPO Watch X2 | ColorOS 17 / Android 11，466×466 圆屏 | 维护者已完成真机测试；主要功能实际测试未发现明显 Bug，仓库未保存逐项设备日志。 |
 
-“已完成真机测试”只适用于表中列出的 OPPO Watch X2；其他同规格设备不自动归入此类。
+上述结论只适用于 OPPO Watch X2，其他同规格设备不自动归入此类。
 
 ### 未验证设备
 
