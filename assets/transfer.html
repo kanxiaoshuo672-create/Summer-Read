@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Summer Read 无线传书</title>
     <style>
         :root {
@@ -26,6 +26,36 @@
             --on-tertiary-container: #001F28;
             --error: #BA1A1A;
             --error-container: #FFDAD6;
+            --success: #2E6B4F;
+            --toast-bg: #1A1C1B;
+            --toast-fg: #FFFFFF;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #101413;
+                --surface: #171D1B;
+                --surface-high: #1F2724;
+                --surface-highest: #2A3531;
+                --on-surface: #E1E3E1;
+                --on-surface-variant: #BFC9C4;
+                --outline: #8A938E;
+                --outline-variant: #3F4945;
+                --primary: #7AD7C7;
+                --on-primary: #003731;
+                --primary-container: #005048;
+                --on-primary-container: #9CF0E2;
+                --secondary: #B2CCC7;
+                --secondary-container: #344B47;
+                --on-secondary-container: #CDE8E3;
+                --tertiary: #A0CCDD;
+                --tertiary-container: #234C5B;
+                --on-tertiary-container: #C0E8F5;
+                --error: #FFB4AB;
+                --error-container: #93000A;
+                --success: #8FD5B8;
+                --toast-bg: #E1E3E1;
+                --toast-fg: #1A1C1B;
+            }
         }
         * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, "PingFang SC", "Microsoft YaHei", sans-serif; }
         body { background: var(--bg); color: var(--on-surface); display: flex; flex-direction: column; align-items: center; min-height: 100vh; padding: 24px 16px 36px; }
@@ -58,7 +88,7 @@
         .file-header { display: flex; justify-content: space-between; align-items: center; width: 100%; gap: 8px; }
         .file-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 70%; font-weight: 600; color: var(--on-surface); }
         .file-status { font-weight: 700; font-size: 12px; flex: none; }
-        .success { color: #2E6B4F; }
+        .success { color: var(--success); }
         .error { color: var(--error); }
         .progress-track { height: 8px; background: var(--surface-highest); border-radius: 4px; overflow: hidden; margin-top: 10px; display: none; width: 100%; }
         .progress-track.show { display: block; }
@@ -71,7 +101,7 @@
         .shelf-head .desc { text-align: left; margin-bottom: 0; }
         .link-btn { background: none; border: 0; color: var(--primary); font-size: 12px; font-weight: 700; cursor: pointer; padding: 4px 0 0; flex: none; }
         .empty { text-align: center; color: var(--on-surface-variant); font-size: 13px; padding: 14px 12px; list-style: none; }
-        .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: #1A1C1B; color: #FFFFFF; padding: 12px 18px; border-radius: 20px; font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 9; }
+        .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--toast-bg); color: var(--toast-fg); padding: 12px 18px; border-radius: 20px; font-size: 13px; font-weight: 600; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 9; }
         .toast.show { opacity: 1; }
 </style>
 </head>

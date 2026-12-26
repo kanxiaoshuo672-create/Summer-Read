@@ -39,11 +39,11 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private val head = textPaint(Ui.T_TITLE, Ui.TITLE_FACE)
     private val metricLabel = textPaint(10f, Ui.LABEL_FACE)
     private val metricValue = textPaint(15f, Ui.TITLE_FACE)
-    private val dayLabel = textPaint(9f, Ui.BODY_FACE)
+    private val dayLabel = textPaint(10f, Ui.BODY_FACE)
     private val section = textPaint(Ui.T_LABEL, Ui.LABEL_FACE)
     private val item = textPaint(Ui.T_BODY, Ui.LABEL_FACE)
     private val small = textPaint(10.5f, Ui.BODY_FACE)
-    private val tiny = textPaint(9f, Ui.BODY_FACE)
+    private val tiny = textPaint(10f, Ui.BODY_FACE)
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = Ui.unit(context) }
@@ -207,6 +207,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val radius = Ui.cardRadius(context)
         card.color = colors[Ui.C_SURFACE_HIGH]
         canvas.drawRoundRect(left, top, right, bottom, radius, radius, card)
+        rect.set(left, top, right, bottom)
+        Ui.drawSurfaceStroke(context, canvas, rect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
         canvas.clipRect(left, top, right, bottom)
 
@@ -471,6 +473,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val radius = Ui.cardRadius(context)
         card.color = Ui.cardHighColor(context, colors)
         canvas.drawRoundRect(rowPad, y + d, w - rowPad, y + height - 2 * d, radius, radius, card)
+        rect.set(rowPad, y + d, w - rowPad, y + height - 2 * d)
+        Ui.drawSurfaceStroke(context, canvas, rect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
         canvas.clipRect(rowPad, y + d, w - rowPad, y + height - 2 * d)
 
@@ -520,7 +524,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         small.textSize = Ui.sp(context, 10.5f)
         canvas.drawText(Ui.ellipsis(small, meta, w - contentLeft - rowPad - 8 * d), contentLeft, y + 32 * d, small)
 
-        val track = Ui.withAlpha(colors[Ui.C_OUTLINE], 70)
+        val track = Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_STRONG)
         Ui.drawProgressBar(context, canvas, contentLeft, y + 36 * d, w - contentLeft, y + 41 * d, row.percent / 100f, track, colors[Ui.C_PRIMARY])
         canvas.restore()
     }
@@ -531,10 +535,10 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val right = w - rowPad - 12 * d
         val height = entry.height
         val centerY = y + height / 2f
-        line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 64)
+        line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_DIVIDER)
         canvas.drawLine(rowPad + 16 * d, y + 6 * d, rowPad + 16 * d, y + height - 6 * d, line)
         small.textSize = Ui.sp(context, 10.5f)
-        tiny.textSize = Ui.sp(context, 9.5f)
+        tiny.textSize = Ui.sp(context, 10f)
         val info = "${child.progress.percent.coerceIn(0, 100)}% · ${ReadingDuration.duration(child.seconds)}"
         val infoWidth = tiny.measureText(info)
         tiny.color = colors[Ui.C_ON_SURFACE_VARIANT]

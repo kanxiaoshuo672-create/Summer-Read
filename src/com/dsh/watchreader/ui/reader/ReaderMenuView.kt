@@ -54,7 +54,7 @@ internal open class ReaderMenuView(
     private val bookmarkCount = reader.bookmarkCount()
 
     private val head = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.headlineSize(context)
+        textSize = Ui.sp(context, Ui.T_TITLE)
         typeface = Ui.TITLE_FACE
     }
     private val row = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -66,7 +66,7 @@ internal open class ReaderMenuView(
         typeface = Ui.BODY_FACE
     }
     private val tiny = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.sp(context, 9.5f)
+        textSize = Ui.sp(context, 10f)
         typeface = Ui.BODY_FACE
     }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -183,7 +183,10 @@ internal open class ReaderMenuView(
         val d = Ui.unit(context)
         val title = "阅读菜单"
         head.color = colors[Ui.C_ON_SURFACE]
-        c.drawText(title, (width - head.measureText(title)) / 2f, 34 * d, head)
+        c.drawText(
+            title, (width - head.measureText(title)) / 2f,
+            Ui.baseline(head.ascent(), head.descent(), 25 * d), head,
+        )
         drawM3(c, colors, d)
     }
 
@@ -234,8 +237,8 @@ internal open class ReaderMenuView(
 
         if (reader.hasBookmarkOrigin()) drawM3Action(c, colors, shifted(rects[ORIGIN]), context.getString(R.string.return_bookmark_origin), false)
         drawM3Action(c, colors, shifted(rects[9]), "继续阅读", true)
-        drawM3Small(c, colors, d, shifted(rects[6]), context.getString(R.string.previous_chapter), "‹")
-        drawM3Small(c, colors, d, shifted(rects[7]), context.getString(R.string.next_chapter), "›")
+        drawM3Small(c, colors, d, shifted(rects[6]), context.getString(R.string.previous_chapter), Ui.CHEVRON_LEFT)
+        drawM3Small(c, colors, d, shifted(rects[7]), context.getString(R.string.next_chapter), Ui.CHEVRON_RIGHT)
         drawM3Tile(c, colors, d, shifted(rects[0]), context.getString(R.string.toc), "${book.chapterCount()} 章")
         drawM3Tile(c, colors, d, shifted(rects[5]), context.getString(R.string.bookmarks), "$bookmarkCount 个书签")
         drawM3Action(c, colors, shifted(rects[SEARCH]), context.getString(R.string.book_search), false)
@@ -273,6 +276,7 @@ internal open class ReaderMenuView(
     private fun drawM3Tile(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, subtitle: String) {
         card.color = colors[Ui.C_SECONDARY_CONTAINER]
         c.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+        Ui.drawSurfaceStroke(context, c, r, colors[Ui.C_OUTLINE], first = true, last = true)
         row.color = colors[Ui.C_ON_SECONDARY_CONTAINER]
         row.textSize = Ui.sp(context, 14.5f)
         c.drawText(label, r.left + 10 * d, r.top + 24 * d, row)
@@ -283,6 +287,7 @@ internal open class ReaderMenuView(
     private fun drawM3Wide(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, value: String?) {
         card.color = colors[Ui.C_SURFACE_LOW]
         c.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+        Ui.drawSurfaceStroke(context, c, r, colors[Ui.C_OUTLINE], first = true, last = true)
         row.color = colors[Ui.C_ON_SURFACE]
         row.textSize = Ui.sp(context, 14f)
         val textLeft = r.left + 14 * d
@@ -321,14 +326,27 @@ internal open class ReaderMenuView(
             r.centerY() + valuePaint.textSize * .35f, valuePaint)
     }
 
-    private fun drawM3Small(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, arrow: String) {
+    private fun drawM3Small(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, direction: Int) {
         card.color = colors[Ui.C_SURFACE_LOW]
         c.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+        Ui.drawSurfaceStroke(context, c, r, colors[Ui.C_OUTLINE], first = true, last = true)
         row.color = colors[Ui.C_ON_SURFACE]
         row.textSize = Ui.sp(context, 13.5f)
-        val shown = Ui.ellipsis(row, "$arrow $label", r.width() - 16 * d)
-        c.drawText(shown, r.centerX() - row.measureText(shown) / 2f,
-            r.centerY() + row.textSize * .35f, row)
+        val iconInset = 13 * d
+        val iconSize = 3.4f * d
+        val textLeft = if (direction == Ui.CHEVRON_LEFT) r.left + iconInset + iconSize + 4 * d else r.left + 8 * d
+        val textRight = if (direction == Ui.CHEVRON_RIGHT) r.right - iconInset - iconSize - 4 * d else r.right - 8 * d
+        val shown = Ui.ellipsis(row, label, (textRight - textLeft).coerceAtLeast(1f))
+        val textWidth = row.measureText(shown)
+        c.drawText(
+            shown, (textLeft + textRight) / 2f - textWidth / 2f,
+            r.centerY() + row.textSize * .35f, row,
+        )
+        Ui.drawChevron(
+            c,
+            if (direction == Ui.CHEVRON_LEFT) r.left + iconInset else r.right - iconInset,
+            r.centerY(), direction, row.color, iconSize, 1.6f * d,
+        )
     }
 
     private fun drawM3Action(c: Canvas, colors: IntArray, r: RectF, label: String, primary: Boolean) {

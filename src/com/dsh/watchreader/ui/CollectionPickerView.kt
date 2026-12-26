@@ -25,7 +25,7 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
     private val head = textPaint(Ui.T_TITLE, Ui.TITLE_FACE)
     private val subtitle = textPaint(10f, Ui.BODY_FACE)
     private val item = textPaint(12.5f, Ui.LABEL_FACE)
-    private val value = textPaint(9.5f, Ui.BODY_FACE)
+    private val value = textPaint(10f, Ui.BODY_FACE)
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val check = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE

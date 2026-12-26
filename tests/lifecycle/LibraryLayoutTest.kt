@@ -56,6 +56,27 @@ class LibraryLayoutTest {
     }
 
     @Test
+    fun actionBoundsInsetsTheWholeChipHeight() {
+        var span: Pair<Float, Float>? = null
+        val bounds = LibraryLayout.actionBounds(
+            width = 466,
+            d = 1f,
+            rowTop = 100f,
+            rowHeight = 98f,
+            textAscent = -10f,
+            textDescent = 3f,
+            deleteLabelWidth = 40f,
+            insetAt = { top, bottom ->
+                span = top to bottom
+                30f
+            },
+        )
+        requireNotNull(bounds)
+        assertEquals(160f, span?.first ?: 0f, 0.01f)
+        assertEquals(194f, span?.second ?: 0f, 0.01f)
+    }
+
+    @Test
     fun actionBoundsReturnNullWhenTheCircleLeavesNoRoom() {
         assertNull(
             LibraryLayout.actionBounds(

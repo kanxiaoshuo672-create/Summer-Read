@@ -91,10 +91,13 @@ class Ui private constructor() {
         const val C_ON_ERROR = 18
         const val C_SCRIM = 19
 
-        // 描边透明度的统一阶梯：分割线、列表边界、悬浮层各用一档，避免随手填 40/55/90。
-        const val OUTLINE_FAINT = 48
-        const val OUTLINE_DIVIDER = 64
-        const val OUTLINE_STRONG = 112
+        // 描边透明度的统一阶梯：分割线、列表边界、悬浮层、卡片内描边各用一档。
+        const val OUTLINE_FAINT = ThemePalette.OUTLINE_FAINT
+        const val OUTLINE_DIVIDER = ThemePalette.OUTLINE_DIVIDER
+        const val OUTLINE_STRONG = ThemePalette.OUTLINE_STRONG
+        const val OUTLINE_CARD = ThemePalette.OUTLINE_CARD
+        /** 次要文字在卡片上仍达到 WCAG AA 的统一透明度。 */
+        const val TEXT_SECONDARY_ALPHA = ThemePalette.TEXT_SECONDARY_ALPHA
 
         /** 尺寸单位：以 233dp 宽（466px 圆屏）为基准，按屏幕实际宽度归一。 */
         @JvmStatic
@@ -129,6 +132,9 @@ class Ui private constructor() {
         private val surfaceRadii = FloatArray(8)
         private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val surfaceStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+        }
         private val chevronPath = Path()
         private val chevronPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -211,6 +217,36 @@ class Ui private constructor() {
         }
 
         /**
+         * 卡片极细内描边：与 [drawSurface] 共用同一路径，clip 后用两倍线宽描边，
+         * 只让内侧一半落在卡片里，不额外分配 Path/Paint/RectF。
+         */
+        @JvmStatic
+        fun drawSurfaceStroke(
+            ctx: Context,
+            canvas: Canvas,
+            r: RectF,
+            color: Int,
+            first: Boolean,
+            last: Boolean,
+        ) {
+            val uniform = surfaceRadius(ctx, first, last)
+            surfacePath.reset()
+            if (uniform >= 0f) {
+                surfacePath.addRoundRect(r, uniform, uniform, Path.Direction.CW)
+            } else {
+                surfacePath.addRoundRect(r, surfaceRadii, Path.Direction.CW)
+            }
+            val p = surfaceStrokePaint
+            p.style = Paint.Style.STROKE
+            p.color = withAlpha(color, OUTLINE_CARD)
+            p.strokeWidth = maxOf(1f, 0.7f * unit(ctx)) * 2f
+            canvas.save()
+            canvas.clipPath(surfacePath)
+            canvas.drawPath(surfacePath, p)
+            canvas.restore()
+        }
+
+        /**
          * 与 [drawSurface] 共用同一套圆角计算，把后续内容裁进卡片形状；
          * 避免按压底色、角标或预览文字在四角露出直边。
          */
@@ -233,6 +269,8 @@ class Ui private constructor() {
 
         const val CHEVRON_RIGHT = 0
         const val CHEVRON_DOWN = 1
+        const val CHEVRON_LEFT = 2
+        const val CHEVRON_UP = 3
 
         /**
          * 全站复用的矢量 chevron。strokeWidth <= 0 时画实心三角（书架展开/收起），
@@ -261,6 +299,26 @@ class Ui private constructor() {
                     path.lineTo(cx + size, cy - size * .45f)
                     path.lineTo(cx, cy + size * .75f)
                 }
+            } else if (direction == CHEVRON_UP) {
+                if (stroked) {
+                    path.moveTo(cx - size * .55f, cy + size * .30f)
+                    path.lineTo(cx, cy - size * .35f)
+                    path.lineTo(cx + size * .55f, cy + size * .30f)
+                } else {
+                    path.moveTo(cx - size, cy + size * .45f)
+                    path.lineTo(cx + size, cy + size * .45f)
+                    path.lineTo(cx, cy - size * .75f)
+                }
+            } else if (direction == CHEVRON_LEFT) {
+                if (stroked) {
+                    path.moveTo(cx + size * .35f, cy - size * .75f)
+                    path.lineTo(cx - size * .35f, cy)
+                    path.lineTo(cx + size * .35f, cy + size * .75f)
+                } else {
+                    path.moveTo(cx + size * .45f, cy - size)
+                    path.lineTo(cx - size * .75f, cy)
+                    path.lineTo(cx + size * .45f, cy + size)
+                }
             } else if (stroked) {
                 path.moveTo(cx - size * .35f, cy - size * .75f)
                 path.lineTo(cx + size * .35f, cy)
@@ -282,6 +340,46 @@ class Ui private constructor() {
                 path.close()
             }
             canvas.drawPath(path, paint)
+        }
+
+        /**
+         * 自动滚屏胶囊的播放/暂停矢量图标。复用 chevron 的 Paint/Path，
+         * 不再依赖 `▶` / `❚❚` 这类在不同字体下宽度不一致的 Unicode 字符。
+         */
+        @JvmStatic
+        fun drawTransportIcon(
+            canvas: Canvas,
+            cx: Float,
+            cy: Float,
+            size: Float,
+            color: Int,
+            pause: Boolean,
+            strokeWidth: Float,
+        ) {
+            val p = chevronPaint
+            p.color = color
+            p.style = Paint.Style.FILL
+            if (pause) {
+                val half = size * .42f
+                val bar = size * .28f
+                val radius = bar / 2f
+                canvas.drawRoundRect(
+                    cx - half, cy - half, cx - half + bar, cy + half,
+                    radius, radius, p,
+                )
+                canvas.drawRoundRect(
+                    cx + half - bar, cy - half, cx + half, cy + half,
+                    radius, radius, p,
+                )
+                return
+            }
+            val path = chevronPath
+            path.reset()
+            path.moveTo(cx - size * .42f, cy - size * .62f)
+            path.lineTo(cx + size * .64f, cy)
+            path.lineTo(cx - size * .42f, cy + size * .62f)
+            path.close()
+            canvas.drawPath(path, p)
         }
 
         @JvmStatic
@@ -312,39 +410,7 @@ class Ui private constructor() {
          * 角色顺序见 C_* 常量。
          */
         @JvmStatic
-        fun theme(t: Int): IntArray = when (t) {
-            1 -> intArrayOf(
-                0xFF0F1116.toInt(), 0xFFCECCC5.toInt(), 0xFFACADB5.toInt(), 0xFF191B21.toInt(), 0xFF8FB0E6.toInt(),
-                0xFF003063.toInt(), 0xFF224675.toInt(), 0xFFD6E3FF.toInt(), 0xFFBEC4DA.toInt(), 0xFF363C50.toInt(),
-                0xFFDBE2F9.toInt(), 0xFF8FD5C9.toInt(), 0xFF1F4B45.toInt(), 0xFFB0F0E4.toInt(), 0xFF141920.toInt(),
-                0xFF282D35.toInt(), 0xFF878C96.toInt(), 0xFFFFB4AB.toInt(), 0xFF690005.toInt(), 0x99000000.toInt(),
-            )
-            2 -> intArrayOf(
-                0xFFFFF8F2.toInt(), 0xFF211A14.toInt(), 0xFF5C4A3E.toInt(), 0xFFF4E9DC.toInt(), 0xFF8A4F00.toInt(),
-                0xFFFFFFFF.toInt(), 0xFFFFDDBB.toInt(), 0xFF2C1600.toInt(), 0xFF735A3F.toInt(), 0xFFF6DFC4.toInt(),
-                0xFF291806.toInt(), 0xFF006B60.toInt(), 0xFF9EF2E4.toInt(), 0xFF00201C.toInt(), 0xFFFBF2E8.toInt(),
-                0xFFEADFD2.toInt(), 0xFF897468.toInt(), 0xFFBA1A1A.toInt(), 0xFFFFFFFF.toInt(), 0x99000000.toInt(),
-            )
-            3 -> intArrayOf(
-                0xFFFEF7FF.toInt(), 0xFF1D1B20.toInt(), 0xFF49454F.toInt(), 0xFFF3EDF7.toInt(), 0xFF6750A4.toInt(),
-                0xFFFFFFFF.toInt(), 0xFFEADDFF.toInt(), 0xFF21005D.toInt(), 0xFF625B71.toInt(), 0xFFE8DEF8.toInt(),
-                0xFF1D192B.toInt(), 0xFF7D5260.toInt(), 0xFFFFD8E4.toInt(), 0xFF31111D.toInt(), 0xFFF8F2FB.toInt(),
-                0xFFECE6F0.toInt(), 0xFF79747E.toInt(), 0xFFB3261E.toInt(), 0xFFFFFFFF.toInt(), 0x99000000.toInt(),
-            )
-            // 青瓷：参考状态卡片/开关的浅灰底、白卡、青绿主色
-            4 -> intArrayOf(
-                0xFFF5FAF8.toInt(), 0xFF171D1B.toInt(), 0xFF3F4946.toInt(), 0xFFE9EFEC.toInt(), 0xFF006B60.toInt(),
-                0xFFFFFFFF.toInt(), 0xFF9CF0E2.toInt(), 0xFF00201C.toInt(), 0xFF4A635F.toInt(), 0xFFD0E8E3.toInt(),
-                0xFF10201D.toInt(), 0xFF3D6373.toInt(), 0xFFC0E8F5.toInt(), 0xFF001F28.toInt(), 0xFFF0F6F3.toInt(),
-                0xFFE3EAE6.toInt(), 0xFF6F7975.toInt(), 0xFFBA1A1A.toInt(), 0xFFFFFFFF.toInt(), 0x99000000.toInt(),
-            )
-            else -> intArrayOf(
-                0xFF0E0E14.toInt(), 0xFFD2CCC3.toInt(), 0xFFB0AAB7.toInt(), 0xFF191820.toInt(), 0xFFB8A6E4.toInt(),
-                0xFF2F165F.toInt(), 0xFF4A3385.toInt(), 0xFFE8DDFF.toInt(), 0xFFC5BBD6.toInt(), 0xFF463F55.toInt(),
-                0xFFE6DDF5.toInt(), 0xFFEAB4C5.toInt(), 0xFF5E3744.toInt(), 0xFFFFD9E2.toInt(), 0xFF15131C.toInt(),
-                0xFF27232F.toInt(), 0xFF8E8A99.toInt(), 0xFFFFB4AB.toInt(), 0xFF690005.toInt(), 0x99000000.toInt(),
-            )
-        }
+        fun theme(t: Int): IntArray = ThemePalette.theme(t)
 
         // M3E 字阶：小屏上仍保证标题/数字有表现力
         const val T_DISPLAY = 32f
@@ -378,6 +444,14 @@ class Ui private constructor() {
         }
 
         private val SCROLL_FADE = Paint(Paint.ANTI_ALIAS_FLAG)
+        private var fadeLeftShader: LinearGradient? = null
+        private var fadeLeftBg = 0
+        private var fadeLeftFrom = Float.NaN
+        private var fadeLeftTo = Float.NaN
+        private var fadeRightShader: LinearGradient? = null
+        private var fadeRightBg = 0
+        private var fadeRightFrom = Float.NaN
+        private var fadeRightTo = Float.NaN
         private var scrollTopShader: LinearGradient? = null
         private var scrollTopBg = 0
         private var scrollTopAlpha = -1
@@ -436,6 +510,59 @@ class Ui private constructor() {
                 }
                 SCROLL_FADE.setShader(scrollBottomShader)
                 c!!.drawRect(left, from, right, bottom, SCROLL_FADE)
+                SCROLL_FADE.setShader(null)
+            }
+        }
+
+        /** 横向 Tab 条两侧的渐隐提示；只覆盖条带高度，不改动触摸区域。 */
+        @JvmStatic
+        fun drawHorizontalFade(
+            c: Canvas?,
+            left: Float,
+            top: Float,
+            right: Float,
+            bottom: Float,
+            bg: Int,
+            fadeLeft: Boolean,
+            fadeRight: Boolean,
+            edge: Float,
+        ) {
+            if (c == null || edge <= 0f || right <= left || bottom <= top) return
+            val edgeWidth = Math.min(edge, (right - left) / 2f)
+            if (fadeLeft) {
+                val to = left + edgeWidth
+                if (fadeLeftShader == null || fadeLeftBg != bg || fadeLeftFrom != left ||
+                    fadeLeftTo != to
+                ) {
+                    fadeLeftShader = LinearGradient(
+                        left, 0f, to, 0f,
+                        intArrayOf(withAlpha(bg, 255), withAlpha(bg, 0)),
+                        floatArrayOf(0f, 1f), Shader.TileMode.CLAMP,
+                    )
+                    fadeLeftBg = bg
+                    fadeLeftFrom = left
+                    fadeLeftTo = to
+                }
+                SCROLL_FADE.setShader(fadeLeftShader)
+                c.drawRect(left, top, to, bottom, SCROLL_FADE)
+                SCROLL_FADE.setShader(null)
+            }
+            if (fadeRight) {
+                val from = right - edgeWidth
+                if (fadeRightShader == null || fadeRightBg != bg || fadeRightFrom != from ||
+                    fadeRightTo != right
+                ) {
+                    fadeRightShader = LinearGradient(
+                        from, 0f, right, 0f,
+                        intArrayOf(withAlpha(bg, 0), withAlpha(bg, 255)),
+                        floatArrayOf(0f, 1f), Shader.TileMode.CLAMP,
+                    )
+                    fadeRightBg = bg
+                    fadeRightFrom = from
+                    fadeRightTo = right
+                }
+                SCROLL_FADE.setShader(fadeRightShader)
+                c.drawRect(from, top, right, bottom, SCROLL_FADE)
                 SCROLL_FADE.setShader(null)
             }
         }

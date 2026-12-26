@@ -27,7 +27,7 @@ internal open class AllBookmarksView(
 
     private val title = textPaint(Ui.headlineSize(context), Ui.TITLE_FACE)
     private val small = textPaint(Ui.sp(context, 10.5f), Ui.BODY_FACE)
-    private val bookLabel = textPaint(Ui.sp(context, 9.5f), Ui.LABEL_FACE)
+    private val bookLabel = textPaint(Ui.sp(context, 10f), Ui.LABEL_FACE)
     private val chapterTitle = textPaint(Ui.sp(context, 13f), Ui.LABEL_FACE)
     private val snippet = textPaint(Ui.sp(context, 10f), Ui.BODY_FACE)
     private val button = textPaint(Ui.sp(context, 10f), Ui.LABEL_FACE)
@@ -135,7 +135,7 @@ internal open class AllBookmarksView(
             val empty = "还没有书签"
             val tip = "阅读菜单 → 书签 → 添加当前位置"
             canvas.drawText(empty, (w - small.measureText(empty)) / 2, listTop + 44 * d, small)
-            small.textSize = Ui.sp(context, 9.5f)
+            small.textSize = Ui.sp(context, 10f)
             canvas.drawText(tip, (w - small.measureText(tip)) / 2, listTop + 62 * d, small)
             small.textSize = Ui.sp(context, 10.5f)
         } else {

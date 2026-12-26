@@ -76,19 +76,26 @@ final class ReaderGeometry {
 
         int contentW = Math.max(40, width - 2 * padX);
         int contentH = Math.max(40, height - padTop - padBottom);
-        float left = padX;
-        float right = width - padX;
-        float top = padTop;
-        float bottom = height - padBottom;
+        float corner = cornerDistance(
+                padX, width - padX, padTop, height - padBottom, centerX, centerY);
+        return new Metrics(padX, padTop, padBottom, contentW, contentH, corner, safeRadius);
+    }
+
+    /**
+     * 内容矩形四个角到圆心的最大距离。必须用绝对值：当上下边距不对称时，
+     * 矩形可能整体落在圆心上方或下方，max(0, y - centerY) 会漏掉整条边。
+     */
+    static float cornerDistance(float left, float right, float top, float bottom,
+                                float centerX, float centerY) {
         float corner = 0f;
         for (float x : new float[]{left, right}) {
             for (float y : new float[]{top, bottom}) {
-                float dx = Math.max(0f, x - centerX);
-                float dy = Math.max(0f, y - centerY);
+                float dx = Math.abs(x - centerX);
+                float dy = Math.abs(y - centerY);
                 corner = Math.max(corner, (float) Math.sqrt(dx * dx + dy * dy));
             }
         }
-        return new Metrics(padX, padTop, padBottom, contentW, contentH, corner, safeRadius);
+        return corner;
     }
 
     static float arcRadius(int width, int height, float unit) {

@@ -130,7 +130,7 @@ internal open class BookmarkView(
             val empty = "还没有书签"
             val tip = "阅读菜单 → 书签 → 添加当前位置"
             canvas.drawText(empty, (w - small.measureText(empty)) / 2, listTop + 42 * d, small)
-            small.textSize = Ui.sp(context, 9.5f)
+            small.textSize = Ui.sp(context, 10f)
             canvas.drawText(tip, (w - small.measureText(tip)) / 2, listTop + 60 * d, small)
             small.textSize = Ui.sp(context, 10.5f)
         } else {

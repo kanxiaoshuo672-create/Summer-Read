@@ -18,14 +18,17 @@ import github.summer_moon.dsh.R
 /**
  * 书架绘制：只读 RenderState 并画 Canvas，不修改 ViewModel、不做触摸判定。
  *
- * 三种行：普通书卡（98dp）、合集头（98dp，带展开箭头和卷数/已读）、展开后的
- * 分卷（54dp，紧凑、无按钮）。
+ * 三种行：普通书卡（72dp，长按进详情操作）、合集头（98dp，保留置顶/解散芯片）、
+ * 展开后的分卷（48dp，紧凑、无按钮）。
  */
 internal class LibraryRenderer(private val context: android.content.Context) {
-    /** 行槽位在卡片下方预留的组内间隙；绘制时从槽位高度中扣掉。 */
-    val cardGap: Float = Ui.cardGroupGap(context)
-    val rowHeight: Float = 98 * Ui.unit(context) + cardGap
-    val childHeight: Float = 54 * Ui.unit(context) + cardGap
+    /** 独立书卡之间的留白；绘制时从槽位高度中扣掉。 */
+    val cardGap: Float = 7 * Ui.unit(context)
+    val bookHeight: Float = 72 * Ui.unit(context) + cardGap
+    val groupHeight: Float = 98 * Ui.unit(context) + cardGap
+    val childHeight: Float = 48 * Ui.unit(context) + cardGap
+    /** 键盘翻页仍按普通书卡步进。 */
+    val rowHeight: Float = bookHeight
     val listTop: Float = 83 * Ui.unit(context)
 
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
@@ -73,7 +76,6 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val totalSeconds: Int,
         val wordCounts: Map<String, Long>,
         val scroll: Int,
-        val deleteArmed: String?,
         val listBottom: Float,
         val width: Int,
         val height: Int,
@@ -82,6 +84,8 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val loading: Boolean = false,
         val loadFailed: Boolean = false,
         val pressedIndex: Int = -1,
+        val pressedX: Float = 0f,
+        val pressedY: Float = 0f,
     )
 
     private fun TextPaint.tabularNumbers() {
@@ -120,7 +124,11 @@ internal class LibraryRenderer(private val context: android.content.Context) {
             rowHeight = rowHeight,
             textAscent = action.fontMetrics.top,
             textDescent = action.fontMetrics.bottom,
-            deleteLabelWidth = action.measureText("确认删除"),
+            deleteLabelWidth = maxOf(
+                action.measureText("确认删除"),
+                action.measureText("移出合集"),
+                action.measureText("取消合并"),
+            ),
             insetAt = { bandTop, bandBottom ->
                 LibraryGeometry.bandInset(width, height, listTop, listBottom, bandTop, bandBottom, d)
             },
@@ -226,29 +234,27 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         top: Float,
         height: Float,
     ) {
-        val left = 8 * d
-        val right = state.width - 8 * d
+        val left = 13 * d
+        val right = state.width - 13 * d
         val bottom = top + height - cardGap
         card.color = Ui.cardLowColor(context, colors)
         cardRect.set(left, top, right, bottom)
-        Ui.drawSurface(context, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
+        // 独立书卡始终使用外圆角，不再按组内 5dp 小圆角粘连。
+        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        Ui.drawSurfaceStroke(context, canvas, cardRect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
-        Ui.clipSurface(context, canvas, cardRect, index == 0, index == state.rows.lastIndex)
+        Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
         val percent = book.progress.percent.coerceIn(0, 100)
-        drawBookHeading(canvas, state, colors, d, top + 20 * d, book, percent)
-        drawBookProgress(canvas, state, colors, d, book, percent, top + 47 * d, top + 52 * d)
-        val bounds = actionBounds(index, state.scroll, state.listBottom, state.width, state.height, state.offsets)
-        if (bounds != null) {
-            pinRect.set(bounds.pinLeft, bounds.pinTop, bounds.pinRight, bounds.pinBottom)
-            deleteRect.set(bounds.deleteLeft, bounds.deleteTop, bounds.deleteRight, bounds.deleteBottom)
-            drawChip(canvas, colors, pinRect, if (book.pinned) "取消置顶" else "置顶", danger = false)
-            val armed = book.name == state.deleteArmed
-            drawChip(canvas, colors, deleteRect, if (armed) "确认删除" else "删除", armed)
-        }
+        // 72dp 节奏：顶部 14 留白 → 书名 → 8 间距 → 章节 → 10 间距 → 进度条 → 底部留白。
+        drawBookHeading(canvas, state, colors, d, top + 22 * d, book, percent)
+        drawBookProgress(canvas, state, colors, d, book, percent, top + 48 * d, top + 59 * d)
         canvas.restore()
     }
 
-    /** 按下行叠一层低透明度主题色，与阅读菜单/开关的按压反馈保持同一种语言。 */
+    /**
+     * 按压反馈：普通书卡/分卷叠整卡浅色；合集头只高亮真正按下的芯片，
+     * 不再因为按到芯片就让整张合集卡一起变色。
+     */
     private fun drawPress(
         canvas: Canvas,
         state: RenderState,
@@ -260,16 +266,30 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         height: Float,
     ) {
         pressPaint.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 28)
-        if (row.child) {
-            val radius = Ui.innerCardRadius(context)
-            canvas.drawRoundRect(
-                16 * d, top, state.width - 16 * d, top + height - cardGap,
-                radius, radius, pressPaint,
+        if (row.fold) {
+            val bounds = actionBounds(
+                index, state.scroll, state.listBottom, state.width, state.height, state.offsets,
+            ) ?: return
+            val pressed = when {
+                state.pressedX >= bounds.pinLeft && state.pressedX <= bounds.pinRight &&
+                    state.pressedY >= bounds.pinTop && state.pressedY <= bounds.pinBottom -> pinRect
+                state.pressedX >= bounds.deleteLeft && state.pressedX <= bounds.deleteRight &&
+                    state.pressedY >= bounds.deleteTop && state.pressedY <= bounds.deleteBottom -> deleteRect
+                else -> return
+            }
+            pressed.set(
+                if (pressed === pinRect) bounds.pinLeft else bounds.deleteLeft,
+                bounds.pinTop,
+                if (pressed === pinRect) bounds.pinRight else bounds.deleteRight,
+                bounds.pinBottom,
             )
-        } else {
-            cardRect.set(8 * d, top, state.width - 8 * d, top + height - cardGap)
-            Ui.drawSurface(context, canvas, cardRect, pressPaint, index == 0, index == state.rows.lastIndex)
+            val radius = Ui.buttonRadius(context, pressed.height())
+            canvas.drawRoundRect(pressed, radius, radius, pressPaint)
+            return
         }
+        val inset = if (row.child) 21 * d else 13 * d
+        cardRect.set(inset, top, state.width - inset, top + height - cardGap)
+        Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
     }
 
     /** 合集头：展开箭头、合集名、已读卷数、进度条，以及整组置顶/解散两个动作。 */
@@ -283,14 +303,15 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         top: Float,
         height: Float,
     ) {
-        val left = 8 * d
-        val right = state.width - 8 * d
+        val left = 13 * d
+        val right = state.width - 13 * d
         val bottom = top + height - cardGap
         card.color = Ui.cardHighColor(context, colors)
         cardRect.set(left, top, right, bottom)
-        Ui.drawSurface(context, canvas, cardRect, card, index == 0, index == state.rows.lastIndex)
+        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        Ui.drawSurfaceStroke(context, canvas, cardRect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
-        Ui.clipSurface(context, canvas, cardRect, index == 0, index == state.rows.lastIndex)
+        Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
 
         val group = row.group
         val expanded = group.key in state.expanded
@@ -367,7 +388,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         )
         Ui.drawProgressBar(
             context, canvas, barLeft, barTop, state.width - barLeft, barBottom, group.percent / 100f,
-            Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_DIVIDER), colors[Ui.C_PRIMARY],
+            Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_STRONG), colors[Ui.C_PRIMARY],
         )
 
         val bounds = actionBounds(index, state.scroll, state.listBottom, state.width, state.height, state.offsets)
@@ -392,21 +413,21 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         top: Float,
         height: Float,
     ) {
-        val left = 16 * d
-        val right = state.width - 16 * d
+        val left = 21 * d
+        val right = state.width - 21 * d
         card.color = Ui.cardLowColor(context, colors)
         cardRect.set(left, top, right, top + height - cardGap)
-        val radius = Ui.innerCardRadius(context)
-        canvas.drawRoundRect(cardRect, radius, radius, card)
+        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        Ui.drawSurfaceStroke(context, canvas, cardRect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
-        Ui.clipSurface(context, canvas, cardRect, first = false, last = false)
+        Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
         val centerY = top + (height - cardGap) / 2f
         guide.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 64)
         guide.strokeWidth = 1.2f * d
         canvas.drawLine(left + 4 * d, top + 10 * d, left + 4 * d, top + height - cardGap - 10 * d, guide)
         val volume = row.group.books.indexOfFirst { it.name == book.name } + 1
-        value.textSize = 9.5f * d
-        value.color = Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 200)
+        value.textSize = 10f * d
+        value.color = Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], Ui.TEXT_SECONDARY_ALPHA)
         val indexLabel = String.format(java.util.Locale.ROOT, "%02d", volume)
         val indexWidth = value.measureText(indexLabel)
         canvas.drawText(
@@ -456,8 +477,8 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         )
         var chapterRight = state.width - chapterLeft
         state.wordCounts[book.name]?.let { count ->
-            value.textSize = Ui.sp(context, 9f)
-            value.color = Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 190)
+            value.textSize = Ui.sp(context, 10f)
+            value.color = Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], Ui.TEXT_SECONDARY_ALPHA)
             val label = Ui.wordCountLabel(count)
             val labelWidth = value.measureText(label)
             canvas.drawText(label, chapterRight - labelWidth, chapterY, value)
@@ -470,7 +491,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         )
         Ui.drawProgressBar(
             context, canvas, barLeft, barTop, state.width - barLeft, barBottom, percent / 100f,
-            Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_DIVIDER), colors[Ui.C_PRIMARY],
+            Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_STRONG), colors[Ui.C_PRIMARY],
         )
     }
 
@@ -487,12 +508,12 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val format = if (epub) "EPUB" else "TXT"
         item.textSize = 14.2f * d
         item.color = colors[Ui.C_ON_SURFACE]
-        small.textSize = 8.5f * d
+        small.textSize = 10f * d
         small.typeface = Ui.LABEL_FACE
         value.textSize = 10.5f * d
-        value.color = Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 220)
+        value.color = Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], Ui.TEXT_SECONDARY_ALPHA)
         val formatWidth = small.measureText(format)
-        val tagWidth = formatWidth + 9 * d
+        val tagWidth = formatWidth + 7 * d
         val half = 7.5f * d
         var left = LibraryGeometry.bandInset(
             state.width, state.height, listTop, state.listBottom, centerY - half, centerY + half, d,
@@ -504,11 +525,10 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val progressWidth = value.measureText(progress)
         val gap = 5 * d
         if (right - left >= titleSpace + tagWidth + gap) {
-            chip.color = colors[if (epub) Ui.C_TERTIARY_CONTAINER else Ui.C_SECONDARY_CONTAINER]
-            canvas.drawRoundRect(left, centerY - half, left + tagWidth, centerY + half, half, half, chip)
-            small.color = colors[if (epub) Ui.C_ON_TERTIARY_CONTAINER else Ui.C_ON_SECONDARY_CONTAINER]
+            // 轻量文字角标：不再用整块底色与进度条、书名抢焦点。
+            small.color = colors[Ui.C_ON_SURFACE_VARIANT]
             canvas.drawText(
-                format, left + (tagWidth - formatWidth) / 2f,
+                format, left,
                 Ui.baseline(small.ascent(), small.descent(), centerY), small,
             )
             left += tagWidth + gap
@@ -532,8 +552,9 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val radius = Ui.buttonRadius(context, rect.height())
         canvas.drawRoundRect(rect, radius, radius, chip)
         action.color = colors[if (danger) Ui.C_ON_ERROR else Ui.C_ON_SECONDARY_CONTAINER]
+        val shown = Ui.ellipsis(action, label, (rect.width() - 8 * Ui.unit(context)).coerceAtLeast(1f))
         canvas.drawText(
-            label, rect.centerX() - action.measureText(label) / 2f,
+            shown, rect.centerX() - action.measureText(shown) / 2f,
             Ui.baseline(action.ascent(), action.descent(), rect.centerY()), action,
         )
     }
@@ -575,6 +596,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
             leftInset = LibraryGeometry.contentInset(state.width, state.height, d),
             labelWidths = tabLabelWidths,
             scroll = tabScroll,
+            top = 54 * d,
         )
         tabLeft = strip.left
         tabRight = strip.right
@@ -587,7 +609,8 @@ internal class LibraryRenderer(private val context: android.content.Context) {
             val rect = tabRects[index]
             val x = strip.x(index, tabScroll)
             rect.set(x, strip.top, x + strip.cell, strip.top + strip.height)
-            val selected = index == 0
+            // 搜索态应高亮「搜索」Tab，而不是仍停在「全部」。
+            val selected = if (state.query.isNotEmpty()) index == 1 else index == 0
             chip.color = if (selected) {
                 colors[Ui.C_PRIMARY_CONTAINER]
             } else {
@@ -603,6 +626,15 @@ internal class LibraryRenderer(private val context: android.content.Context) {
             )
         }
         canvas.restore()
+        if (strip.maxScroll > 0.5f) {
+            canvas.save()
+            canvas.clipRect(tabLeft, strip.top, tabRight, strip.top + strip.height)
+            Ui.drawHorizontalFade(
+                canvas, tabLeft, strip.top, tabRight, strip.top + strip.height,
+                colors[Ui.C_BG], tabScroll > 0.5f, tabScroll < strip.maxScroll - 0.5f, 18 * d,
+            )
+            canvas.restore()
+        }
     }
 
     fun tabLabel(index: Int): String = if (index == 1) "搜索" else context.getString(TABS[index])

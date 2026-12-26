@@ -54,8 +54,10 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
         override fun scroll() = this@SettingsView.scroll
         override fun setScroll(value: Int) { this@SettingsView.scroll = value }
         override fun maxScroll() = this@SettingsView.maxScroll()
-        override fun targetAt(x: Float, y: Float): Int? =
-            page.cards.firstOrNull { it.bounds.contains(x, y + this@SettingsView.scroll) }?.type
+        override fun targetAt(x: Float, y: Float): Int? {
+            if (y < settingsHeaderBottom()) return null
+            return page.cards.firstOrNull { it.bounds.contains(x, y + this@SettingsView.scroll) }?.type
+        }
         override fun onScrollChanged() {
             material.scrollTo(this@SettingsView.scroll)
         }
@@ -185,6 +187,16 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
     }
 
     private fun maxScroll() = maxOf(0f, page.contentH - height).toInt()
+
+    private fun settingsHeaderBottom(): Float = 46 * Ui.unit(context)
+
+    protected override fun dispatchDraw(canvas: Canvas) {
+        val top = settingsHeaderBottom()
+        canvas.save()
+        canvas.clipRect(0f, top, width.toFloat(), height.toFloat())
+        super.dispatchDraw(canvas)
+        canvas.restore()
+    }
 
     /**
      * 字号/行距只影响预览卡高度：重算卡片几何并平移现有 Material 控件，

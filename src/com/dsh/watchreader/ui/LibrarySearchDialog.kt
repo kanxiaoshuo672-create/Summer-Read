@@ -203,7 +203,7 @@ internal class LibrarySearchDialog private constructor(
 
     private inner class PreviewRow {
         private var book: ShelfBook? = null
-        private val badge = label(8.5f, Ui.C_PRIMARY)
+        private val badge = label(10f, Ui.C_PRIMARY)
         private val title = label(12.5f, Ui.C_ON_SURFACE).apply {
             setSingleLine(true)
             ellipsize = TextUtils.TruncateAt.END

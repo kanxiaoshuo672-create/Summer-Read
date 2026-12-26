@@ -67,8 +67,9 @@ internal object M3eDialogs {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
         }
+        val titleView = headline(app, title, colors)
         content.addView(
-            headline(app, title, colors),
+            titleView,
             LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT),
         )
         content.addView(
@@ -135,6 +136,9 @@ internal object M3eDialogs {
         column.addView(actions, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         root.addView(column, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            fitRoundInsets(root, titleView, actions, d)
+        }
         dialog.setContentView(root)
         dialog.setOnCancelListener {
             if (resolved) return@setOnCancelListener
@@ -178,8 +182,6 @@ internal object M3eDialogs {
     ): TextView = TextView(app).apply {
         this.text = text
         gravity = Gravity.CENTER
-        maxLines = 4
-        ellipsize = TextUtils.TruncateAt.END
         typeface = Ui.BODY_FACE
         setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
         setTextColor(color)
@@ -201,11 +203,48 @@ internal object M3eDialogs {
         includeFontPadding = false
         setSingleLine(true)
         ellipsize = TextUtils.TruncateAt.END
-        setPadding(0, 0, 0, 0)
+        setPadding(dp(d, 12f), 0, dp(d, 12f), 0)
         setTextSize(TypedValue.COMPLEX_UNIT_PX, Ui.sp(host.appContext, 13f))
         cornerRadius = dp(d, height / 2f)
         elevation = 0f
         stateListAnimator = null
+    }
+
+    /**
+     * 圆屏顶部/底部的可视弦宽不同；按标题栏与按钮栏实际 Y 区间分别求左右内缩，
+     * 而不是在贴弧的位置硬写 20/30dp。布局变化时重算，值不变就不触发下一轮布局。
+     */
+    private fun fitRoundInsets(root: View, title: TextView, actions: LinearLayout, d: Float) {
+        if (root.width <= 0 || root.height <= 0 || title.height <= 0 || actions.height <= 0) return
+        val width = root.width.toFloat()
+        val height = root.height.toFloat()
+        val titleSpan = verticalSpan(root, title)
+        val actionSpan = verticalSpan(root, actions)
+        val titleInset = maxOf(
+            Ui.roundScreenInset(width, height, titleSpan.first, 2 * d),
+            Ui.roundScreenInset(width, height, titleSpan.second, 2 * d),
+        )
+        val actionInset = maxOf(
+            Ui.roundScreenInset(width, height, actionSpan.first, 2 * d),
+            Ui.roundScreenInset(width, height, actionSpan.second, 2 * d),
+        )
+        val titlePad = maxOf(dp(d, 20f), titleInset.roundToInt())
+        val actionPad = maxOf(dp(d, 30f), actionInset.roundToInt())
+        if (title.paddingLeft != titlePad || title.paddingRight != titlePad) {
+            title.setPadding(titlePad, 0, titlePad, 0)
+        }
+        if (actions.paddingLeft != actionPad || actions.paddingRight != actionPad) {
+            actions.setPadding(actionPad, 0, actionPad, 0)
+        }
+    }
+
+    private fun verticalSpan(root: View, child: View): Pair<Float, Float> {
+        val childLoc = IntArray(2)
+        val rootLoc = IntArray(2)
+        child.getLocationInWindow(childLoc)
+        root.getLocationInWindow(rootLoc)
+        val top = (childLoc[1] - rootLoc[1]).toFloat()
+        return top to (top + child.height)
     }
 
     private fun animateIn(root: View) {

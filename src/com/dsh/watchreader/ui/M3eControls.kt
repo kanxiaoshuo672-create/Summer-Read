@@ -221,7 +221,8 @@ internal class M3eSwitchView(
         canvas.drawRoundRect(left, top, left + trackWidth, top + trackHeight, radius, radius, trackPaint)
         if (progress < 0.99f) {
             outlinePaint.strokeWidth = max(1f, d)
-            outlinePaint.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 140)
+            // 关闭态描边在浅色主题仍要清晰，不再用 140/255 的半透明灰。
+            outlinePaint.color = Ui.withAlpha(colors[Ui.C_OUTLINE], 180)
             canvas.drawRoundRect(left, top, left + trackWidth, top + trackHeight, radius, radius, outlinePaint)
         }
 

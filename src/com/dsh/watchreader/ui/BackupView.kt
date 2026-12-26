@@ -44,6 +44,7 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
     private val secondaryRect = RectF()
     private val progressRect = RectF()
     private val statusRect = RectF()
+    private val itemRect = RectF()
     private var unit = 0f
     private var lastPhase: BackupViewModel.Phase? = null
     private var cacheInvalidated = false
@@ -182,15 +183,16 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         unit = minOf(Ui.unit(context), h / 280f)
         val pad = 40 * unit
-        val bottom = h - 8 * unit
-        val top = h - 42 * unit
+        // 底栏必须落在圆屏安全弦宽内，不能只按屏幕高度贴底。
+        val bottom = buttonBarBottom(w, h)
+        val top = bottom - 34 * unit
         if (hasSecondary(state.phase)) {
             secondaryRect.set(pad, top, w * 0.47f, bottom)
             primaryRect.set(w * 0.51f, top, w - pad, bottom)
         } else {
             primaryRect.set(w * 0.30f, top, w * 0.70f, bottom)
         }
-        statusRect.set(pad, 74 * unit, w - pad, h - 58 * unit)
+        statusRect.set(pad, 74 * unit, w - pad, minOf(h - 58 * unit, top - 8 * unit))
         progressRect.set(pad + 14 * unit, h - 58 * unit, w - pad - 14 * unit, h - 54 * unit)
         primary.placeTransferButton(primaryRect, unit, 11.5f)
         secondary.placeTransferButton(secondaryRect, unit, 11f)
@@ -198,10 +200,22 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 
+    /**
+     * 按钮栏底部：从圆心向下求可用弦宽等于按钮所需宽度时的 Y，
+     * 再留 4dp 抗锯齿余量。button 左右各 40dp，因此所需半宽为 width/2 - 40dp。
+     */
+    private fun buttonBarBottom(w: Float, h: Float): Float {
+        val radius = minOf(w, h) / 2f
+        val halfNeeded = (w / 2f - 40 * unit).coerceAtLeast(0f)
+        val dy = kotlin.math.sqrt((radius * radius - halfNeeded * halfNeeded).coerceAtLeast(0f))
+        return minOf(h - 8 * unit, h / 2f + dy - 4 * unit)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val colors = Ui.palette(context)
         canvas.drawColor(colors[Ui.C_BG])
-        title.textSize = Ui.T_HEADLINE * unit
+        val headerUnit = Ui.unit(context)
+        title.textSize = Ui.sp(context, Ui.T_TITLE)
         title.color = colors[Ui.C_ON_SURFACE]
         body.textSize = 10.5f * unit
         body.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -218,7 +232,10 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
             BackupViewModel.Phase.ERROR -> "操作失败"
             BackupViewModel.Phase.PREVIEW -> "备份预览"
         }
-        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 28 * unit, title)
+        canvas.drawText(
+            heading, (width - title.measureText(heading)) / 2f,
+            Ui.baseline(title.ascent(), title.descent(), 25 * headerUnit), title,
+        )
         val caption = captionText()
         body.color = if (state.error) colors[Ui.C_ERROR] else colors[Ui.C_ON_SURFACE_VARIANT]
         val captionText = Ui.ellipsis(body, caption, width - 80 * unit)
@@ -296,10 +313,12 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
             val y = top + index * (height + gap) - homeScroll
             card.color = if (index == 0) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, colors)
             canvas.drawRoundRect(left, y, right, y + height, radius, radius, card)
+            itemRect.set(left, y, right, y + height)
+            Ui.drawSurfaceStroke(context, canvas, itemRect, colors[Ui.C_OUTLINE], first = true, last = true)
             label.color = if (index == 0) colors[Ui.C_ON_PRIMARY_CONTAINER] else colors[Ui.C_ON_SURFACE]
             label.textSize = 13f * unit
             canvas.drawText(entry.first, left + 16 * unit, y + 23 * unit, label)
-            body.textSize = 9.5f * unit
+            body.textSize = 10f * unit
             body.color = if (index == 0) Ui.withAlpha(colors[Ui.C_ON_PRIMARY_CONTAINER], 200)
             else colors[Ui.C_ON_SURFACE_VARIANT]
             canvas.drawText(
@@ -336,14 +355,16 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         val left = 40 * unit
         val right = width - 40 * unit
         val top = 52 * unit
-        val height = 28 * unit
-        val gap = 3 * unit
+        val height = categoryRowHeight()
+        val gap = categoryRowGap()
         val radius = Ui.cardRadius(context)
         for ((index, category) in ordered.withIndex()) {
             val y = top + index * (height + gap)
             val selected = category in state.selection
             card.color = if (selected) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, colors)
             canvas.drawRoundRect(left, y, right, y + height, radius, radius, card)
+            itemRect.set(left, y, right, y + height)
+            Ui.drawSurfaceStroke(context, canvas, itemRect, colors[Ui.C_OUTLINE], first = true, last = true)
             val fg = if (selected) colors[Ui.C_ON_PRIMARY_CONTAINER] else colors[Ui.C_ON_SURFACE]
             val box = 13 * unit
             val bx = left + 12 * unit
@@ -362,43 +383,78 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
             val count = counts?.get(category)
             val detail = if (count != null) "$count" else ""
             val detailWidth = if (detail.isEmpty()) 0f else body.measureText(detail) + 10 * unit
+            val textY = Ui.baseline(label.ascent(), label.descent(), y + height / 2f)
             if (detail.isNotEmpty()) {
                 body.textSize = 10f * unit
-                body.color = Ui.withAlpha(fg, 190)
-                canvas.drawText(detail, right - 14 * unit - body.measureText(detail), y + 22 * unit, body)
+                body.color = Ui.withAlpha(fg, Ui.TEXT_SECONDARY_ALPHA)
+                canvas.drawText(
+                    detail, right - 14 * unit - body.measureText(detail),
+                    Ui.baseline(body.ascent(), body.descent(), y + height / 2f), body,
+                )
             }
             canvas.drawText(
                 Ui.ellipsis(label, category.title, right - left - 48 * unit - detailWidth),
-                bx + box + 10 * unit, y + 22 * unit, label,
+                bx + box + 10 * unit, textY, label,
             )
         }
     }
 
+    /** 详情行贴在按钮栏上方，而不是写死到圆屏最底缘。 */
     private fun drawExportDetails(canvas: Canvas, colors: IntArray) {
         val preview = state.preview ?: return
-        body.textSize = 9f * unit
+        body.textSize = 10f * unit
         body.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        val left = 54 * unit
-        val max = width - 108 * unit
         val line1 = "书籍 ${preview.bookCount} 本 · ${bytes(preview.bookBytes)}"
         val line2 = "数据 ${bytes(preview.dataBytesEstimate)} · 预计 ZIP 会再压缩"
-        canvas.drawText(Ui.ellipsis(body, line1, max), left, 212 * unit, body)
-        canvas.drawText(Ui.ellipsis(body, line2, max), left, 223 * unit, body)
+        drawDetailLine(canvas, colors, line1, 1)
+        drawDetailLine(canvas, colors, line2, 0)
     }
 
     private fun drawRestoreDetails(canvas: Canvas, colors: IntArray) {
         val preview = state.restorePreview ?: return
-        body.textSize = 9f * unit
+        body.textSize = 10f * unit
         body.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        val left = 54 * unit
-        val max = width - 108 * unit
         val line1 = "${preview.fileName} · v${preview.formatVersion} · ${shortTime(preview.createdAt)}"
         val line2 = "书籍 ${preview.bookCount} · 匹配 ${preview.matchedBooks} · 缺失 ${preview.missingBooks} · 冲突 ${preview.conflictBooks}"
         val line3 = preview.warnings.firstOrNull() ?: "未选中的类别不会被修改"
-        canvas.drawText(Ui.ellipsis(body, line1, max), left, 211 * unit, body)
-        canvas.drawText(Ui.ellipsis(body, line2, max), left, 222 * unit, body)
-        body.color = if (preview.warnings.isNotEmpty()) colors[Ui.C_ERROR] else colors[Ui.C_ON_SURFACE_VARIANT]
-        canvas.drawText(Ui.ellipsis(body, line3, max), left, 233 * unit, body)
+        drawDetailLine(canvas, colors, line1, 2)
+        drawDetailLine(canvas, colors, line2, 1)
+        drawDetailLine(
+            canvas, colors, line3, 0,
+            errorColor = if (preview.warnings.isNotEmpty()) colors[Ui.C_ERROR] else null,
+        )
+    }
+
+    private fun drawDetailLine(
+        canvas: Canvas,
+        colors: IntArray,
+        text: String,
+        lineFromBottom: Int,
+        errorColor: Int? = null,
+    ) {
+        val y = detailBaseline(lineFromBottom)
+        /* 明细与圆屏左右弧线同时留出安全弦宽。 */
+        val left = maxOf(
+            54 * unit,
+            Ui.roundScreenInset(width.toFloat(), height.toFloat(), y, 4 * unit),
+        )
+        val maxWidth = (width - 2 * left).coerceAtLeast(1f)
+        val shown = Ui.ellipsis(body, text, maxWidth)
+        body.color = errorColor ?: colors[Ui.C_ON_SURFACE_VARIANT]
+        canvas.drawText(shown, left, y, body)
+    }
+
+    private fun detailBaseline(lineFromBottom: Int): Float =
+        primaryRect.top - 9 * unit - lineFromBottom * 11 * unit
+
+    private fun categoryRowHeight(): Float = if (detailsVisible()) 22 * unit else 28 * unit
+
+    private fun categoryRowGap(): Float = if (detailsVisible()) 1 * unit else 3 * unit
+
+    private fun detailsVisible(): Boolean = when (state.phase) {
+        BackupViewModel.Phase.REVIEW_BACKUP -> true
+        BackupViewModel.Phase.CONFIRM -> !state.legacy
+        else -> false
     }
 
     private fun shortTime(epochMs: Long): String {
@@ -414,8 +470,9 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         card.color = Ui.cardHighColor(context, colors)
         val radius = Ui.cardRadius(context)
         canvas.drawRoundRect(statusRect, radius, radius, card)
+        Ui.drawSurfaceStroke(context, canvas, statusRect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
-        canvas.clipRect(statusRect)
+        Ui.clipSurface(context, canvas, statusRect, first = true, last = true)
         val left = statusRect.left + 14 * unit
         val maxWidth = statusRect.width() - 28 * unit
         var y = statusRect.top + 20 * unit
@@ -439,12 +496,8 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
     private fun drawProgress(canvas: Canvas, colors: IntArray) {
         body.textSize = 10f * unit
         body.color = colors[Ui.C_ON_SURFACE_VARIANT]
-        val line = state.message
-        canvas.drawText(
-            Ui.ellipsis(body, line, width - 56 * unit),
-            (width - body.measureText(Ui.ellipsis(body, line, width - 56 * unit))) / 2f,
-            68 * unit, body,
-        )
+        val shown = Ui.ellipsis(body, state.message, width - 56 * unit)
+        canvas.drawText(shown, (width - body.measureText(shown)) / 2f, 68 * unit, body)
     }
 
     private fun wrap(text: String, maxWidth: Float): List<String> {
@@ -546,8 +599,8 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         if (lastTouchX !in 40 * unit..width - 40 * unit) return
         val ordered = BackupCategory.ordered(selectable)
         val top = 52 * unit
-        val height = 28 * unit
-        val gap = 3 * unit
+        val height = categoryRowHeight()
+        val gap = categoryRowGap()
         if (y < top) return
         val index = ((y - top) / (height + gap)).toInt()
         val category = ordered.getOrNull(index) ?: return

@@ -214,7 +214,7 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
         }
         drawCentered(canvas, Ui.ellipsis(small, hostText, infoWidth), infoTop + 11 * unit, small)
         tiny.color = palette[Ui.C_ON_SURFACE_VARIANT]
-        tiny.textSize = 9.5f * unit
+        tiny.textSize = 10f * unit
         drawCentered(canvas, Ui.ellipsis(tiny, "令牌 ${state.token}", infoWidth), infoTop + 21.5f * unit, tiny)
         canvas.restore()
 
@@ -245,7 +245,7 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
         tiny.color = palette[Ui.C_ON_SURFACE_VARIANT]
         tiny.textSize = 10.5f * unit
         drawCentered(canvas, if (saved) "已存入书架" else "传输中…", base - 36 * unit, tiny)
-        tiny.textSize = 9.5f * unit
+        tiny.textSize = 10f * unit
         drawCentered(canvas, if (saved) "已接收 ${state.received} 本" else "请保持手表屏幕常亮", base - 20 * unit, tiny)
     }
 

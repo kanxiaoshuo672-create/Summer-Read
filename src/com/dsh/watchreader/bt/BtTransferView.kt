@@ -144,7 +144,7 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
         body.color = palette[Ui.C_ON_SURFACE]
         val status = statusLine(state)
         canvas.drawText(Ui.ellipsis(body, status, cardRect.width() - 24 * unit), cardRect.left + 12 * unit, cardRect.top + 18 * unit, body)
-        small.textSize = 9.5f * unit
+        small.textSize = 10f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val message = engine.recentMessages().firstOrNull()
         val detail = if (message != null) "收到：${message.text}" else detailLine(state)

@@ -47,6 +47,7 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
     private var swipeDownX = 0f
     private var swipeDownY = 0f
     private var edge = false
+    private var edgeLeft = false
     private var swiping = false
 
     init {
@@ -99,6 +100,7 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
         animate().cancel()
         enterScale = 1f
         alpha = 1f
+        translationX = 0f
         super.onDetachedFromWindow()
     }
 
@@ -117,14 +119,21 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
                 swipeDownX = e.x
                 swipeDownY = e.y
                 val w = width.toFloat()
-                edge = swipeDownX < w * 0.09f || swipeDownX > w * 0.91f
+                edgeLeft = swipeDownX < w * 0.09f
+                edge = edgeLeft || swipeDownX > w * 0.91f
                 swiping = false
+                animate().cancel()
+                translationX = 0f
                 // A tap at the rim still reaches the underlying control.
             }
             MotionEvent.ACTION_MOVE -> if (edge) {
                 val dx = e.x - swipeDownX
                 val dy = e.y - swipeDownY
-                if (!swiping && abs(dx) > Ui.dp(host.appContext, 30f) && abs(dx) > abs(dy) * 1.4f) {
+                // 左缘只接受向右滑、右缘只接受向左滑；反向手势还给页面内容。
+                val correctDirection = if (edgeLeft) dx > 0f else dx < 0f
+                if (!swiping && correctDirection && abs(dx) > Ui.dp(host.appContext, 30f) &&
+                    abs(dx) > abs(dy) * 1.4f
+                ) {
                     swiping = true
                     val cancel = MotionEvent.obtain(e)
                     try {
@@ -134,12 +143,17 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
                         cancel.recycle()
                     }
                 }
-                if (swiping) return true
+                if (swiping) {
+                    val limit = Ui.dp(host.appContext, 18f)
+                    translationX = dx.coerceIn(-limit, limit)
+                    return true
+                }
             }
             MotionEvent.ACTION_UP -> if (edge) {
                 val back = swiping
                 edge = false
                 swiping = false
+                animate().translationX(0f).setDuration(110).start()
                 if (back) {
                     onBack()
                     return true
@@ -148,6 +162,7 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
             MotionEvent.ACTION_CANCEL -> {
                 edge = false
                 swiping = false
+                animate().translationX(0f).setDuration(110).start()
             }
         }
         return super.dispatchTouchEvent(e)

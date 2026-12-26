@@ -17,6 +17,17 @@
 - 同一图片的并发解码请求通过 SingleFlight 合并，不同图片仍串行解码以限制临时 Bitmap 峰值；页面关闭时清空 in-flight 与图片 LRU。
 - `BackupSnapshotCoordinator` 的按类别快照构造移入独立 `BackupSnapshotBuilders`；统一协调入口、全量/单项格式和现有备份测试保持不变。
 
+### 手表 UI 与卡片层级
+
+- 五套主题调整底色与卡片色阶，深色主题背景/常规卡片反差提升到约 1.20–1.28:1，浅色主题改为极浅底色配纯白/近白卡片；新增 `OUTLINE_CARD` 与无分配的 `Ui.drawSurfaceStroke()` 极细内描边，书架、设置、统计、阅读菜单、备份卡片统一使用。
+- 进度条底轨从 `outline@64` 提升到 `OUTLINE_STRONG`，避免在卡片上近乎不可见；次要文字统一使用 `TEXT_SECONDARY_ALPHA`，满足浅色主题 WCAG AA。
+- 圆屏弹窗按标题栏/按钮栏实际 Y 区间动态收窄左右内边距；说明文字移除四行截断并支持滚动，主/次按钮补 12dp 水平内边距。`ReaderGeometry` 修正四角距离的绝对值计算；`BackupView` 导出/恢复详情改贴上按钮栏并随安全弦宽收窄，状态卡改用圆角裁剪并缓存省略结果。
+- 书架独立书卡从 98dp 瘦身到 72dp，左右留白 13dp、统一 20dp 外圆角与 7dp 间距；移除常驻置顶/删除芯片，改由长按进入书籍详情操作，并在书籍详情新增置顶/取消置顶。合集头保留芯片，按压反馈只高亮被按下的芯片；EPUB/TXT 角标改为无底色文字。
+- 书架 Tab 条增加两侧滚动渐隐，搜索态正确高亮「搜索」，拉开摘要与 Tab 间距；设置页标题固定，卡片改用主表面加描边，仓库地址最小 10dp，统一字号/行距与 DPI 文案，区分亮度调节与亮度模式副标题。
+- 全站微字号下限统一到 10dp，抬升阅读记录、书架、蓝牙、备份和菜单中的 7.5–9.5dp 文字；阅读页章节名/侧边时间、书架字数标签提高对比度。跨页标题统一 `T_TITLE` 与 25dp 视觉中心，阅读页/菜单的播放、暂停、上一章、下一章改为矢量绘制。
+- 侧滑返回增加左右方向校验与轻量位移反馈；传书网页移除禁止缩放，接入 `prefers-color-scheme` 与 toast/成功色 CSS 变量。
+- 新增 `ThemeContrastTest` 作为五套主题卡片反差、文字对比度与进度条可见度的 Host JVM 门禁；补 `ReaderGeometry` 非对称边距、`LibraryLayout` 芯片全高内缩和合集行高测试。
+
 ### TXT 稳定性和缓存
 
 - 长章分段边界落在 UTF-16 低位代理项时回退一个 code unit，避免拆开 Emoji；显示/规范坐标、搜索、百分比和缓存读取使用实际段边界，持久化坐标不变。
@@ -31,7 +42,7 @@
 - `RepositoryServices.kt` 拆为独立 Repository 文件，书籍操作新增 suspend 入口；`runBlocking` 只保留在 `BookLease.emergencyClose` 和同步兼容入口 `OneShotBook`。
 - 书籍删除统一走 `BookDeletionService`（文件 → TXT 缓存 → 元数据，失败可幂等重试），书架和局域网删除共用同一入口。
 - `btcore` 抽出 `BtDeviceDirectory`、`BtReconnectPolicy`、`BtProtocolVersion`；协议版本、设备和重连策略由手机/手表共享，协议字段与版本 1 保持不变。
-- `check-architecture.py` 增加模块方向/循环、完全限定名、runBlocking、同步书籍调用、阻塞等待和监听器成对检查；`check-style.py` 增加重复函数体检查。Host 测试主模块 **672**、btcore **107**、phone **5** 全部通过。
+- `check-architecture.py` 增加模块方向/循环、完全限定名、runBlocking、同步书籍调用、阻塞等待和监听器成对检查；`check-style.py` 增加重复函数体检查。Host 默认回归主模块 **671**、btcore **106**、phone **5** 全部通过；5 个性能基准类由 `-Pperformance` 显式执行。
 
 ## 9.6.1 — 2026-12-25
 

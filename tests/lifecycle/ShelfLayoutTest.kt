@@ -32,6 +32,13 @@ class ShelfLayoutTest {
     }
 
     @Test
+    fun groupHeadersCanUseTheirOwnHeight() {
+        val layout = ShelfLayout.build(rows(), 72f, 48f, 98f)
+        assertArrayEquals(floatArrayOf(98f, 48f, 72f), layout.heights, 0f)
+        assertArrayEquals(floatArrayOf(0f, 98f, 146f, 218f), layout.offsets, 0f)
+    }
+
+    @Test
     fun cacheReusesSameRowsAndRebuildsOnlyOnConfigurationChange() {
         val cache = ShelfLayoutCache()
         val rows = rows()

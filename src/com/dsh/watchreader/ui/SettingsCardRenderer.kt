@@ -42,7 +42,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
     private val link = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Ui.BODY_FACE
     }
-    private val repositorySizes = floatArrayOf(12f, 11f, 10f, 9f, 8f)
+    private val repositorySizes = floatArrayOf(12f, 11f, 10f)
 
     private fun TextPaint.tabularNumbers() {
         try {
@@ -66,6 +66,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         val colors = Ui.palette(context)
         val d = Ui.unit(context)
         val offset = -scroll.toFloat()
+        val headerBottom = 46 * d
         canvas.drawColor(colors[0])
 
         section.color = Ui.sectionColor(context, colors)
@@ -73,21 +74,25 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         heading.textSize = Ui.sp(context, Ui.T_TITLE)
         val title = context.getString(R.string.settings)
         val titleX = (width - heading.measureText(title)) / 2f
+        // 与书架/阅读菜单保持一致：标题固定在顶部，不随列表滚动。
         canvas.drawText(
             title, titleX,
-            offset + Ui.baseline(heading.ascent(), heading.descent(), 25 * d), heading,
+            Ui.baseline(heading.ascent(), heading.descent(), 25 * d), heading,
         )
+        canvas.save()
+        canvas.clipRect(0f, headerBottom, width.toFloat(), height.toFloat())
         canvas.drawText(context.getString(R.string.preferences), page.pad + 4 * d, offset + page.prefLabelY, section)
         canvas.drawText(context.getString(R.string.display), page.pad + 4 * d, offset + page.showLabelY, section)
         canvas.drawText(context.getString(R.string.data_section), page.pad + 4 * d, offset + page.dataLabelY, section)
 
         for (spec in page.cards) {
             val top = spec.bounds.top + offset
-            if (top + spec.bounds.height < 0 || top > height) continue
+            if (top + spec.bounds.height < headerBottom || top > height) continue
             drawCard(canvas, colors, d, spec, top, current, previewLayout, appVersion, pressedType)
         }
+        canvas.restore()
         Ui.drawScrollBlur(
-            canvas, 0f, 0f, width.toFloat(), height.toFloat(), colors[0],
+            canvas, 0f, headerBottom, width.toFloat(), height.toFloat(), colors[0],
             scroll.toFloat(), maxOf(0f, page.contentH - height), Ui.scrollBlurEdge(context),
         )
     }
@@ -110,7 +115,8 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         card.color = if (type == SettingsCardSpec.T_PREVIEW) {
             Ui.cardHighColor(context, colors)
         } else {
-            Ui.cardLowColor(context, colors)
+            // 设置卡从低反差表面抬到主表面，再叠极细描边，避免融进底色。
+            Ui.cardColor(context, colors)
         }
         cardRect.set(left, top, right, top + height)
         Ui.drawSurface(context, canvas, cardRect, card, spec.first, spec.last)
@@ -118,6 +124,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
             card.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 28)
             Ui.drawSurface(context, canvas, cardRect, card, spec.first, spec.last)
         }
+        Ui.drawSurfaceStroke(context, canvas, cardRect, colors[Ui.C_OUTLINE], spec.first, spec.last)
         canvas.save()
         Ui.clipSurface(context, canvas, cardRect, spec.first, spec.last)
 
@@ -207,10 +214,9 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         SettingsCardSpec.T_LINE -> context.getString(R.string.line_spacing) to
             String.format("%.1f 倍", current.lineSpacing / 100f)
         SettingsCardSpec.T_PREVIEW -> "预览" to
-            "字号 ${current.fontSize} · 行距 ${String.format("%.1f", current.lineSpacing / 100f)}"
-        SettingsCardSpec.T_UI -> "DPI" to "${current.dpi} dpi"
-        SettingsCardSpec.T_MODES -> "亮度模式" to
-            if (current.brightness < 0) "跟随系统" else "当前 ${current.brightness}%"
+            "字号 ${current.fontSize} pt · 行距 ${String.format("%.1f", current.lineSpacing / 100f)} 倍"
+        SettingsCardSpec.T_UI -> "DPI" to "${current.dpi}"
+        SettingsCardSpec.T_MODES -> "亮度模式" to "系统或三档预设"
         SettingsCardSpec.T_BACKUP -> "数据备份" to "五类全量 / 单项备份"
         SettingsCardSpec.T_GUIDE -> context.getString(R.string.guide) to "重新查看操作说明"
         SettingsCardSpec.T_ABOUT -> "Summer Read" to "v$appVersion · M3E"

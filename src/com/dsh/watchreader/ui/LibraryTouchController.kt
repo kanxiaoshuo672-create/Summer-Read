@@ -45,6 +45,10 @@ internal class LibraryTouchController(
         fun onLongPress(index: Int)
         /** 按下行号；-1 表示抬起/滑动取消按压高亮。默认空实现兼容既有 Host。 */
         fun onPress(index: Int) {}
+        /** 带按下坐标的版本：书架用它区分按在卡片还是芯片上。 */
+        fun onPressAt(index: Int, x: Float, y: Float) {
+            onPress(index)
+        }
         fun onOpenBook(index: Int)
         fun onTogglePin(index: Int)
         fun onDelete(index: Int)
@@ -128,7 +132,7 @@ internal class LibraryTouchController(
         horizontal = false
         downInTabs = y < host.listTop()
         downIndex = if (downInTabs) -1 else host.indexAt(y)
-        host.onPress(if (downIndex >= 0) downIndex else -1)
+        host.onPressAt(if (downIndex >= 0) downIndex else -1, x, y)
         if (downIndex >= 0) {
             val press = Runnable {
                 dragged = true

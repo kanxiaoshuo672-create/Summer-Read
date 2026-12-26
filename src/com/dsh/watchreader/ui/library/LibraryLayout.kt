@@ -103,9 +103,8 @@ internal object LibraryLayout {
         val middle = width / 2f
         val y1 = rowTop + rowHeight - 4 * d
         val y0 = max(rowTop + 48 * d, y1 - 34 * d)
-        val center = (y0 + y1) / 2f
-        val baseline = center - (textAscent + textDescent) / 2f
-        val left = insetAt(baseline + textAscent, baseline + textDescent)
+        // 按整颗胶囊的高度取圆屏内缩，不能只看中间一行文字。
+        val left = insetAt(y0, y1)
         if (middle - 2 * d - left < deleteLabelWidth) return null
         return ActionBounds(
             pinLeft = left,

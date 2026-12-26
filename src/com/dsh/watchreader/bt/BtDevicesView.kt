@@ -81,8 +81,11 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_TITLE * unit
         title.color = palette[Ui.C_ON_SURFACE]
-        canvas.drawText("选择设备", (width - title.measureText("选择设备")) / 2f, 26 * unit, title)
-        small.textSize = 9.5f * unit
+        canvas.drawText(
+            "选择设备", (width - title.measureText("选择设备")) / 2f,
+            Ui.baseline(title.ascent(), title.descent(), 25 * unit), title,
+        )
+        small.textSize = 10f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val subtitle = when {
             !engine.snapshot().adapterEnabled -> "蓝牙未开启"
@@ -119,7 +122,7 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
                     Ui.ellipsis(namePaint, device.displayName, width - 96 * unit),
                     24 * unit, top + 16 * unit, namePaint,
                 )
-                small.textSize = 8.5f * unit
+                small.textSize = 10f * unit
                 small.color = palette[Ui.C_ON_SURFACE_VARIANT]
                 val state = if (device.bonded) "已配对" else "未配对 · 点按配对"
                 val hint = device.channelHint

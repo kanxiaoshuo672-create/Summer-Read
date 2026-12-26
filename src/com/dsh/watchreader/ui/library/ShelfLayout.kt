@@ -15,12 +15,21 @@ internal class ShelfLayout(
     val keys: List<String>,
 ) {
     companion object {
-        fun build(rows: List<ShelfRow>, rowHeight: Float, childHeight: Float): ShelfLayout {
+        fun build(
+            rows: List<ShelfRow>,
+            rowHeight: Float,
+            childHeight: Float,
+            groupHeight: Float = rowHeight,
+        ): ShelfLayout {
             val heights = FloatArray(rows.size)
             val keys = ArrayList<String>(rows.size)
             for (index in rows.indices) {
                 val row = rows[index]
-                heights[index] = if (row.child) childHeight else rowHeight
+                heights[index] = when {
+                    row.child -> childHeight
+                    row.fold -> groupHeight
+                    else -> rowHeight
+                }
                 keys.add(row.key)
             }
             return ShelfLayout(rows, heights, ShelfMetrics.offsets(heights), keys)
@@ -33,6 +42,7 @@ internal class ShelfLayoutCache {
     private var rows: List<ShelfRow>? = null
     private var rowHeight = -1f
     private var childHeight = -1f
+    private var groupHeight = -1f
     private var current: ShelfLayout? = null
 
     /** 只用于调试统计；缓存命中时保持不变。 */
@@ -41,18 +51,26 @@ internal class ShelfLayoutCache {
     var lastBuildMs: Long = 0L
         private set
 
-    fun layout(rows: List<ShelfRow>, rowHeight: Float, childHeight: Float): ShelfLayout {
+    fun layout(
+        rows: List<ShelfRow>,
+        rowHeight: Float,
+        childHeight: Float,
+        groupHeight: Float = rowHeight,
+    ): ShelfLayout {
         val cached = current
-        if (cached != null && rows === this.rows && rowHeight == this.rowHeight && childHeight == this.childHeight) {
+        if (cached != null && rows === this.rows && rowHeight == this.rowHeight &&
+            childHeight == this.childHeight && groupHeight == this.groupHeight
+        ) {
             return cached
         }
         val started = System.nanoTime()
-        val next = ShelfLayout.build(rows, rowHeight, childHeight)
+        val next = ShelfLayout.build(rows, rowHeight, childHeight, groupHeight)
         lastBuildMs = (System.nanoTime() - started) / 1_000_000L
         builds++
         this.rows = rows
         this.rowHeight = rowHeight
         this.childHeight = childHeight
+        this.groupHeight = groupHeight
         current = next
         return next
     }

@@ -78,8 +78,11 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
         canvas.drawColor(palette[Ui.C_BG])
         title.textSize = Ui.T_TITLE * unit
         title.color = palette[Ui.C_ON_SURFACE]
-        canvas.drawText("选择书籍", (width - title.measureText("选择书籍")) / 2f, 26 * unit, title)
-        small.textSize = 9.5f * unit
+        canvas.drawText(
+            "选择书籍", (width - title.measureText("选择书籍")) / 2f,
+            Ui.baseline(title.ascent(), title.descent(), 25 * unit), title,
+        )
+        small.textSize = 10f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val subtitle = "已选 ${selected.size} 本 · ${engine.snapshot().peer?.name ?: "未连接"}"
         canvas.drawText(Ui.ellipsis(small, subtitle, width - 40 * unit), 20 * unit, 44 * unit, small)
@@ -106,7 +109,7 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
                 Ui.ellipsis(namePaint, file.name, width - 82 * unit),
                 24 * unit, top + 14 * unit, namePaint,
             )
-            small.textSize = 8.5f * unit
+            small.textSize = 10f * unit
             small.color = palette[Ui.C_ON_SURFACE_VARIANT]
             canvas.drawText(BtUtil.formatBytes(file.length()), 24 * unit, top + 27 * unit, small)
 

@@ -424,6 +424,7 @@ internal class BookDetailsViewModel(
         val seconds: Int = 0,
         val collectionName: String? = null,
         val collectionCount: Int = 0,
+        val pinned: Boolean = false,
     )
 
     private val mutableState = MutableStateFlow(State())
@@ -443,6 +444,7 @@ internal class BookDetailsViewModel(
             } else null
             val count = catalog.cachedWordCount(name)
             val collection = collections.collectionOf(name)
+            val pinned = catalog.books().firstOrNull { it.name == name }?.pinned == true
             State(
                 epubTitle = title,
                 size = size,
@@ -451,6 +453,7 @@ internal class BookDetailsViewModel(
                 seconds = catalog.bookSeconds(name),
                 collectionName = collection?.name,
                 collectionCount = collection?.books?.size ?: 0,
+                pinned = pinned,
             )
         }
         mutableState.value = base
@@ -469,6 +472,14 @@ internal class BookDetailsViewModel(
     }
 
     fun delete() = catalog.deleteBook(name)
+
+    /** 长按书架进入详情后的置顶入口；写回失败时不改本地状态。 */
+    fun togglePin(): Boolean {
+        val next = !state.value.pinned
+        if (!catalog.updatePinned(listOf(name), next)) return false
+        mutableState.value = state.value.copy(pinned = next)
+        return true
+    }
 
     private companion object {
         const val WORD_COUNT_TIMEOUT_MS = 20_000L

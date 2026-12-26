@@ -28,6 +28,7 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
     private val info = RectF()
     private val openButton = RectF()
     private val collectionButton = RectF()
+    private val pinButton = RectF()
     private val deleteButton = RectF()
     private val backButton = RectF()
     private var titleLayout: StaticLayout? = null
@@ -90,7 +91,7 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         d = Math.min(Ui.unit(context), height / Ui.DESIGN_WIDTH)
         listTop = 52 * d
         listBottom = height - 34 * d
-        head.textSize = 19 * d
+        head.textSize = Ui.sp(context, Ui.T_TITLE)
         text.textSize = 13 * d
         small.textSize = 10.5f * d
         val pad = Math.max(26 * d, Ui.roundScreenInset(width.toFloat(), height.toFloat(), listTop, 4 * d))
@@ -107,6 +108,8 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         openButton.set(pad, y, width - pad, y + 40 * d)
         y += 48 * d
         collectionButton.set(pad, y, width - pad, y + 40 * d)
+        y += 48 * d
+        pinButton.set(pad, y, width - pad, y + 40 * d)
         y += 48 * d
         backButton.set(pad, y, width - pad, y + 40 * d)
         y += 48 * d
@@ -131,7 +134,10 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         small.color = t[Ui.C_ON_SURFACE_VARIANT]
         val heading = "书籍详情"
         val headingX = (width - head.measureText(heading)) / 2
-        c.drawText(heading, headingX, 34 * d, head)
+        c.drawText(
+            heading, headingX,
+            Ui.baseline(head.ascent(), head.descent(), 25 * d), head,
+        )
         val title = titleLayout ?: return
         c.save()
         c.clipRect(0f, listTop, width.toFloat(), listBottom)
@@ -163,6 +169,11 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
             "归入合集",
             t[Ui.C_SECONDARY_CONTAINER],
             t[Ui.C_ON_SECONDARY_CONTAINER],
+        )
+        drawButton(
+            c, pinButton,
+            if (state.pinned) "取消置顶" else "置顶书架",
+            t[Ui.C_PRIMARY_CONTAINER], t[Ui.C_ON_PRIMARY_CONTAINER],
         )
         drawButton(c, backButton, "返回书架", t[Ui.C_SECONDARY_CONTAINER], t[Ui.C_ON_SECONDARY_CONTAINER])
         drawButton(c, deleteButton, if (armed) "再点一次删除" else "删除书籍", Ui.cardColor(context, t), t[Ui.C_ERROR])
@@ -211,6 +222,7 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
                         host.setScreen(BookMenuView(host, name))
                     }
                     collectionButton.contains(e.x, y) -> host.setScreen(CollectionPickerView(host, name))
+                    pinButton.contains(e.x, y) -> togglePin()
                     backButton.contains(e.x, y) -> return onBack()
                     deleteButton.contains(e.x, y) -> confirmDelete()
                     else -> {
@@ -221,6 +233,16 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
             }
         }
         return true
+    }
+
+    private fun togglePin() {
+        val ok = model.togglePin()
+        if (ok) {
+            Haptics.click(context)
+        } else {
+            Toast.makeText(context, "置顶状态保存失败", Toast.LENGTH_SHORT).show()
+        }
+        invalidate()
     }
 
     private fun confirmDelete() {

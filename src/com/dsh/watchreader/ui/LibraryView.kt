@@ -61,11 +61,14 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     private val renderer = LibraryRenderer(host.appContext)
     private val handler = Handler(Looper.getMainLooper())
     private val rowH get() = renderer.rowHeight
+    private val groupH get() = renderer.groupHeight
     private val childH get() = renderer.childHeight
     private val listTop get() = renderer.listTop
     private var listBottom = 0f
     private var scroll = 0
     private var pressedIndex = -1
+    private var pressedX = 0f
+    private var pressedY = 0f
     private val layoutCache = ShelfLayoutCache()
     private var laidOutOffsets = FloatArray(0)
     private var laidOutKeys: List<String>? = null
@@ -76,11 +79,6 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     private var firstContentDrawMs = 0L
 
     private var shelfDialog: Dialog? = null
-    private var deleteArmed: String? = null
-    private val clearDelete = Runnable {
-        deleteArmed = null
-        invalidate()
-    }
 
     private val touch = LibraryTouchController(
         object : LibraryTouchController.Host {
@@ -95,7 +93,8 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             override fun indexAt(y: Float) = this@LibraryView.indexAt(y)
             override fun actionBounds(index: Int): LibraryLayout.ActionBounds? {
                 val row = rows.getOrNull(index) ?: return null
-                if (row.child) return null
+                // 独立书卡已把置顶/删除迁到长按详情；只有合集头保留行内芯片。
+                if (!row.fold) return null
                 return renderer.actionBounds(
                     index, this@LibraryView.scroll, this@LibraryView.listBottom,
                     this@LibraryView.width, this@LibraryView.height, layoutOf(rows).offsets,
@@ -108,7 +107,9 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             override fun tabRight() = renderer.tabRight
             override fun emptyButtonVisible() = emptyButton?.visibility == View.VISIBLE
             override fun emptyRectContains(x: Float, y: Float) = emptyRect.contains(x, y)
-            override fun onPress(index: Int) {
+            override fun onPressAt(index: Int, x: Float, y: Float) {
+                pressedX = x
+                pressedY = y
                 if (pressedIndex == index) return
                 pressedIndex = index
                 invalidate()
@@ -118,8 +119,6 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
                 // 合集行没有自己的详情页，长按进第一卷的书籍详情（可关闭自动合并、
                 // 移出合集）；分卷行直接进自己的详情。
                 val book = row.book ?: row.group.books.firstOrNull() ?: return
-                deleteArmed = null
-                handler.removeCallbacks(clearDelete)
                 saveScrollAnchor()
                 Haptics.tick(context)
                 host.setScreen(BookMenuView(host, book.name))
@@ -134,18 +133,15 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             }
             override fun onTogglePin(index: Int) {
                 val row = rows.getOrNull(index) ?: return
-                deleteArmed = null
                 if (row.fold) model.togglePin(row.group) else row.book?.let { model.togglePin(it) }
                 invalidate()
             }
             override fun onDelete(index: Int) {
                 val row = rows.getOrNull(index) ?: return
-                if (row.fold) detachGroup(row) else row.book?.let { askDelete(it.name) }
+                if (row.fold) detachGroup(row)
             }
             override fun onTab(index: Int) = handleTab(index)
             override fun onPressCancelled() {
-                deleteArmed = null
-                handler.removeCallbacks(clearDelete)
                 invalidate()
             }
             override fun saveScrollAnchor() = this@LibraryView.saveScrollAnchor()
@@ -210,7 +206,8 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
         invalidate()
     }
 
-    private fun layoutOf(current: List<ShelfRow>): ShelfLayout = layoutCache.layout(current, rowH, childH)
+    private fun layoutOf(current: List<ShelfRow>): ShelfLayout =
+        layoutCache.layout(current, rowH, childH, groupH)
 
     /** 当前视口顶部那一行的 key 与行内偏移；旧行集合为空时返回 null。 */
     private fun topAnchor(): Pair<String, Int>? {
@@ -326,7 +323,6 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             totalSeconds = model.state.value.totalSeconds,
             wordCounts = wordCounts,
             scroll = scroll,
-            deleteArmed = deleteArmed,
             listBottom = listBottom,
             width = width,
             height = height,
@@ -335,6 +331,8 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             loading = loading,
             loadFailed = loadFailed,
             pressedIndex = pressedIndex,
+            pressedX = pressedX,
+            pressedY = pressedY,
         ))
     }
 
@@ -375,7 +373,6 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
 
     private fun applySearch(query: String) {
         cancelShelfPress()
-        handler.removeCallbacks(clearDelete)
         scroll = 0
         saveScrollAnchor()
         model.applyQuery(query)
@@ -394,20 +391,6 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     private fun dismissShelfDialog() {
         shelfDialog?.dismiss()
         shelfDialog = null
-    }
-
-    private fun askDelete(name: String) {
-        if (name == deleteArmed) {
-            deleteArmed = null
-            handler.removeCallbacks(clearDelete)
-            if (model.delete(name)) Haptics.success(context)
-        } else {
-            deleteArmed = name
-            Haptics.warning(context)
-            handler.removeCallbacks(clearDelete)
-            handler.postDelayed(clearDelete, Ui.CONFIRM_TIMEOUT_MS)
-        }
-        invalidate()
     }
 
     private fun toggleGroup(row: ShelfRow) {
@@ -466,14 +449,12 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     override fun onPause() {
         dismissShelfDialog()
         cancelShelfPress()
-        handler.removeCallbacks(clearDelete)
         super.onPause()
     }
 
     protected override fun onDetachedFromWindow() {
         dismissShelfDialog()
         cancelShelfPress()
-        handler.removeCallbacks(clearDelete)
         super.onDetachedFromWindow()
     }
 

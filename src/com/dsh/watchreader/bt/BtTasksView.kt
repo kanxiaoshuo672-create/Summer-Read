@@ -138,7 +138,7 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         val left = cardLeft + 14 * d
         val right = cardRight - 14 * d
         val action = actionLabel(task)
-        body.textSize = 9.5f * d
+        body.textSize = 10f * d
         val actionWidth = if (action.isEmpty()) 0f else body.measureText(action)
         val stateWidth = (right - left - if (actionWidth > 0f) actionWidth + 8 * d else 0f).coerceAtLeast(1f)
 

@@ -41,6 +41,15 @@ class ReaderGeometryTest {
     }
 
     @Test
+    fun cornersUseAbsoluteDistanceForAsymmetricContent() {
+        // 圆心上方的不对称内容：旧实现 max(0, y - centerY) 会漏掉上边两个角。
+        val corner = ReaderGeometry.cornerDistance(40f, 60f, 10f, 20f, 50f, 50f)
+        assertEquals(41.231f, corner, 0.01f)
+        val metrics = ReaderGeometry.metrics(466, 466, 2f)
+        assertTrue(metrics.cornerRadius <= metrics.safeRadius + 0.01f)
+    }
+
+    @Test
     fun arcRadiusAndTitleWidthFollowTheRoundBezel() {
         assertEquals(146f, ReaderGeometry.arcRadius(400, 300, 2f), 0.001f)
         assertEquals(92f, ReaderGeometry.chapterTitleMaxWidth(100f), 0.001f)
