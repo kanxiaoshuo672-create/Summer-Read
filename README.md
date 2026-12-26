@@ -23,7 +23,6 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 | [构建指南](docs/development/build-guide.md) | JDK/SDK、Gradle 命令、签名、输出和 Windows 说明 |
 | [测试指南](docs/development/testing-guide.md) | Host、AndroidTest、静态检查和设备验收边界 |
 | [第三方依赖与许可证](docs/third-party-licenses.md) | 运行时、测试和构建依赖及许可证归属 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | 提交要求、兼容性规则、功能变更和文档维护 |
 | [CHANGELOG.md](CHANGELOG.md) / [LICENSE](LICENSE) | 版本变更与项目许可证 |
 
 历史版本实现记录和测试报告保留在 `docs/` 下，描述的是当轮状态；当前行为以本表文档、源码和 Release 构建为准。
@@ -57,15 +56,11 @@ Summer Read 目前主要针对 OPPO Watch X2 进行开发和真机测试。
 
 ### 3. 项目协作与 Pull Request
 
-Summer Read 目前由个人独立维护，暂时没有足够的精力进行外部 Pull Request（PR）的审查、沟通及合并工作。
+Summer Read 由个人独立维护，**不接受外部 Pull Request（PR）**。
 
-因此，目前暂不接受向本仓库提交的外部 PR，还请理解。
+请不要向本仓库提交 PR；维护者不会审查或合并外部 PR。问题反馈、功能建议和技术讨论请使用 GitHub Issues。
 
-如果你希望基于 Summer Read 进行二次开发、功能扩展或代码优化，欢迎 Fork 本项目，并在自己的仓库中创建分支进行独立开发和维护。
-
-在遵守项目开源许可证及相关法律法规的前提下，欢迎发布自己的修改版本或衍生项目。
-
-虽然暂不接受 PR，但仍然欢迎大家通过 Issues 交流问题、分享建议和讨论技术实现。
+如果你希望基于 Summer Read 进行二次开发、功能扩展或代码优化，欢迎 Fork 本项目，并在自己的仓库中创建分支进行独立开发和维护。在遵守项目开源许可证及相关法律法规的前提下，欢迎发布自己的修改版本或衍生项目。
 
 感谢每一位关注、使用和支持 Summer Read 的开发者！
 

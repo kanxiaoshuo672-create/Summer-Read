@@ -18,7 +18,6 @@
 | 开发 | [测试指南](development/testing-guide.md) | Host、AndroidTest、静态检查和设备验收 |
 | 安全 | [安全模型](security/security-model.md) | 本地数据、蓝牙安全、HTTPS、备份加密、隐私 |
 | 维护 | [第三方依赖与许可证](third-party-licenses.md) | 运行时、测试、构建依赖及许可证归属 |
-| 维护 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 提交、兼容性、功能变更和文档规范 |
 | 维护 | [项目 README](../README.md) | 项目概览和快速开始 |
 | 维护 | [CHANGELOG.md](../CHANGELOG.md) | 版本变化 |
 | 维护 | [LICENSE](../LICENSE) | 项目许可证 |

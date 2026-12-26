@@ -7,7 +7,7 @@
 ## 1. 交付对象
 
 - 重构后的 [README.md](../README.md)
-- 新增开发规范：[CONTRIBUTING.md](../CONTRIBUTING.md)
+- 新增开发规范：本地 CONTRIBUTING.md（现仅本地维护，不随仓库发布）
 - 文档总览：[docs/README.md](README.md)
 - 用户指南：[安装](user-guide/installation.md)、[阅读](user-guide/reading-guide.md)、[Summer Link 与蓝牙](user-guide/summer-link.md)、[备份与恢复](user-guide/backup-guide.md)
 - 架构文档：[总览](architecture/overview.md)、[模块依赖](architecture/module-dependencies.md)
@@ -48,7 +48,7 @@ README 保留摘要和入口，安装步骤、恢复语义、协议细节、安�
 | 编码/章节/搜索/性能说明 | [阅读指南](user-guide/reading-guide.md)、[架构总览](architecture/overview.md) | 保留有效信息，区分实现与估算值 |
 | TXT/EPUB、记忆/性能说明 | README、阅读指南、模块依赖 | 保留格式、限制和解析器分离关系；不把主机性能当设备性能 |
 | 导入、备份、蓝牙、Summer Link 功能 | README、安装/备份/Summer Link 指南 | 详细步骤从摘要中拆出 |
-| “功能删除要报备”等开发约定及回归原因 | [CONTRIBUTING.md](../CONTRIBUTING.md) | 迁移并扩成可执行规则；保留导致规则产生的回归背景，删除 README 中的重复段落 |
+| “功能删除要报备”等开发约定及回归原因 | 本地 CONTRIBUTING.md（现不随仓库发布） | 迁移并扩成可执行规则；保留导致规则产生的回归背景，删除 README 中的重复段落 |
 | 开发优先级 | CONTRIBUTING 开发优先级 | 原文保留 |
 | 阅读进度持久化格式、备份/蓝牙字段兼容 | CONTRIBUTING 数据与协议兼容性 | 原文保留并拆成提交前检查项 |
 | 不重写 main 历史、正式包必须裁剪 | CONTRIBUTING 发布约定 | 原文保留 |
