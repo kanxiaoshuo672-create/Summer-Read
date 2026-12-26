@@ -5,6 +5,7 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.epub.EpubBook
+import com.dsh.watchreader.ui.library.LibraryGeometry
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.TextPaint
@@ -58,6 +59,8 @@ internal open class TocView(
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardRect = android.graphics.RectF()
 
     private val rowH: Float
     private val listTop: Float
@@ -65,12 +68,13 @@ internal open class TocView(
     private var scroll: Int
     private var downY = 0f
     private var dragged = false
+    private var pressedRow = -1
 
     init {
         val d = Ui.unit(context)
         rowH = 48 * d
-        listTop = 74 * d
-        head.textSize = Ui.headlineSize(context)
+        listTop = 58 * d
+        head.textSize = Ui.sp(context, Ui.T_TITLE)
         head.typeface = Ui.TITLE_FACE
         item.textSize = Ui.sp(context, Ui.T_BODY)
         item.typeface = Ui.LABEL_FACE
@@ -86,41 +90,67 @@ internal open class TocView(
 
     protected override fun onDraw(c: Canvas) {
         val t = Ui.palette(context)
-        c.drawColor(t[0])
-        head.color = t[1]
+        c.drawColor(t[Ui.C_BG])
+        head.color = t[Ui.C_ON_SURFACE]
         val d = Ui.unit(context)
-        val pad = 26 * d
+        val w = width.toFloat()
         val heading = "目录"
-        val titleX = (width - head.measureText(heading)) / 2f
-        c.drawText(heading, titleX, 38 * d, head)
+        val titleX = (w - head.measureText(heading)) / 2f
+        c.drawText(
+            heading, titleX,
+            Ui.baseline(head.ascent(), head.descent(), 25 * d), head,
+        )
 
         val count = "${entries.size} ${if (anchored) "项" else "章"}"
         small.textSize = Ui.sp(context, 10f)
         val cw = small.measureText(count) + 16 * d
-        val ch = 16 * d
-        val cx = (width - cw) / 2f
+        val ch = 17 * d
+        val cx = (w - cw) / 2f
+        val cy = 44 * d
         chip.color = t[Ui.C_PRIMARY_CONTAINER]
-        c.drawRoundRect(cx, 50 * d, cx + cw, 50 * d + ch, Ui.buttonRadius(context, ch), Ui.buttonRadius(context, ch), chip)
+        c.drawRoundRect(
+            cx, cy - ch / 2, cx + cw, cy + ch / 2,
+            Ui.buttonRadius(context, ch), Ui.buttonRadius(context, ch), chip,
+        )
         small.color = t[Ui.C_ON_PRIMARY_CONTAINER]
-        c.drawText(count, cx + 8 * d, 50 * d + ch * 0.7f, small)
+        c.drawText(
+            count, cx + 8 * d,
+            Ui.baseline(small.ascent(), small.descent(), cy), small,
+        )
 
         c.save()
-        c.clipRect(0f, listTop, width.toFloat(), listBottom)
+        c.clipRect(0f, listTop, w, listBottom)
         var y = listTop - scroll
         var row = 0
         while (row < entries.size) {
             if (y + rowH >= listTop - rowH && y <= listBottom + rowH) {
                 val selected = row == highlight
+                val cardBottom = y + rowH - 6 * d
+                val band = LibraryGeometry.bandInset(
+                    width, height, listTop, listBottom, y + 2 * d, cardBottom, d,
+                )
+                val left = maxOf(13 * d, band - 8 * d)
+                val right = width - left
                 card.color = if (selected) t[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, t)
-                c.drawRoundRect(
-                    pad - 8 * d, y + 2 * d, width - pad + 8 * d,
-                    y + rowH - 6 * d, Ui.cardRadius(context), Ui.cardRadius(context), card
+                cardRect.set(left, y + 2 * d, right, cardBottom)
+                Ui.drawSurface(context, c, cardRect, card, true, true)
+                if (row == pressedRow) {
+                    pressPaint.color = Ui.withAlpha(t[Ui.C_PRIMARY], 28)
+                    Ui.drawSurface(context, c, cardRect, pressPaint, true, true)
+                }
+                Ui.drawSurfaceStroke(
+                    context, c, cardRect, t[Ui.C_OUTLINE], first = true, last = true,
                 )
                 c.save()
-                c.clipRect(pad - 8 * d, y + 2 * d, width - pad + 8 * d, y + rowH - 6 * d)
-                item.color = if (selected) t[Ui.C_ON_PRIMARY_CONTAINER] else t[1]
-                val label = Ui.ellipsis(item, entries[row].title, width - 2 * pad - 16 * d)
-                c.drawText(label, pad + 4 * d, y + 27 * d, item)
+                Ui.clipSurface(context, c, cardRect, first = true, last = true)
+                item.color = if (selected) t[Ui.C_ON_PRIMARY_CONTAINER] else t[Ui.C_ON_SURFACE]
+                val textLeft = maxOf(band, 13 * d) + 12 * d
+                val textRight = width - maxOf(band, 13 * d) - 12 * d
+                val label = Ui.ellipsis(item, entries[row].title, (textRight - textLeft).coerceAtLeast(1f))
+                c.drawText(
+                    label, textLeft,
+                    Ui.baseline(item.ascent(), item.descent(), (y + 2 * d + cardBottom) / 2f), item,
+                )
                 c.restore()
             }
             y += rowH
@@ -128,7 +158,7 @@ internal open class TocView(
         }
         c.restore()
         Ui.drawScrollBlur(
-            c, 0f, listTop, width.toFloat(), listBottom, t[0],
+            c, 0f, listTop, w, listBottom, t[Ui.C_BG],
             scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(context)
         )
     }
@@ -141,19 +171,37 @@ internal open class TocView(
             MotionEvent.ACTION_DOWN -> {
                 downY = e.y
                 dragged = false
+                pressedRow = if (e.y >= listTop && e.y <= listBottom) {
+                    ((e.y - listTop + scroll) / rowH).toInt().takeIf { it in entries.indices } ?: -1
+                } else {
+                    -1
+                }
+                invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
                 val dy = e.y - downY
-                if (abs(dy) > Ui.dp(context, 8f)) dragged = true
+                if (abs(dy) > Ui.dp(context, 8f)) {
+                    dragged = true
+                    pressedRow = -1
+                }
                 if (dragged) {
                     scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - dy * host.settings.current.touchGain)).toInt()
                     downY = e.y
                     invalidate()
                 }
             }
-            MotionEvent.ACTION_UP -> if (!dragged && e.y > listTop && e.y < listBottom) {
-                val row = ((e.y - listTop + scroll) / rowH).toInt()
-                if (row in entries.indices) pick(row)
+            MotionEvent.ACTION_UP -> {
+                if (!dragged && e.y > listTop && e.y < listBottom) {
+                    val row = ((e.y - listTop + scroll) / rowH).toInt()
+                    if (row in entries.indices) pick(row)
+                }
+                pressedRow = -1
+                invalidate()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                dragged = false
+                pressedRow = -1
+                invalidate()
             }
         }
         return true

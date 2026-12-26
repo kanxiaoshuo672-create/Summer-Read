@@ -72,7 +72,7 @@ class LibraryLayoutTest {
             },
         )
         requireNotNull(bounds)
-        assertEquals(160f, span?.first ?: 0f, 0.01f)
+        assertEquals(167f, span?.first ?: 0f, 0.01f)
         assertEquals(194f, span?.second ?: 0f, 0.01f)
     }
 

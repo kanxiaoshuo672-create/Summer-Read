@@ -143,12 +143,17 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         c.clipRect(0f, listTop, width.toFloat(), listBottom)
         c.translate(0f, -scroll)
         paint.color = Ui.cardHighColor(context, t)
-        c.drawRoundRect(info, Ui.cardRadius(context), Ui.cardRadius(context), paint)
+        Ui.drawSurface(context, c, info, paint, first = true, last = true)
+        Ui.drawSurfaceStroke(context, c, info, t[Ui.C_OUTLINE], first = true, last = true)
+        c.save()
+        Ui.clipSurface(context, c, info, first = true, last = true)
         val x = info.left + 12 * d
         c.drawText(titleLabel, x, titleY - 10 * d, small)
         drawLayout(c, title, x, titleY)
-        c.drawText("完整文件名", x, fileY - 10 * d, small)
-        drawLayout(c, fileLayout!!, x, fileY)
+        fileLayout?.let { file ->
+            c.drawText("完整文件名", x, fileY - 10 * d, small)
+            drawLayout(c, file, x, fileY)
+        }
         val format = if (name.lowercase(Locale.ROOT).endsWith(".epub")) "EPUB" else "TXT"
         val state = model.state.value
         val size = String.format(Locale.ROOT, "%.1f MB", state.size / 1048576.0)
@@ -162,6 +167,7 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         if (state.seconds > 0) meta.append(" · 已读 ").append(ReadingDuration.duration(state.seconds))
         state.collectionName?.let { meta.append(" · 合集「").append(it).append("」") }
         c.drawText(Ui.ellipsis(small, meta, info.width() - 24 * d), x, metaY, small)
+        c.restore()
         drawButton(c, openButton, "打开阅读", t[Ui.C_PRIMARY], t[Ui.C_ON_PRIMARY])
         drawButton(
             c,
@@ -176,7 +182,13 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
             t[Ui.C_PRIMARY_CONTAINER], t[Ui.C_ON_PRIMARY_CONTAINER],
         )
         drawButton(c, backButton, "返回书架", t[Ui.C_SECONDARY_CONTAINER], t[Ui.C_ON_SECONDARY_CONTAINER])
-        drawButton(c, deleteButton, if (armed) "再点一次删除" else "删除书籍", Ui.cardColor(context, t), t[Ui.C_ERROR])
+        drawButton(
+            c, deleteButton,
+            if (armed) "再点一次删除" else "删除书籍",
+            if (armed) Ui.withAlpha(t[Ui.C_ERROR], 34) else Ui.cardLowColor(context, t),
+            t[Ui.C_ERROR],
+            stroke = if (armed) t[Ui.C_ERROR] else t[Ui.C_OUTLINE],
+        )
         c.restore()
         Ui.drawScrollBlur(c, 0f, listTop, width.toFloat(), listBottom, t[Ui.C_BG], scroll, maxScroll(), Ui.scrollBlurEdge(context))
     }
@@ -188,13 +200,23 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         c.restore()
     }
 
-    private fun drawButton(c: Canvas, bounds: RectF, label: String, bg: Int, fg: Int) {
+    private fun drawButton(
+        c: Canvas,
+        bounds: RectF,
+        label: String,
+        bg: Int,
+        fg: Int,
+        stroke: Int = Ui.palette(context)[Ui.C_OUTLINE],
+    ) {
         paint.color = bg
-        val radius = Ui.buttonRadius(context, bounds.height())
-        c.drawRoundRect(bounds, radius, radius, paint)
+        Ui.drawSurface(context, c, bounds, paint, first = true, last = true)
+        Ui.drawSurfaceStroke(context, c, bounds, stroke, first = true, last = true)
+        c.save()
+        Ui.clipSurface(context, c, bounds, first = true, last = true)
         small.color = fg
         val baseline = Ui.baseline(small.ascent(), small.descent(), bounds.centerY())
         c.drawText(label, bounds.centerX() - small.measureText(label) / 2, baseline, small)
+        c.restore()
     }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {

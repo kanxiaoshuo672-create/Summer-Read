@@ -33,7 +33,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         tabularNumbers()
     }
     private val heading = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-        textSize = Ui.headlineSize(context)
+        textSize = Ui.sp(context, Ui.T_TITLE)
         typeface = Ui.TITLE_FACE
     }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -67,7 +67,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         val d = Ui.unit(context)
         val offset = -scroll.toFloat()
         val headerBottom = 46 * d
-        canvas.drawColor(colors[0])
+        canvas.drawColor(colors[Ui.C_BG])
 
         section.color = Ui.sectionColor(context, colors)
         heading.color = colors[Ui.C_ON_SURFACE]
@@ -92,7 +92,7 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         }
         canvas.restore()
         Ui.drawScrollBlur(
-            canvas, 0f, headerBottom, width.toFloat(), height.toFloat(), colors[0],
+            canvas, 0f, headerBottom, width.toFloat(), height.toFloat(), colors[Ui.C_BG],
             scroll.toFloat(), maxOf(0f, page.contentH - height), Ui.scrollBlurEdge(context),
         )
     }
@@ -115,8 +115,8 @@ internal class SettingsCardRenderer(private val context: android.content.Context
         card.color = if (type == SettingsCardSpec.T_PREVIEW) {
             Ui.cardHighColor(context, colors)
         } else {
-            // 设置卡从低反差表面抬到主表面，再叠极细描边，避免融进底色。
-            Ui.cardColor(context, colors)
+            // 设置卡使用统一低层表面，再叠极细描边，避免融进底色。
+            Ui.cardLowColor(context, colors)
         }
         cardRect.set(left, top, right, top + height)
         Ui.drawSurface(context, canvas, cardRect, card, spec.first, spec.last)

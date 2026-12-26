@@ -18,6 +18,7 @@ import com.google.android.material.button.MaterialButton
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.library.LibraryGeometry
 import github.summer_moon.dsh.R
 import kotlin.math.abs
 import kotlin.math.max
@@ -162,7 +163,13 @@ internal open class OnboardingView(
         val verticalPad = 5 * d
         val cardGap = 6 * d
         val noteGap = 5 * d
-        val cardWidth = max(1f, f.panel.width - 2 * inset)
+        // 引导卡片同样按圆屏弦宽收边，避免高卡片在面板上下弧边处被裁掉。
+        val band = LibraryGeometry.bandInset(
+            width, height, f.panel.top, f.panel.bottom, f.panel.top, f.panel.bottom, d,
+        )
+        val cardLeft = max(f.panel.left + inset, band)
+        val cardRight = min(f.panel.right - inset, width.toFloat() - band)
+        val cardWidth = max(1f, cardRight - cardLeft)
         val textWidth = max(1f, cardWidth - 2 * cardPad)
         var y = f.panel.top + inset
         cardCount = page.cards.size
@@ -180,7 +187,7 @@ internal open class OnboardingView(
             cardBodies[i] = description
             val textHeight = (heading.height + description.height).toFloat()
             val height = textHeight + 2 * verticalPad
-            cardBounds[i].set(f.panel.left + inset, y, f.panel.left + inset + cardWidth, y + height)
+            cardBounds[i].set(cardLeft, y, cardLeft + cardWidth, y + height)
             y += height + cardGap
         }
         noteY = y - cardGap + noteGap
@@ -257,7 +264,7 @@ internal open class OnboardingView(
     }
 
     private fun centered(c: Canvas, text: String, paint: TextPaint, cx: Float, centerY: Float) {
-        c.drawText(text, cx, centerY - (paint.ascent() + paint.descent()) / 2f, paint)
+        c.drawText(text, cx, Ui.baseline(paint.ascent(), paint.descent(), centerY), paint)
     }
 
     protected override fun onDraw(c: Canvas) {
@@ -281,16 +288,24 @@ internal open class OnboardingView(
         for (i in 0 until cardCount) {
             val bounds = cardBounds[i]
             shape.color = colors[Ui.C_SECONDARY_CONTAINER]
-            c.drawRoundRect(bounds, cardRadius, cardRadius, shape)
-            val heading = cardTitles[i] ?: continue
-            val description = cardBodies[i] ?: continue
-            val textHeight = (heading.height + description.height).toFloat()
-            val textTop = bounds.top + (bounds.height() - textHeight) / 2f
-            val textLeft = bounds.left + cardPad
-            cardTitle.color = cardTextColor
-            textBlock(c, heading, textLeft, textTop)
-            body.color = cardTextColor
-            textBlock(c, description, textLeft, textTop + heading.height)
+            Ui.drawSurface(context, c, bounds, shape, first = true, last = true)
+            Ui.drawSurfaceStroke(
+                context, c, bounds, colors[Ui.C_OUTLINE], first = true, last = true,
+            )
+            c.save()
+            Ui.clipSurface(context, c, bounds, first = true, last = true)
+            val heading = cardTitles[i]
+            val description = cardBodies[i]
+            if (heading != null && description != null) {
+                val textHeight = (heading.height + description.height).toFloat()
+                val textTop = bounds.top + (bounds.height() - textHeight) / 2f
+                val textLeft = bounds.left + cardPad
+                cardTitle.color = cardTextColor
+                textBlock(c, heading, textLeft, textTop)
+                body.color = cardTextColor
+                textBlock(c, description, textLeft, textTop + heading.height)
+            }
+            c.restore()
         }
         noteLayout?.let {
             note.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -301,8 +316,12 @@ internal open class OnboardingView(
         if (maxScroll > 0f) {
             val thumb = max(8 * d, panel.height() * panel.height() / (panel.height() + maxScroll))
             val y = panel.top + (panel.height() - thumb) * scroll / maxScroll
+            val band = LibraryGeometry.bandInset(
+                width, height, panel.top, panel.bottom, panel.top, panel.bottom, d,
+            )
+            val barRight = minOf(panel.right, width - band)
             shape.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 170)
-            c.drawRoundRect(panel.right - 2.5f * d, y, panel.right - .5f * d, y + thumb, d, d, shape)
+            c.drawRoundRect(barRight - 2.5f * d, y, barRight - .5f * d, y + thumb, d, d, shape)
         }
 
         for (i in pages.indices) {

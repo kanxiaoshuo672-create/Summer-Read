@@ -312,19 +312,22 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
         for ((index, entry) in homeEntries.withIndex()) {
             val y = top + index * (height + gap) - homeScroll
             card.color = if (index == 0) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, colors)
-            canvas.drawRoundRect(left, y, right, y + height, radius, radius, card)
             itemRect.set(left, y, right, y + height)
+            Ui.drawSurface(context, canvas, itemRect, card, first = true, last = true)
             Ui.drawSurfaceStroke(context, canvas, itemRect, colors[Ui.C_OUTLINE], first = true, last = true)
             label.color = if (index == 0) colors[Ui.C_ON_PRIMARY_CONTAINER] else colors[Ui.C_ON_SURFACE]
             label.textSize = 13f * unit
-            canvas.drawText(entry.first, left + 16 * unit, y + 23 * unit, label)
+            canvas.drawText(
+                entry.first, left + 16 * unit,
+                Ui.baseline(label.ascent(), label.descent(), y + 13 * unit), label,
+            )
             body.textSize = 10f * unit
             body.color = if (index == 0) Ui.withAlpha(colors[Ui.C_ON_PRIMARY_CONTAINER], 200)
             else colors[Ui.C_ON_SURFACE_VARIANT]
             canvas.drawText(
                 Ui.ellipsis(body, entry.second, right - left - 40 * unit),
                 left + 16 * unit,
-                y + 34 * unit,
+                Ui.baseline(body.ascent(), body.descent(), y + 27 * unit),
                 body,
             )
         }
@@ -362,8 +365,8 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
             val y = top + index * (height + gap)
             val selected = category in state.selection
             card.color = if (selected) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, colors)
-            canvas.drawRoundRect(left, y, right, y + height, radius, radius, card)
             itemRect.set(left, y, right, y + height)
+            Ui.drawSurface(context, canvas, itemRect, card, first = true, last = true)
             Ui.drawSurfaceStroke(context, canvas, itemRect, colors[Ui.C_OUTLINE], first = true, last = true)
             val fg = if (selected) colors[Ui.C_ON_PRIMARY_CONTAINER] else colors[Ui.C_ON_SURFACE]
             val box = 13 * unit
@@ -468,8 +471,7 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
 
     private fun drawStatus(canvas: Canvas, colors: IntArray) {
         card.color = Ui.cardHighColor(context, colors)
-        val radius = Ui.cardRadius(context)
-        canvas.drawRoundRect(statusRect, radius, radius, card)
+        Ui.drawSurface(context, canvas, statusRect, card, first = true, last = true)
         Ui.drawSurfaceStroke(context, canvas, statusRect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
         Ui.clipSurface(context, canvas, statusRect, first = true, last = true)

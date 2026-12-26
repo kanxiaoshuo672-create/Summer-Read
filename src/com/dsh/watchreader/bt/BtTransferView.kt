@@ -23,6 +23,7 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.imports.TransferHubView
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -112,7 +113,12 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         unit = minOf(Ui.unit(context), h / 250f)
-        val pad = 24 * unit
+        val pad = maxOf(
+            24 * unit,
+            LibraryGeometry.bandInset(
+                w.toInt(), h.toInt(), 30 * unit, 66 * unit, 30 * unit, 66 * unit, unit,
+            ),
+        )
         cardRect.set(pad, 30 * unit, w - pad, 66 * unit)
         connectRect.set(pad, 70 * unit, w / 2f - 3 * unit, 98 * unit)
         listenRect.set(w / 2f + 3 * unit, 70 * unit, w - pad, 98 * unit)
@@ -133,22 +139,39 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
         val palette = Ui.palette(context)
         val state = engine.snapshot()
         canvas.drawColor(palette[Ui.C_BG])
-        title.textSize = Ui.T_HEADLINE * unit
+        title.textSize = Ui.sp(context, Ui.T_TITLE)
         title.color = palette[Ui.C_ON_SURFACE]
         val heading = "蓝牙传书"
-        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 25 * unit, title)
+        canvas.drawText(
+            heading, (width - title.measureText(heading)) / 2f,
+            Ui.baseline(title.ascent(), title.descent(), 25 * unit), title,
+        )
 
-        card.color = palette[Ui.C_SURFACE]
-        canvas.drawRoundRect(cardRect, 18 * unit, 18 * unit, card)
+        card.color = Ui.cardLowColor(context, palette)
+        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        Ui.drawSurfaceStroke(
+            context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
+        )
+        canvas.save()
+        Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
         body.textSize = 12.5f * unit
         body.color = palette[Ui.C_ON_SURFACE]
         val status = statusLine(state)
-        canvas.drawText(Ui.ellipsis(body, status, cardRect.width() - 24 * unit), cardRect.left + 12 * unit, cardRect.top + 18 * unit, body)
+        val textLeft = cardRect.left + 12 * unit
+        val textWidth = cardRect.width() - 24 * unit
+        canvas.drawText(
+            Ui.ellipsis(body, status, textWidth), textLeft,
+            Ui.baseline(body.ascent(), body.descent(), cardRect.top + 18 * unit), body,
+        )
         small.textSize = 10f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val message = engine.recentMessages().firstOrNull()
         val detail = if (message != null) "收到：${message.text}" else detailLine(state)
-        canvas.drawText(Ui.ellipsis(small, detail, cardRect.width() - 24 * unit), cardRect.left + 12 * unit, cardRect.top + 32 * unit, small)
+        canvas.drawText(
+            Ui.ellipsis(small, detail, textWidth), textLeft,
+            Ui.baseline(small.ascent(), small.descent(), cardRect.top + 32 * unit), small,
+        )
+        canvas.restore()
     }
 
     override fun onBack(): Boolean {

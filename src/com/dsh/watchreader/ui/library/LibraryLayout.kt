@@ -102,7 +102,8 @@ internal object LibraryLayout {
     ): ActionBounds? {
         val middle = width / 2f
         val y1 = rowTop + rowHeight - 4 * d
-        val y0 = max(rowTop + 48 * d, y1 - 34 * d)
+        // 底部动作芯片收紧到 27dp，给上方进度条和元信息留出呼吸空间。
+        val y0 = max(rowTop + 48 * d, y1 - 27 * d)
         // 按整颗胶囊的高度取圆屏内缩，不能只看中间一行文字。
         val left = insetAt(y0, y1)
         if (middle - 2 * d - left < deleteLabelWidth) return null

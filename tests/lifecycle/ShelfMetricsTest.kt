@@ -42,6 +42,17 @@ class ShelfMetricsTest {
         assertEquals(0, ShelfMetrics.indexAt(95f, 0f, 1000f, offsets, 0))
     }
 
+    @Test fun indexAtCanUsePerRowGapMetadata() {
+        val offsets = ShelfMetrics.offsets(floatArrayOf(100f, 50f, 50f))
+        val gaps = floatArrayOf(2.5f, 2.5f, 7f)
+        assertEquals(0, ShelfMetrics.indexAt(97.4f, 0f, 1000f, offsets, 0, gaps = gaps))
+        assertEquals(-1, ShelfMetrics.indexAt(98f, 0f, 1000f, offsets, 0, gaps = gaps))
+        assertEquals(1, ShelfMetrics.indexAt(100f, 0f, 1000f, offsets, 0, gaps = gaps))
+        assertEquals(-1, ShelfMetrics.indexAt(148f, 0f, 1000f, offsets, 0, gaps = gaps))
+        assertEquals(2, ShelfMetrics.indexAt(150f, 0f, 1000f, offsets, 0, gaps = gaps))
+        assertEquals(-1, ShelfMetrics.indexAt(194f, 0f, 1000f, offsets, 0, gaps = gaps))
+    }
+
     @Test fun clampHandlesUnmeasuredAndSmallViewports() {
         val offsets = uniform(10, 50f)
         assertEquals(30, ShelfMetrics.clamp(30, offsets, 100f, 500f, 0))

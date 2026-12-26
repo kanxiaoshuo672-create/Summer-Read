@@ -7,6 +7,9 @@ import com.dsh.watchreader.Ui
 import com.dsh.watchreader.data.ReadingDays
 import com.dsh.watchreader.data.ReadingDuration
 import com.dsh.watchreader.data.SeriesTitle
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
@@ -35,7 +38,6 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private val model = screenModel {
         ReadingStatsViewModel(host.catalog, host.stats, host.collections)
     }
-
     private val head = textPaint(Ui.T_TITLE, Ui.TITLE_FACE)
     private val metricLabel = textPaint(10f, Ui.LABEL_FACE)
     private val metricValue = textPaint(15f, Ui.TITLE_FACE)
@@ -47,24 +49,19 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bar = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = Ui.unit(context) }
-    private val chevron = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeWidth = 1.5f * Ui.unit(context)
-        strokeCap = Paint.Cap.ROUND
-    }
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
     private val filterBg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val filterRect = RectF()
     private val barPath = Path()
     private val rect = RectF()
-
     private data class Entry(
         val row: StatsRow,
         val child: ShelfBook?,
         val top: Float,
         val height: Float,
+        val first: Boolean,
+        val last: Boolean,
     )
-
     private val rows get() = model.state.value.rows
     private val visibleRows get() = model.state.value.visibleRows
     private val filter get() = model.state.value.filter
@@ -77,8 +74,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private val weekOffset get() = model.state.value.weekOffset
     private val weekRangeLabel get() = model.state.value.weekRangeLabel
     private val selectedDayIndex get() = model.state.value.selectedDayIndex
-    private val cardPad = 36 * Ui.unit(context)
-    private val rowPad = 34 * Ui.unit(context)
+    private val cardPad = 13 * Ui.unit(context)
+    private val rowPad = 13 * Ui.unit(context)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private var entries: List<Entry> = emptyList()
     private var contentHeight = 0f
@@ -94,19 +91,20 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private var pendingTap: Runnable? = null
     private var lastTapKey: String? = null
     private var lastTapAt = 0L
-
+    private var expandAnimator: ValueAnimator? = null
+    private var expandAnimKey: String? = null
+    private var expandProgress = 1f
+    private var pendingCollapseKey: String? = null
     private fun textPaint(size: Float, face: Typeface) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = Ui.sp(context, size)
         typeface = face
     }
-
     init {
         // 数值与副信息统一等宽数字，切周/刷新时不会左右抖动。
         metricValue.tabularNumbers()
         tiny.tabularNumbers()
         small.tabularNumbers()
     }
-
     private fun TextPaint.tabularNumbers() {
         try {
             fontFeatureSettings = "tnum"
@@ -114,7 +112,6 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             // 旧设备不支持字体特性时保持默认字形。
         }
     }
-
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         model.refresh()
@@ -123,9 +120,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             invalidate()
         }
     }
-
     override fun onResume() = model.refresh()
-
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         val d = Ui.unit(context)
@@ -138,29 +133,47 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private fun rebuild() {
         if (width <= 0) return
         val d = Ui.unit(context)
+        val normalGap = ROW_GAP * d
+        val innerGap = Ui.cardGroupGap(context)
+        val rowCardHeight = ROW_CARD_HEIGHT * d
+        val childCardHeight = CHILD_CARD_HEIGHT * d
         val list = ArrayList<Entry>(visibleRows.size)
-        var y = ROWS_TOP * d
+        // 顶部留 1dp，保持原统计行在「按书籍」标题下方的起始位置。
+        var y = ROWS_TOP * d + d
         for (row in visibleRows) {
-            list.add(Entry(row, null, y, ROW_HEIGHT * d))
-            y += ROW_HEIGHT * d
-            if (row.isGroup && row.key in expandedKeys) {
-                for (book in row.books) {
-                    list.add(Entry(row, book, y, CHILD_HEIGHT * d))
-                    y += CHILD_HEIGHT * d
+            val expanded = row.isGroup && row.key in expandedKeys
+            val animating = row.key == expandAnimKey
+            val t = if (animating) expandProgress.coerceIn(0f, 1f) else 1f
+            if (expanded) {
+                val headerGap = if (animating) {
+                    M3eMotion.lerp(normalGap, innerGap, t)
+                } else {
+                    innerGap
                 }
+                list.add(Entry(row, null, y, rowCardHeight, first = true, last = false))
+                y += rowCardHeight + headerGap
+                for ((index, book) in row.books.withIndex()) {
+                    val last = index == row.books.lastIndex
+                    val fullGap = if (last) normalGap else innerGap
+                    val childHeight = if (animating) childCardHeight * t else childCardHeight
+                    val childGap = if (animating) fullGap * t else fullGap
+                    list.add(Entry(row, book, y, childHeight, first = false, last = last))
+                    y += childHeight + childGap
+                }
+            } else {
+                list.add(Entry(row, null, y, rowCardHeight, first = true, last = true))
+                y += rowCardHeight + normalGap
             }
         }
         entries = list
         contentHeight = y + BOTTOM_PAD * d
         scroll = scroll.coerceIn(0, maxScroll())
     }
-
     private fun maxScroll(): Int {
         val visible = viewportBottom - viewportTop
         if (visible <= 0) return 0
         return (contentHeight - visible).toInt().coerceAtLeast(0)
     }
-
     override fun onDraw(canvas: Canvas) {
         val colors = Ui.palette(context)
         val background = colors[Ui.C_BG]
@@ -190,27 +203,24 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             scroll.toFloat(), max.toFloat(), Ui.scrollBlurEdge(context),
         )
         if (max > 10 * d && scroll < max - 1) {
-            val cx = w / 2
-            val cy = viewportBottom - 8 * d
-            chevron.color = colors[Ui.C_ON_SURFACE_VARIANT]
-            chevron.alpha = 150
-            canvas.drawLine(cx - 4 * d, cy - 2 * d, cx, cy + 2 * d, chevron)
-            canvas.drawLine(cx, cy + 2 * d, cx + 4 * d, cy - 2 * d, chevron)
+            Ui.drawChevron(
+                canvas, w / 2, viewportBottom - 8 * d, Ui.CHEVRON_DOWN,
+                Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], 150),
+                3.4f * d, 1.6f * d,
+            )
         }
     }
-
     private fun drawDashboard(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
         val top = base + CARD_TOP * d
         val left = cardPad
         val right = w - cardPad
         val bottom = top + CARD_HEIGHT * d
-        val radius = Ui.cardRadius(context)
         card.color = colors[Ui.C_SURFACE_HIGH]
-        canvas.drawRoundRect(left, top, right, bottom, radius, radius, card)
         rect.set(left, top, right, bottom)
+        Ui.drawSurface(context, canvas, rect, card, first = true, last = true)
         Ui.drawSurfaceStroke(context, canvas, rect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
-        canvas.clipRect(left, top, right, bottom)
+        Ui.clipSurface(context, canvas, rect, first = true, last = true)
 
         val innerLeft = left + 8 * d
         val innerRight = right - 8 * d
@@ -357,7 +367,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         )
     }
 
-    /** 复用 Ui.drawChevron；左箭头通过 180° 旋转得到，不新建 Path/Paint。 */
+    /** 周切换与书架共用同一套描边圆头 chevron 尺寸与方向。 */
     private fun drawWeekChevron(
         canvas: Canvas,
         cx: Float,
@@ -366,10 +376,11 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         color: Int,
         d: Float,
     ) {
-        canvas.save()
-        if (left) canvas.rotate(180f, cx, cy)
-        Ui.drawChevron(canvas, cx, cy, Ui.CHEVRON_RIGHT, color, 3.2f * d, 1.4f * d)
-        canvas.restore()
+        Ui.drawChevron(
+            canvas, cx, cy,
+            if (left) Ui.CHEVRON_LEFT else Ui.CHEVRON_RIGHT,
+            color, 3.4f * d, 1.6f * d,
+        )
     }
 
     /** 仅顶部圆角的柱形，底部贴住基线，视觉上比整根圆角更像数据柱。 */
@@ -386,7 +397,6 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         barPath.close()
         canvas.drawPath(barPath, bar)
     }
-
     private fun drawSection(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
         val y = base + SECTION_BASELINE * d
         val heading = "按书籍"
@@ -436,7 +446,6 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             Ui.baseline(small.ascent(), small.descent(), centerY), small,
         )
     }
-
     private fun drawEmpty(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
         small.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val empty = when (filter) {
@@ -449,7 +458,6 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val tip = "打开一本书开始计时"
         canvas.drawText(tip, (w - tiny.measureText(tip)) / 2, base + 168 * d, tiny)
     }
-
     private fun drawRows(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
         if (visibleRows.isEmpty()) return
         for (entry in entries) {
@@ -459,7 +467,11 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             else drawChild(canvas, colors, d, w, entry, y)
         }
     }
-
+    private fun fade(color: Int, factor: Float): Int {
+        if (factor >= 0.999f) return color
+        val alpha = (android.graphics.Color.alpha(color) * factor.coerceIn(0f, 1f)).toInt()
+        return Ui.withAlpha(color, alpha)
+    }
     private fun drawGroupOrBook(
         canvas: Canvas,
         colors: IntArray,
@@ -470,36 +482,61 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     ) {
         val row = entry.row
         val height = entry.height
-        val radius = Ui.cardRadius(context)
+        val right = w - cardPad
+        val left = cardPad
+        val expanded = row.isGroup && row.key in expandedKeys
+        val expandT = if (row.isGroup && expandAnimKey == row.key) {
+            expandProgress.coerceIn(0f, 1f)
+        } else if (expanded) {
+            1f
+        } else {
+            0f
+        }
+        val outer = Ui.R_MEDIUM * d
+        val inner = Ui.R_INNER * d
+        val topRadius = if (entry.first) outer else inner
+        val bottomRadius = when {
+            row.isGroup && expanded -> M3eMotion.lerp(outer, inner, expandT)
+            entry.last -> outer
+            else -> inner
+        }
         card.color = Ui.cardHighColor(context, colors)
-        canvas.drawRoundRect(rowPad, y + d, w - rowPad, y + height - 2 * d, radius, radius, card)
-        rect.set(rowPad, y + d, w - rowPad, y + height - 2 * d)
-        Ui.drawSurfaceStroke(context, canvas, rect, colors[Ui.C_OUTLINE], first = true, last = true)
+        rect.set(left, y, right, y + height)
+        Ui.drawSurfaceMorph(canvas, rect, card, topRadius, bottomRadius)
+        Ui.drawSurfaceStrokeMorph(
+            context, canvas, rect, colors[Ui.C_OUTLINE], topRadius, bottomRadius,
+        )
         canvas.save()
-        canvas.clipRect(rowPad, y + d, w - rowPad, y + height - 2 * d)
+        Ui.clipSurfaceMorph(canvas, rect, topRadius, bottomRadius)
 
         val progress = if (row.percent > 0) "${row.percent}%" else "未读"
         small.textSize = Ui.sp(context, 10f)
         small.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
         val pillWidth = small.measureText(progress) + 12 * d
         val pillHeight = 18 * d
-        val pillRight = w - rowPad - 10 * d
-        val pillTop = y + 4 * d
+        val pillRight = right - 10 * d
+        val pillTop = y + 3 * d
         val titleCenter = pillTop + pillHeight / 2
         chip.color = colors[Ui.C_PRIMARY_CONTAINER]
-        canvas.drawRoundRect(pillRight - pillWidth, pillTop, pillRight, pillTop + pillHeight, pillHeight / 2, pillHeight / 2, chip)
+        canvas.drawRoundRect(
+            pillRight - pillWidth, pillTop, pillRight, pillTop + pillHeight,
+            pillHeight / 2, pillHeight / 2, chip,
+        )
         canvas.drawText(
-            progress, pillRight - pillWidth + 5 * d,
+            progress, pillRight - pillWidth + 6 * d,
             Ui.baseline(small.ascent(), small.descent(), titleCenter), small,
         )
 
-        var contentLeft = rowPad + 14 * d
+        var contentLeft = left + 14 * d
         if (row.isGroup) {
+            val cx = contentLeft + 4 * d
+            canvas.save()
+            canvas.rotate(90f * expandT, cx, titleCenter)
             Ui.drawChevron(
-                canvas, contentLeft + 4 * d, titleCenter,
-                if (row.key in expandedKeys) Ui.CHEVRON_DOWN else Ui.CHEVRON_RIGHT,
-                colors[Ui.C_ON_SURFACE_VARIANT], 3.4f * d,
+                canvas, cx, titleCenter, Ui.CHEVRON_RIGHT,
+                colors[Ui.C_ON_SURFACE_VARIANT], 3.4f * d, 1.6f * d,
             )
+            canvas.restore()
             contentLeft += 12 * d
         }
         val nameWidth = pillRight - pillWidth - contentLeft - 8 * d
@@ -522,44 +559,71 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             ReadingDuration.duration(row.seconds)
         }
         small.textSize = Ui.sp(context, 10.5f)
-        canvas.drawText(Ui.ellipsis(small, meta, w - contentLeft - rowPad - 8 * d), contentLeft, y + 32 * d, small)
+        canvas.drawText(
+            Ui.ellipsis(small, meta, right - contentLeft - 14 * d),
+            contentLeft, y + 31 * d, small,
+        )
 
         val track = Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_STRONG)
-        Ui.drawProgressBar(context, canvas, contentLeft, y + 36 * d, w - contentLeft, y + 41 * d, row.percent / 100f, track, colors[Ui.C_PRIMARY])
+        Ui.drawProgressBar(
+            context, canvas, contentLeft, y + 35 * d, right - 14 * d, y + 40 * d,
+            row.percent / 100f, track, colors[Ui.C_PRIMARY],
+        )
         canvas.restore()
     }
-
     private fun drawChild(canvas: Canvas, colors: IntArray, d: Float, w: Float, entry: Entry, y: Float) {
         val child = entry.child ?: return
-        val left = rowPad + 14 * d + 12 * d
-        val right = w - rowPad - 12 * d
         val height = entry.height
+        if (height <= 0.5f) return
+        val reveal = if (expandAnimKey == entry.row.key) {
+            expandProgress.coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        val left = rowPad
+        val right = w - rowPad
+        val outer = Ui.R_MEDIUM * d
+        val inner = Ui.R_INNER * d
+        val topRadius = if (entry.first) outer else inner
+        val bottomRadius = if (entry.last) outer else inner
+        card.color = fade(Ui.cardLowColor(context, colors), reveal)
+        rect.set(left, y, right, y + height)
+        Ui.drawSurfaceMorph(canvas, rect, card, topRadius, bottomRadius)
+        Ui.drawSurfaceStrokeMorph(
+            context, canvas, rect, colors[Ui.C_OUTLINE], topRadius, bottomRadius,
+            alpha = (Ui.OUTLINE_CARD * reveal).toInt().coerceIn(0, 255),
+        )
+        canvas.save()
+        Ui.clipSurfaceMorph(canvas, rect, topRadius, bottomRadius)
+        canvas.translate(0f, 6 * d * (1f - reveal))
+
         val centerY = y + height / 2f
-        line.color = Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_DIVIDER)
-        canvas.drawLine(rowPad + 16 * d, y + 6 * d, rowPad + 16 * d, y + height - 6 * d, line)
+        val contentLeft = left + 14 * d
+        val contentRight = right - 14 * d
         small.textSize = Ui.sp(context, 10.5f)
         tiny.textSize = Ui.sp(context, 10f)
         val info = "${child.progress.percent.coerceIn(0, 100)}% · ${ReadingDuration.duration(child.seconds)}"
         val infoWidth = tiny.measureText(info)
-        tiny.color = colors[Ui.C_ON_SURFACE_VARIANT]
+        tiny.color = fade(colors[Ui.C_ON_SURFACE_VARIANT], reveal)
         canvas.drawText(
-            info, right - infoWidth,
+            info, contentRight - infoWidth,
             Ui.baseline(tiny.ascent(), tiny.descent(), centerY), tiny,
         )
-        small.color = colors[Ui.C_ON_SURFACE]
-        val nameWidth = right - infoWidth - left - 8 * d
-        canvas.drawText(
-            Ui.ellipsis(small, SeriesTitle.baseTitle(child.name), nameWidth), left,
-            Ui.baseline(small.ascent(), small.descent(), centerY), small,
-        )
+        small.color = fade(colors[Ui.C_ON_SURFACE], reveal)
+        val nameWidth = contentRight - infoWidth - contentLeft - 8 * d
+        if (nameWidth > 0f) {
+            canvas.drawText(
+                Ui.ellipsis(small, SeriesTitle.baseTitle(child.name), nameWidth), contentLeft,
+                Ui.baseline(small.ascent(), small.descent(), centerY), small,
+            )
+        }
+        canvas.restore()
     }
-
     private fun entryAt(screenY: Float): Entry? {
         if (screenY < viewportTop || screenY > viewportBottom) return null
         val contentY = screenY - viewportTop + scroll
         return entries.firstOrNull { contentY >= it.top && contentY < it.top + it.height }
     }
-
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -608,14 +672,13 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         }
         return true
     }
-
     private fun inDashboard(x: Float, y: Float): Boolean {
         if (width <= 0) return false
-        val top = viewportTop - scroll + CARD_TOP * Ui.unit(context)
-        val bottom = top + CARD_HEIGHT * Ui.unit(context)
+        val d = Ui.unit(context)
+        val top = viewportTop - scroll + CARD_TOP * d
+        val bottom = top + CARD_HEIGHT * d
         return x >= cardPad && x <= width - cardPad && y >= top && y <= bottom
     }
-
     private fun handleDashboardTap(x: Float, y: Float): Boolean {
         if (width <= 0) return false
         val d = Ui.unit(context)
@@ -651,9 +714,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         }
         return false
     }
-
     private fun chartLeft(d: Float): Float = cardPad + CHART_PAD * d
-
     private fun chartRight(w: Float, d: Float): Float = w - cardPad - CHART_PAD * d
 
     /**
@@ -694,7 +755,6 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         pendingTap = action
         tapHandler.postDelayed(action, DOUBLE_TAP_MS)
     }
-
     private fun performSingleTap(entry: Entry) {
         val child = entry.child
         Haptics.tick(context)
@@ -703,14 +763,82 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             return
         }
         if (entry.row.isGroup) {
-            model.toggle(entry.row.key)
+            toggleGroup(entry.row.key)
             return
         }
         entry.row.books.firstOrNull()?.let { book ->
             host.openBookFrom(book.name, -1, 0) { host.setScreen(ReadingStatsView(host)) }
         }
     }
-
+    private fun toggleGroup(key: String) {
+        if (expandAnimator != null) return
+        val wasExpanded = key in expandedKeys
+        if (!M3eMotion.enabled()) {
+            model.toggle(key)
+            rebuild()
+            invalidate()
+            return
+        }
+        if (wasExpanded) {
+            startExpandAnimation(key, 1f, 0f, collapse = true)
+        } else {
+            // 先写入 0 进度，避免 rows 更新首帧闪出完整分卷高度。
+            expandAnimKey = key
+            expandProgress = 0f
+            model.toggle(key)
+            startExpandAnimation(key, 0f, 1f, collapse = false)
+        }
+    }
+    private fun startExpandAnimation(key: String, from: Float, to: Float, collapse: Boolean) {
+        expandAnimator?.let { expandAnimator = null; it.cancel() }
+        expandAnimKey = key
+        expandProgress = from
+        pendingCollapseKey = if (collapse) key else null
+        if (!M3eMotion.enabled()) {
+            finishExpandAnimation()
+            return
+        }
+        val animator = ValueAnimator.ofFloat(from, to).apply {
+            duration = M3eMotion.EXPAND_MS
+            interpolator = M3eMotion.EMPHASIZED_INTERPOLATOR
+            addUpdateListener {
+                expandProgress = it.animatedValue as Float
+                rebuild()
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (expandAnimator !== animation) return
+                    expandAnimator = null
+                    finishExpandAnimation()
+                }
+            })
+        }
+        expandAnimator = animator
+        animator.start()
+    }
+    private fun finishExpandAnimation() {
+        val animator = expandAnimator
+        expandAnimator = null
+        animator?.cancel()
+        val collapseKey = pendingCollapseKey
+        pendingCollapseKey = null
+        expandAnimKey = null
+        expandProgress = 1f
+        if (collapseKey != null) {
+            model.toggle(collapseKey)
+        }
+        rebuild()
+        invalidate()
+    }
+    private fun cancelExpandAnimation() {
+        val animator = expandAnimator
+        expandAnimator = null
+        animator?.cancel()
+        expandAnimKey = null
+        expandProgress = 1f
+        pendingCollapseKey = null
+    }
     private fun openRecord(entry: Entry) {
         val child = entry.child
         if (child != null) {
@@ -720,26 +848,22 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val row = entry.row
         host.setScreen(ReadingRecordView(host, row.title, row.books.map { it.name }))
     }
-
     private fun entryKey(entry: Entry): String =
         entry.child?.let { "c:${it.name}" } ?: "r:${entry.row.key}"
-
     private fun cancelPendingTap() {
         pendingTap?.let { tapHandler.removeCallbacks(it) }
         pendingTap = null
     }
-
     override fun onDetachedFromWindow() {
         cancelPendingTap()
         tapHandler.removeCallbacksAndMessages(null)
+        cancelExpandAnimation()
         super.onDetachedFromWindow()
     }
-
     private fun scrollByAmount(amount: Float) {
         scroll = (scroll - amount).toInt().coerceIn(0, maxScroll())
         invalidate()
     }
-
     override fun handleRotary(event: MotionEvent): Boolean {
         if (event.action != MotionEvent.ACTION_SCROLL) return false
         var value = event.getAxisValue(MotionEvent.AXIS_SCROLL)
@@ -748,20 +872,19 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         scrollByAmount(Ui.dp(context, host.settings.current.crownScrollDp(value)))
         return true
     }
-
     override fun onBack(): Boolean {
         host.showLibrary()
         return true
     }
-
     private companion object {
         const val TITLE_CENTER = 25f
         const val CARD_TOP = 2f
         const val CARD_HEIGHT = 110f
         const val SECTION_BASELINE = 124f
         const val ROWS_TOP = 134f
-        const val ROW_HEIGHT = 44f
-        const val CHILD_HEIGHT = 32f
+        const val ROW_GAP = 3f
+        const val ROW_CARD_HEIGHT = 41f
+        const val CHILD_CARD_HEIGHT = 29f
         const val BOTTOM_PAD = 26f
         const val SUMMARY_Y = 55f
         const val CHART_PAD = 22f

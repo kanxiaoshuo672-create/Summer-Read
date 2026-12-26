@@ -15,7 +15,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.View.MeasureSpec
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.animation.PathInterpolator
 import androidx.appcompat.view.ContextThemeWrapper
 import com.google.android.material.R as MaterialR
 import com.google.android.material.button.MaterialButton
@@ -61,11 +60,13 @@ internal object M3eControls {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         view.animate().cancel()
-                        view.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start()
+                        view.animate().scaleX(0.96f).scaleY(0.96f)
+                            .setDuration(M3eMotion.PRESS_DOWN_MS).start()
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         view.animate().cancel()
-                        view.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                        view.animate().scaleX(1f).scaleY(1f)
+                            .setDuration(M3eMotion.PRESS_UP_MS).start()
                     }
                 }
                 false
@@ -187,7 +188,7 @@ internal class M3eSwitchView(
     }
 
     private fun animateTo(target: Float) {
-        if (!ValueAnimator.areAnimatorsEnabled() || !isAttachedToWindow) {
+        if (!M3eMotion.enabled() || !isAttachedToWindow) {
             animator?.cancel()
             progress = target
             return
@@ -195,8 +196,8 @@ internal class M3eSwitchView(
         animator?.cancel()
         val from = progress
         animator = ValueAnimator.ofFloat(from, target).apply {
-            duration = 220
-            interpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
+            duration = M3eMotion.EXPAND_MS
+            interpolator = M3eMotion.EMPHASIZED_INTERPOLATOR
             addUpdateListener {
                 progress = it.animatedValue as Float
                 invalidate()

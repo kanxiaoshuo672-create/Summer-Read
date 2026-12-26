@@ -432,7 +432,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
 
         override fun onDraw(canvas: Canvas) {
             val colors = Ui.palette(context)
-            canvas.drawColor(colors[0])
+            canvas.drawColor(colors[Ui.C_BG])
             val w = width.toFloat()
             val h = height.toFloat()
             val d = Ui.unit(context)

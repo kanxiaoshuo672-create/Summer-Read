@@ -363,18 +363,18 @@ internal class ReaderView(
 
     private fun paints() {
         val colors = Ui.palette(context)
-        tp.color = colors[1]
+        tp.color = colors[Ui.C_ON_SURFACE]
         tp.textSize = Ui.sp(context, fontSize.toFloat())
         val tf = Ui.readingFace(context)
         tp.typeface = tf
         tp.isSubpixelText = true
-        small.color = colors[2]
+        small.color = colors[Ui.C_ON_SURFACE_VARIANT]
         small.textSize = Ui.sp(context, 10.5f)
-        label.color = colors[1]
+        label.color = colors[Ui.C_ON_SURFACE]
         label.textSize = Ui.sp(context, 12.5f)
         for (i in 1 until heads.size) {
             val p = heads[i]
-            p.color = colors[1]
+            p.color = colors[Ui.C_ON_SURFACE]
             p.textSize = Ui.sp(context, fontSize * (if (i <= 2) 1.35f else if (i <= 4) 1.18f else 1.08f))
             p.typeface = Typeface.create(tf, Typeface.BOLD)
             p.isSubpixelText = true
@@ -539,7 +539,7 @@ internal class ReaderView(
 
     protected override fun onDraw(canvas: Canvas) {
         val colors = Ui.palette(context)
-        canvas.drawColor(colors[0])
+        canvas.drawColor(colors[Ui.C_BG])
         val d = unit
 
         val layout = chapterLayout

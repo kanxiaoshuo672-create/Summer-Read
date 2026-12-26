@@ -39,6 +39,36 @@ class ShelfLayoutTest {
     }
 
     @Test
+    fun groupedRowsUseCompactInnerGapAndKeepOuterCardGap() {
+        val group = BookGroup("a:系列", "系列", listOf(book("A 01"), book("A 02")), auto = true, manual = false)
+        val rows = listOf(
+            ShelfRow("g:a:系列", group, null, child = false, childCount = 2),
+            ShelfRow("b:A 01", group, book("A 01"), child = true, childIndex = 0, childCount = 2),
+            ShelfRow("b:A 02", group, book("A 02"), child = true, childIndex = 1, childCount = 2, isLastChild = true),
+        )
+        val layout = ShelfLayout.build(rows, 72f, 48f, 98f, cardGap = 7f, groupGap = 2.5f)
+        assertArrayEquals(floatArrayOf(100.5f, 50.5f, 55f), layout.heights, 0.001f)
+        assertArrayEquals(floatArrayOf(2.5f, 2.5f, 7f), layout.gaps, 0.001f)
+    }
+
+    @Test
+    fun expandAnimationInterpolatesChildHeightsAndInnerGap() {
+        val group = BookGroup("a:系列", "系列", listOf(book("A 01"), book("A 02")), auto = true, manual = false)
+        val rows = listOf(
+            ShelfRow("g:a:系列", group, null, child = false, childCount = 2),
+            ShelfRow("b:A 01", group, book("A 01"), child = true, childIndex = 0, childCount = 2),
+            ShelfRow("b:A 02", group, book("A 02"), child = true, childIndex = 1, childCount = 2, isLastChild = true),
+        )
+        val layout = ShelfLayout.build(
+            rows, 72f, 48f, 98f, cardGap = 7f, groupGap = 2.5f,
+            expandKey = "a:系列", expandProgress = 0.5f,
+        )
+        // 头部缝隙 7→2.5 的中点；分卷高度按各自完整槽位减半。
+        assertArrayEquals(floatArrayOf(102.75f, 25.25f, 27.5f), layout.heights, 0.001f)
+        assertArrayEquals(floatArrayOf(4.75f, 1.25f, 3.5f), layout.gaps, 0.001f)
+    }
+
+    @Test
     fun cacheReusesSameRowsAndRebuildsOnlyOnConfigurationChange() {
         val cache = ShelfLayoutCache()
         val rows = rows()

@@ -1,6 +1,9 @@
 package com.dsh.watchreader.ui
 
 import kotlin.math.roundToInt
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import com.dsh.watchreader.viewmodel.model
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
@@ -61,6 +64,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     private val renderer = LibraryRenderer(host.appContext)
     private val handler = Handler(Looper.getMainLooper())
     private val rowH get() = renderer.rowHeight
+    private val bookCardH get() = renderer.bookCardHeight
     private val groupH get() = renderer.groupHeight
     private val childH get() = renderer.childHeight
     private val listTop get() = renderer.listTop
@@ -71,7 +75,14 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     private var pressedY = 0f
     private val layoutCache = ShelfLayoutCache()
     private var laidOutOffsets = FloatArray(0)
+    private var laidOutGaps = FloatArray(0)
     private var laidOutKeys: List<String>? = null
+    private var expandAnimator: ValueAnimator? = null
+    private var expandAnimKey: String? = null
+    private var expandProgress = 1f
+    private var pendingCollapseKey: String? = null
+    private var pressScale = 1f
+    private var pressAnimator: ValueAnimator? = null
     private var laidOutQuery: String? = null
     private var emptyButton: MaterialButton? = null
     private val emptyRect = RectF()
@@ -97,7 +108,8 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
                 if (!row.fold) return null
                 return renderer.actionBounds(
                     index, this@LibraryView.scroll, this@LibraryView.listBottom,
-                    this@LibraryView.width, this@LibraryView.height, layoutOf(rows).offsets,
+                    this@LibraryView.width, this@LibraryView.height, layoutOf(rows).offsets, row,
+                    renderer.gapAt(row, expandAnimKey, expandProgress),
                 )
             }
             override fun tabScroll() = renderer.tabScroll
@@ -112,6 +124,18 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
                 pressedY = y
                 if (pressedIndex == index) return
                 pressedIndex = index
+                animatePress(
+                    if (index >= 0) 0.97f else 1f,
+                    if (index >= 0) M3eMotion.PRESS_DOWN_MS else M3eMotion.PRESS_UP_MS,
+                )
+                invalidate()
+            }
+            override fun onPress(index: Int) {
+                if (pressedIndex == index) return
+                pressedIndex = index
+                if (index < 0) {
+                    animatePress(1f, M3eMotion.PRESS_UP_MS)
+                }
                 invalidate()
             }
             override fun onLongPress(index: Int) {
@@ -142,6 +166,8 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             }
             override fun onTab(index: Int) = handleTab(index)
             override fun onPressCancelled() {
+                pressedIndex = -1
+                animatePress(1f, M3eMotion.PRESS_UP_MS)
                 invalidate()
             }
             override fun saveScrollAnchor() = this@LibraryView.saveScrollAnchor()
@@ -198,6 +224,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             laidOutQuery = state.query
         }
         laidOutOffsets = offsets
+        laidOutGaps = layout.gaps
         if (state.expanded != host.libraryExpanded) {
             host.libraryExpanded = LinkedHashSet(state.expanded)
         }
@@ -207,13 +234,19 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     }
 
     private fun layoutOf(current: List<ShelfRow>): ShelfLayout =
-        layoutCache.layout(current, rowH, childH, groupH)
+        layoutCache.layout(
+            current, bookCardH, childH, groupH, renderer.cardGap, renderer.groupGap,
+            expandAnimKey, expandProgress,
+        )
 
     /** 当前视口顶部那一行的 key 与行内偏移；旧行集合为空时返回 null。 */
     private fun topAnchor(): Pair<String, Int>? {
         val keys = laidOutKeys ?: return null
         if (keys.isEmpty() || laidOutOffsets.size < 2) return null
-        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, laidOutOffsets, scroll, renderer.cardGap)
+        val index = ShelfMetrics.indexAt(
+            listTop, listTop, listBottom, laidOutOffsets, scroll,
+            renderer.cardGap, laidOutGaps,
+        )
         if (index !in keys.indices) return null
         return keys[index] to (scroll - laidOutOffsets[index]).toInt()
     }
@@ -333,11 +366,18 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             pressedIndex = pressedIndex,
             pressedX = pressedX,
             pressedY = pressedY,
+            expandKey = expandAnimKey,
+            expandProgress = expandProgress,
+            pressScale = pressScale,
         ))
     }
 
-    private fun indexAt(y: Float): Int =
-        ShelfMetrics.indexAt(y, listTop, listBottom, layoutOf(rows).offsets, scroll, renderer.cardGap)
+    private fun indexAt(y: Float): Int {
+        val layout = layoutOf(rows)
+        return ShelfMetrics.indexAt(
+            y, listTop, listBottom, layout.offsets, scroll, renderer.cardGap, layout.gaps,
+        )
+    }
 
     override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
         if (touch.intercept(e.toLibraryTouch())) return true
@@ -394,9 +434,113 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     }
 
     private fun toggleGroup(row: ShelfRow) {
+        // 220ms 展开期间忽略重复点按，避免两段高度动画叠加导致命中错位。
+        if (expandAnimator != null) return
         Haptics.click(context)
-        model.toggleGroup(row.group.key)
-        host.libraryExpanded = model.state.value.expanded.toMutableSet()
+        val key = row.group.key
+        val wasExpanded = key in model.state.value.expanded
+        if (!M3eMotion.enabled()) {
+            model.toggleGroup(key)
+            host.libraryExpanded = model.state.value.expanded.toMutableSet()
+            invalidate()
+            return
+        }
+        if (wasExpanded) {
+            // 收起先把高度动画跑完，结束再真正移除分卷；期间 rows 仍完整。
+            startExpandAnimation(key, 1f, 0f, collapse = true)
+        } else {
+            // 先挂上 0 高度进度，再提交 rows，避免首帧闪出完整分卷高度。
+            expandAnimKey = key
+            expandProgress = 0f
+            model.toggleGroup(key)
+            host.libraryExpanded = model.state.value.expanded.toMutableSet()
+            startExpandAnimation(key, 0f, 1f, collapse = false)
+        }
+    }
+
+    private fun startExpandAnimation(
+        key: String,
+        from: Float,
+        to: Float,
+        collapse: Boolean,
+    ) {
+        expandAnimator?.let { expandAnimator = null; it.cancel() }
+        expandAnimKey = key
+        expandProgress = from
+        pendingCollapseKey = if (collapse) key else null
+        if (!M3eMotion.enabled()) {
+            finishExpandAnimation()
+            return
+        }
+        val animator = ValueAnimator.ofFloat(from, to).apply {
+            duration = M3eMotion.EXPAND_MS
+            interpolator = M3eMotion.EMPHASIZED_INTERPOLATOR
+            addUpdateListener {
+                expandProgress = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (expandAnimator !== animation) return
+                    expandAnimator = null
+                    expandAnimKey = null
+                    expandProgress = 1f
+                    val collapseKey = pendingCollapseKey
+                    pendingCollapseKey = null
+                    if (collapseKey != null) {
+                        model.toggleGroup(collapseKey)
+                        host.libraryExpanded = model.state.value.expanded.toMutableSet()
+                    }
+                    invalidate()
+                }
+            })
+        }
+        expandAnimator = animator
+        animator.start()
+    }
+
+    /** 系统关闭动画或页面销毁时直接落到终值，不留半展开状态。 */
+    private fun finishExpandAnimation() {
+        val animator = expandAnimator
+        expandAnimator = null
+        animator?.cancel()
+        val collapseKey = pendingCollapseKey
+        pendingCollapseKey = null
+        expandAnimKey = null
+        expandProgress = 1f
+        if (collapseKey != null) {
+            model.toggleGroup(collapseKey)
+            host.libraryExpanded = model.state.value.expanded.toMutableSet()
+        }
+        invalidate()
+    }
+
+    private fun animatePress(target: Float, duration: Long) {
+        val animator = pressAnimator
+        pressAnimator = null
+        animator?.cancel()
+        if (!M3eMotion.enabled()) {
+            pressScale = 1f
+            invalidate()
+            return
+        }
+        val from = pressScale
+        if (from == target) return
+        pressAnimator = ValueAnimator.ofFloat(from, target).apply {
+            this.duration = duration
+            interpolator = M3eMotion.EMPHASIZED_INTERPOLATOR
+            addUpdateListener {
+                pressScale = it.animatedValue as Float
+                invalidate()
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    if (pressAnimator !== animation) return
+                    pressAnimator = null
+                }
+            })
+            start()
+        }
     }
 
     private fun detachGroup(row: ShelfRow) {
@@ -423,7 +567,8 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     }
 
     private fun saveScrollAnchor() {
-        val offsets = layoutOf(rows).offsets
+        val layout = layoutOf(rows)
+        val offsets = layout.offsets
         if (rows.isEmpty() || offsets.size < 2) return
         host.libraryScroll = scroll
         if (scroll <= 0) {
@@ -431,8 +576,9 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             host.libraryAnchorFraction = 0f
             return
         }
-        val index = ShelfMetrics.indexAt(listTop, listTop, listBottom, offsets, scroll, renderer.cardGap)
-            .takeIf { it in rows.indices } ?: 0
+        val index = ShelfMetrics.indexAt(
+            listTop, listTop, listBottom, offsets, scroll, renderer.cardGap, layout.gaps,
+        ).takeIf { it in rows.indices } ?: 0
         host.libraryAnchor = rows[index].anchorName
         val height = offsets[index + 1] - offsets[index]
         host.libraryAnchorFraction = if (height > 0f) {
@@ -455,6 +601,9 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
     protected override fun onDetachedFromWindow() {
         dismissShelfDialog()
         cancelShelfPress()
+        finishExpandAnimation()
+        pressAnimator?.let { pressAnimator = null; it.cancel() }
+        pressScale = 1f
         super.onDetachedFromWindow()
     }
 

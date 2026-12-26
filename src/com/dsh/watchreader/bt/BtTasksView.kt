@@ -19,6 +19,7 @@ import com.dsh.srbt.BtEngine
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
 import kotlin.math.abs
 
@@ -33,6 +34,8 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
     private val body = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardRect = RectF()
     private val backRect = RectF()
     private var unit = 0f
     private var listTop = 0f
@@ -78,11 +81,17 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         unit = minOf(Ui.unit(context), h / 250f)
         // 与设置页一致的圆屏安全宽度：卡片不再被圆边切掉左右角。
-        val pad = maxOf(w * .10f, 22 * unit)
+        listTop = 56 * unit
+        listBottom = h - 44 * unit
+        val pad = maxOf(
+            w * .10f,
+            22 * unit,
+            LibraryGeometry.bandInset(
+                w.toInt(), h.toInt(), listTop, listBottom, listTop, listBottom, unit,
+            ),
+        )
         cardLeft = pad
         cardRight = w - pad
-        listTop = 46 * unit
-        listBottom = h - 44 * unit
         rowHeight = 62 * unit
         backRect.set(w * .35f, h - 38 * unit, w * .65f, h - 8 * unit)
         backButton.placeTransferButton(backRect, unit, 11.5f)
@@ -92,14 +101,20 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
     override fun onDraw(canvas: Canvas) {
         val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
-        title.textSize = Ui.T_TITLE * unit
+        title.textSize = Ui.sp(context, Ui.T_TITLE)
         title.color = palette[Ui.C_ON_SURFACE]
         val heading = "传输任务"
-        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 24 * unit, title)
+        canvas.drawText(
+            heading, (width - title.measureText(heading)) / 2f,
+            Ui.baseline(title.ascent(), title.descent(), 25 * unit), title,
+        )
         small.textSize = 9 * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val hint = "点按暂停 / 继续，长按取消"
-        canvas.drawText(hint, (width - small.measureText(hint)) / 2f, 39 * unit, small)
+        canvas.drawText(
+            hint, (width - small.measureText(hint)) / 2f,
+            Ui.baseline(small.ascent(), small.descent(), 44 * unit), small,
+        )
 
         clampScroll()
         canvas.save()
@@ -113,7 +128,7 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         canvas.restore()
         Ui.drawScrollBlur(
             canvas, 0f, listTop, width.toFloat(), listBottom, palette[Ui.C_BG],
-            scroll, maxScroll(), 14 * unit,
+            scroll, maxScroll(), Ui.scrollBlurEdge(context),
         )
     }
 
@@ -132,8 +147,22 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         val d = unit
         val cardTop = top + 2 * d
         val cardBottom = top + rowHeight - 2 * d
-        card.color = if (pressedRow == index) palette[Ui.C_SURFACE_HIGH] else palette[Ui.C_SURFACE]
-        canvas.drawRoundRect(cardLeft, cardTop, cardRight, cardBottom, 18 * d, 18 * d, card)
+        cardRect.set(cardLeft, cardTop, cardRight, cardBottom)
+        card.color = if (pressedRow == index) {
+            Ui.cardHighColor(context, palette)
+        } else {
+            Ui.cardLowColor(context, palette)
+        }
+        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        if (pressedRow == index) {
+            pressPaint.color = Ui.withAlpha(palette[Ui.C_PRIMARY], 28)
+            Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
+        }
+        Ui.drawSurfaceStroke(
+            context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
+        )
+        canvas.save()
+        Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
 
         val left = cardLeft + 14 * d
         val right = cardRight - 14 * d
@@ -146,19 +175,20 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         namePaint.color = palette[Ui.C_ON_SURFACE]
         canvas.drawText(
             Ui.ellipsis(namePaint, task.displayName, right - left),
-            left, cardTop + 20 * d, namePaint,
+            left, Ui.baseline(namePaint.ascent(), namePaint.descent(), cardTop + 17 * d), namePaint,
         )
 
         body.textSize = 10 * d
         body.color = if (task.state == TaskState.FAILED) palette[Ui.C_ERROR] else palette[Ui.C_ON_SURFACE_VARIANT]
         val direction = if (task.direction == TaskDirection.SEND) "发送" else "接收"
+        val stateY = Ui.baseline(body.ascent(), body.descent(), cardTop + 32 * d)
         canvas.drawText(
             Ui.ellipsis(body, "$direction · ${stateLabel(task)}", stateWidth),
-            left, cardTop + 34 * d, body,
+            left, stateY, body,
         )
         if (action.isNotEmpty()) {
             body.color = palette[Ui.C_PRIMARY]
-            canvas.drawText(action, right - actionWidth, cardTop + 34 * d, body)
+            canvas.drawText(action, right - actionWidth, stateY, body)
         }
 
         small.textSize = 9 * d
@@ -169,12 +199,13 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
             val speed = task.confirmedOffset * 1000L / elapsed
             if (speed > 0) detail += " · ${BtUtil.formatBytes(speed)}/s"
         }
-        canvas.drawText(Ui.ellipsis(small, detail, right - left - 46 * d), left, cardTop + 46 * d, small)
+        val detailY = Ui.baseline(small.ascent(), small.descent(), cardTop + 44 * d)
+        canvas.drawText(Ui.ellipsis(small, detail, right - left - 46 * d), left, detailY, small)
 
         val fraction = if (task.state == TaskState.COMPLETED) 1f else task.progress.coerceIn(0f, 1f)
         val percent = "${(fraction * 100).toInt()}%"
         if (task.state == TaskState.FAILED) small.color = palette[Ui.C_ERROR]
-        canvas.drawText(percent, right - small.measureText(percent), cardTop + 46 * d, small)
+        canvas.drawText(percent, right - small.measureText(percent), detailY, small)
 
         val barTop = cardTop + 50 * d
         val barColor = if (task.state == TaskState.FAILED) palette[Ui.C_ERROR] else palette[Ui.C_PRIMARY]
@@ -182,6 +213,7 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
             context, canvas, left, barTop, right, barTop + 4 * d,
             fraction, palette[Ui.C_SURFACE_HIGH], barColor,
         )
+        canvas.restore()
     }
 
     override fun onBack(): Boolean {

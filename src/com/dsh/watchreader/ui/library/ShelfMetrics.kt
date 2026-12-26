@@ -77,6 +77,7 @@ internal object ShelfMetrics {
         offsets: FloatArray,
         scroll: Int,
         gap: Float = 0f,
+        gaps: FloatArray? = null,
     ): Int {
         if (y < listTop || y > listBottom) return -1
         val count = offsets.size - 1
@@ -90,7 +91,8 @@ internal object ShelfMetrics {
             when {
                 content < offsets[middle] -> high = middle - 1
                 content >= offsets[middle + 1] -> low = middle + 1
-                content - offsets[middle] >= offsets[middle + 1] - offsets[middle] - gap -> return -1
+                content - offsets[middle] >=
+                    offsets[middle + 1] - offsets[middle] - (gaps?.getOrNull(middle) ?: gap) -> return -1
                 else -> return middle
             }
         }

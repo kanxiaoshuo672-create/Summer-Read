@@ -14,6 +14,9 @@ internal data class ShelfRow(
     val group: BookGroup,
     val book: ShelfBook?,
     val child: Boolean,
+    val childIndex: Int = -1,
+    val childCount: Int = 0,
+    val isLastChild: Boolean = false,
 ) {
     val fold: Boolean get() = !child && group.foldable
     val pinned: Boolean get() = group.pinned
@@ -30,10 +33,24 @@ internal object ShelfRows {
                 rows.add(ShelfRow("b:${book.name}", group, book, child = false))
                 continue
             }
-            rows.add(ShelfRow("g:${group.key}", group, null, child = false))
-            if (group.key in expanded) {
-                for (book in group.books) {
-                    rows.add(ShelfRow("b:${book.name}", group, book, child = true))
+            val isExpanded = group.key in expanded
+            val childCount = if (isExpanded) group.books.size else 0
+            rows.add(
+                ShelfRow(
+                    "g:${group.key}", group, null, child = false,
+                    childCount = childCount,
+                ),
+            )
+            if (isExpanded) {
+                for ((childIndex, book) in group.books.withIndex()) {
+                    rows.add(
+                        ShelfRow(
+                            "b:${book.name}", group, book, child = true,
+                            childIndex = childIndex,
+                            childCount = childCount,
+                            isLastChild = childIndex == childCount - 1,
+                        ),
+                    )
                 }
             }
         }

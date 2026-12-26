@@ -92,7 +92,7 @@ final class ReaderCanvasRenderer {
                         y + block.height / 2f + small.getTextSize() * 0.35f, small);
             }
         }
-        drawEdgeFade(canvas, colors[0], unit, padX, padTop, contentW, contentH, scrollY, maxScroll);
+        drawEdgeFade(canvas, colors[Ui.C_BG], unit, padX, padTop, contentW, contentH, scrollY, maxScroll);
         canvas.restore();
         if (layer >= 0) canvas.restoreToCount(layer);
     }

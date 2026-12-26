@@ -42,7 +42,9 @@ internal class ReaderMenuLayout {
 
     fun layout(width: Int, height: Int, d: Float, hasBookmarkOrigin: Boolean) {
         val gap = 8 * d
-        val left = 16 * d
+        // 与书架、书签一致的固定卡片外边距。这里不能对整屏高度求 bandInset：
+        // 圆屏最底部的弧边内缩会让整页所有卡片同时被压到约半屏宽。
+        val left = 13 * d
         val right = width - left
         hero.set(left, 48 * d, right, 124 * d)
         var y = hero.bottom + 7 * d

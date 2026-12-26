@@ -14,6 +14,7 @@ import com.dsh.srbt.BtEngine
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
 import java.io.File
 import kotlin.math.abs
@@ -25,6 +26,8 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
     private val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardRect = RectF()
     private val check = Paint(Paint.ANTI_ALIAS_FLAG)
     private val checkInk = Paint(Paint.ANTI_ALIAS_FLAG)
     private val sendRect = RectF()
@@ -34,6 +37,7 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
     private var listBottom = 0f
     private var rowHeight = 0f
     private var scroll = 0f
+    private var pressedIndex = -1
     private var rows: List<File> = emptyList()
     private val selected = LinkedHashSet<String>()
 
@@ -85,7 +89,13 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
         small.textSize = 10f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val subtitle = "已选 ${selected.size} 本 · ${engine.snapshot().peer?.name ?: "未连接"}"
-        canvas.drawText(Ui.ellipsis(small, subtitle, width - 40 * unit), 20 * unit, 44 * unit, small)
+        val subtitleY = Ui.baseline(small.ascent(), small.descent(), 44 * unit)
+        val subtitleInset = maxOf(
+            20 * unit,
+            LibraryGeometry.roundInset(width, height, subtitleY, 2 * unit),
+        )
+        val shownSubtitle = Ui.ellipsis(small, subtitle, width - 2 * subtitleInset)
+        canvas.drawText(shownSubtitle, (width - small.measureText(shownSubtitle)) / 2f, subtitleY, small)
 
         clampScroll()
         canvas.save()
@@ -95,27 +105,49 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
             namePaint.color = palette[Ui.C_ON_SURFACE_VARIANT]
             canvas.drawText("书架里没有 TXT / EPUB", (width - namePaint.measureText("书架里没有 TXT / EPUB")) / 2f, listTop + 44 * unit, namePaint)
         }
+        val inset = maxOf(
+            13 * unit,
+            LibraryGeometry.bandInset(
+                width, height, listTop, listBottom, listTop, listBottom, unit,
+            ),
+        )
         rows.forEachIndexed { index, file ->
             val top = listTop + index * rowHeight - scroll
             if (top > listBottom || top + rowHeight < listTop) return@forEachIndexed
-            card.color = palette[Ui.C_SURFACE]
-            canvas.drawRoundRect(
-                14 * unit, top + 2 * unit, width - 14 * unit, top + rowHeight - 4 * unit,
-                12 * unit, 12 * unit, card,
+            val cardTop = top + 2 * unit
+            val cardBottom = top + rowHeight - 4 * unit
+            cardRect.set(inset, cardTop, width - inset, cardBottom)
+            card.color = Ui.cardLowColor(context, palette)
+            Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+            if (index == pressedIndex) {
+                pressPaint.color = Ui.withAlpha(palette[Ui.C_PRIMARY], 28)
+                Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
+            }
+            Ui.drawSurfaceStroke(
+                context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
             )
+            canvas.save()
+            Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
+            val textLeft = inset + 10 * unit
+            val textRight = width - inset - 10 * unit
             namePaint.textSize = 10.5f * unit
             namePaint.color = palette[Ui.C_ON_SURFACE]
             canvas.drawText(
-                Ui.ellipsis(namePaint, file.name, width - 82 * unit),
-                24 * unit, top + 14 * unit, namePaint,
+                Ui.ellipsis(namePaint, file.name, textRight - textLeft - 28 * unit),
+                textLeft,
+                Ui.baseline(namePaint.ascent(), namePaint.descent(), cardTop + 13 * unit),
+                namePaint,
             )
             small.textSize = 10f * unit
             small.color = palette[Ui.C_ON_SURFACE_VARIANT]
-            canvas.drawText(BtUtil.formatBytes(file.length()), 24 * unit, top + 27 * unit, small)
+            canvas.drawText(
+                BtUtil.formatBytes(file.length()), textLeft,
+                Ui.baseline(small.ascent(), small.descent(), cardTop + 26 * unit), small,
+            )
 
             val selectedNow = selected.contains(file.name)
-            val cx = width - 30 * unit
-            val cy = top + rowHeight / 2f
+            val cx = textRight - 8 * unit
+            val cy = (cardTop + cardBottom) / 2f
             check.color = if (selectedNow) palette[Ui.C_PRIMARY] else palette[Ui.C_OUTLINE]
             canvas.drawCircle(cx, cy, 9 * unit, check)
             if (selectedNow) {
@@ -125,9 +157,17 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
                 canvas.drawLine(cx - 3.5f * unit, cy, cx - 1 * unit, cy + 2.5f * unit, checkInk)
                 canvas.drawLine(cx - 1 * unit, cy + 2.5f * unit, cx + 4.5f * unit, cy - 3.5f * unit, checkInk)
             }
+            canvas.restore()
         }
         canvas.restore()
+        Ui.drawScrollBlur(
+            canvas, 0f, listTop, width.toFloat(), listBottom, palette[Ui.C_BG],
+            scroll, maxScroll(), Ui.scrollBlurEdge(context),
+        )
     }
+
+    private fun maxScroll(): Float =
+        (rows.size * rowHeight - (listBottom - listTop)).coerceAtLeast(0f)
 
     override fun onBack(): Boolean {
         host.setScreen(BtTransferView(host))
@@ -145,10 +185,15 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
                 downY = event.y
                 scrollStart = scroll
                 dragging = false
+                pressedIndex = rowAt(event.y)
+                invalidate()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
-                if (abs(event.y - downY) > touchSlop) dragging = true
+                if (abs(event.y - downY) > touchSlop) {
+                    dragging = true
+                    pressedIndex = -1
+                }
                 if (dragging) {
                     scroll = scrollStart - (event.y - downY)
                     clampScroll()
@@ -158,7 +203,7 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
             }
             MotionEvent.ACTION_UP -> {
                 if (!dragging && event.y in listTop..listBottom) {
-                    val index = ((event.y - listTop + scroll) / rowHeight).toInt()
+                    val index = rowAt(event.y)
                     rows.getOrNull(index)?.let { file ->
                         if (!selected.add(file.name)) selected.remove(file.name)
                         updateSendButton()
@@ -166,10 +211,14 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
                     }
                 }
                 dragging = false
+                pressedIndex = -1
+                invalidate()
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
                 dragging = false
+                pressedIndex = -1
+                invalidate()
                 return true
             }
         }
@@ -218,6 +267,12 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
     }
 
     private fun refresh() = post { if (host.currentScreen === this) invalidate() }
+
+    private fun rowAt(y: Float): Int {
+        if (y < listTop || y > listBottom) return -1
+        val index = ((y - listTop + scroll) / rowHeight).toInt()
+        return index.takeIf { it in rows.indices } ?: -1
+    }
 
     private fun clampScroll() {
         val max = (rows.size * rowHeight - (listBottom - listTop)).coerceAtLeast(0f)

@@ -73,6 +73,7 @@ internal open class ReaderMenuView(
     private val chip = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pressedPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val drawRect = RectF()
+    private val heroRect = RectF()
 
     private val layout = ReaderMenuLayout()
     private val rects get() = layout.rects
@@ -203,8 +204,12 @@ internal open class ReaderMenuView(
         c.save()
         c.clipRect(0f, headerTop, width.toFloat(), height.toFloat())
         val hy = hero.top - scroll
+        layout.shift(hero, scroll, heroRect)
         card.color = colors[Ui.C_PRIMARY_CONTAINER]
-        c.drawRoundRect(hero.left, hy, hero.right, hy + hero.height(), Ui.xlRadius(context), Ui.xlRadius(context), card)
+        Ui.drawSurface(context, c, heroRect, card, first = true, last = true)
+        Ui.drawSurfaceStroke(context, c, heroRect, colors[Ui.C_OUTLINE], first = true, last = true)
+        c.save()
+        Ui.clipSurface(context, c, heroRect, first = true, last = true)
         tiny.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
         c.drawText(if (reader.readOnlyProgress) "书签预览" else "正在阅读", hero.left + 14 * d, hy + 17 * d, tiny)
 
@@ -234,6 +239,7 @@ internal open class ReaderMenuView(
             tiny.color = Ui.withAlpha(colors[Ui.C_ON_PRIMARY_CONTAINER], 200)
             c.drawText("全书 ${Ui.wordCountLabel(count)}", hero.left + 14 * d, hy + 70 * d, tiny)
         }
+        c.restore()
 
         if (reader.hasBookmarkOrigin()) drawM3Action(c, colors, shifted(rects[ORIGIN]), context.getString(R.string.return_bookmark_origin), false)
         drawM3Action(c, colors, shifted(rects[9]), "继续阅读", true)
@@ -275,7 +281,7 @@ internal open class ReaderMenuView(
 
     private fun drawM3Tile(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, subtitle: String) {
         card.color = colors[Ui.C_SECONDARY_CONTAINER]
-        c.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+        Ui.drawSurface(context, c, r, card, first = true, last = true)
         Ui.drawSurfaceStroke(context, c, r, colors[Ui.C_OUTLINE], first = true, last = true)
         row.color = colors[Ui.C_ON_SECONDARY_CONTAINER]
         row.textSize = Ui.sp(context, 14.5f)
@@ -286,7 +292,7 @@ internal open class ReaderMenuView(
 
     private fun drawM3Wide(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, value: String?) {
         card.color = colors[Ui.C_SURFACE_LOW]
-        c.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+        Ui.drawSurface(context, c, r, card, first = true, last = true)
         Ui.drawSurfaceStroke(context, c, r, colors[Ui.C_OUTLINE], first = true, last = true)
         row.color = colors[Ui.C_ON_SURFACE]
         row.textSize = Ui.sp(context, 14f)
@@ -296,7 +302,11 @@ internal open class ReaderMenuView(
         } else {
             speed.minus.left - 4 * d
         }
-        val labelY = if (value == null) r.centerY() + row.textSize * .35f else r.top + 21 * d
+        val labelY = if (value == null) {
+            Ui.baseline(row.ascent(), row.descent(), r.centerY())
+        } else {
+            r.top + 21 * d
+        }
         c.drawText(Ui.ellipsis(row, label, textRight - textLeft), textLeft, labelY, row)
         if (value != null) {
             valuePaint.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -319,16 +329,16 @@ internal open class ReaderMenuView(
         val radius = Ui.buttonRadius(context, r.height())
         c.drawRoundRect(r, radius, radius, chip)
         c.drawText("−", r.centerX() - valuePaint.measureText("−") / 2f,
-            r.centerY() + valuePaint.textSize * .35f, valuePaint)
+            Ui.baseline(valuePaint.ascent(), valuePaint.descent(), r.centerY()), valuePaint)
         r = shifted(stepper.plus)
         c.drawRoundRect(r, radius, radius, chip)
         c.drawText("+", r.centerX() - valuePaint.measureText("+") / 2f,
-            r.centerY() + valuePaint.textSize * .35f, valuePaint)
+            Ui.baseline(valuePaint.ascent(), valuePaint.descent(), r.centerY()), valuePaint)
     }
 
     private fun drawM3Small(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, direction: Int) {
         card.color = colors[Ui.C_SURFACE_LOW]
-        c.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+        Ui.drawSurface(context, c, r, card, first = true, last = true)
         Ui.drawSurfaceStroke(context, c, r, colors[Ui.C_OUTLINE], first = true, last = true)
         row.color = colors[Ui.C_ON_SURFACE]
         row.textSize = Ui.sp(context, 13.5f)
@@ -340,7 +350,7 @@ internal open class ReaderMenuView(
         val textWidth = row.measureText(shown)
         c.drawText(
             shown, (textLeft + textRight) / 2f - textWidth / 2f,
-            r.centerY() + row.textSize * .35f, row,
+            Ui.baseline(row.ascent(), row.descent(), r.centerY()), row,
         )
         Ui.drawChevron(
             c,
@@ -356,7 +366,7 @@ internal open class ReaderMenuView(
         row.color = colors[if (primary) Ui.C_ON_PRIMARY else Ui.C_ON_SECONDARY_CONTAINER]
         row.textSize = Ui.sp(context, 14f)
         c.drawText(label, r.centerX() - row.measureText(label) / 2f,
-            r.centerY() + row.textSize * .35f, row)
+            Ui.baseline(row.ascent(), row.descent(), r.centerY()), row)
     }
 
     private fun shifted(r: RectF): RectF = layout.shift(r, scroll, drawRect)

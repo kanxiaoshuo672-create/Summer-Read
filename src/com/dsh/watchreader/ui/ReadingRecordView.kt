@@ -4,6 +4,7 @@ import com.dsh.watchreader.viewmodel.model
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.data.ReadingDuration
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -108,7 +109,12 @@ internal open class ReadingRecordView(
         if (width <= 0) return
         val d = Ui.unit(context)
         val state = model.state.value
-        val left = 16 * d
+        val left = maxOf(
+            16 * d,
+            LibraryGeometry.bandInset(
+                width, height, viewportTop, viewportBottom, viewportTop, viewportBottom, d,
+            ),
+        )
         val right = width - left
         var y = 0f
         hero.set(left, y, right, y + 88 * d)
@@ -205,7 +211,8 @@ internal open class ReadingRecordView(
         val state = model.state.value
         val r = shift(hero, base)
         card.color = colors[Ui.C_PRIMARY_CONTAINER]
-        canvas.drawRoundRect(r, Ui.xlRadius(context), Ui.xlRadius(context), card)
+        Ui.drawSurface(context, canvas, r, card, first = true, last = true)
+        Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
 
         val ringRadius = 21 * d
         val cx = r.right - 31 * d
@@ -277,7 +284,7 @@ internal open class ReadingRecordView(
         val state = model.state.value
         val r = shift(metrics, base)
         card.color = colors[Ui.C_SURFACE_HIGH]
-        canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+        Ui.drawSurface(context, canvas, r, card, first = true, last = true)
         Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
         val labels = arrayOf("今日", "本周", "速度")
         val values = arrayOf(
@@ -324,8 +331,14 @@ internal open class ReadingRecordView(
         section.textSize = Ui.sp(context, 11.5f)
         hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
         hint.textSize = Ui.sp(context, 10f)
-        val left = 24 * d
-        val right = width - 24 * d
+        val band = maxOf(
+            24 * d,
+            LibraryGeometry.bandInset(
+                width, height, viewportTop, viewportBottom, viewportTop, viewportBottom, d,
+            ),
+        )
+        val left = band
+        val right = width - band
         val gap = 8 * d
         val span = (right - left).coerceAtLeast(1f)
         val infoShown = Ui.ellipsis(hint, info, (span * .45f).coerceAtLeast(1f))
@@ -338,7 +351,7 @@ internal open class ReadingRecordView(
     private fun drawBars(canvas: Canvas, colors: IntArray, d: Float, r: RectF) {
         val days = model.state.value.chart
         card.color = colors[Ui.C_SURFACE_HIGH]
-        canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+        Ui.drawSurface(context, canvas, r, card, first = true, last = true)
         Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
         if (days.isEmpty() || days.all { it.seconds == 0 }) {
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -416,7 +429,7 @@ internal open class ReadingRecordView(
     private fun drawSpeed(canvas: Canvas, colors: IntArray, d: Float, r: RectF) {
         val days = model.state.value.chart
         card.color = colors[Ui.C_SURFACE_HIGH]
-        canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+        Ui.drawSurface(context, canvas, r, card, first = true, last = true)
         Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
         val peak = days.maxOfOrNull { it.speed ?: 0 } ?: 0
         if (peak <= 0) {
@@ -507,7 +520,7 @@ internal open class ReadingRecordView(
         if (rows.isEmpty()) {
             val r = shift(rowsCard, base)
             card.color = colors[Ui.C_SURFACE_HIGH]
-            canvas.drawRoundRect(r, Ui.cardRadius(context), Ui.cardRadius(context), card)
+            Ui.drawSurface(context, canvas, r, card, first = true, last = true)
             Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
             hint.textSize = Ui.sp(context, 10f)

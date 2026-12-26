@@ -6,6 +6,7 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.ui.Haptics
+import com.dsh.watchreader.ui.library.LibraryGeometry
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -22,6 +23,7 @@ internal class ImportView(host: ScreenHost, private val back: Screen?) : Screen(
     private val title = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.TITLE_FACE }
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Ui.BODY_FACE }
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val cardRect = RectF()
     private val folderRect = RectF()
     private val fileRect = RectF()
     private val otherRect = RectF()
@@ -131,7 +133,14 @@ internal class ImportView(host: ScreenHost, private val back: Screen?) : Screen(
         folderRect.set(pad, 58 * unit, w - pad, 92 * unit)
         fileRect.set(pad, 98 * unit, w - pad, 132 * unit)
         otherRect.set(pad, 138 * unit, w - pad, 172 * unit)
-        statusRect.set(pad, 178 * unit, w - pad, 210 * unit)
+        val statusInset = maxOf(
+            pad,
+            LibraryGeometry.bandInset(
+                w.toInt(), h.toInt(), 178 * unit, 210 * unit,
+                178 * unit, 210 * unit, unit,
+            ),
+        )
+        statusRect.set(statusInset, 178 * unit, w - statusInset, 210 * unit)
         barRect.set(pad + 12 * unit, 202 * unit, w - pad - 12 * unit, 206 * unit)
         backRect.set(w * .23f, h - 40 * unit, w * .77f, h - 8 * unit)
         folderButton.placeTransferButton(folderRect, unit, 13f)
@@ -145,26 +154,41 @@ internal class ImportView(host: ScreenHost, private val back: Screen?) : Screen(
     override fun onDraw(canvas: Canvas) {
         val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
-        title.textSize = Ui.T_HEADLINE * unit
+        title.textSize = Ui.sp(context, Ui.T_TITLE)
         title.color = palette[Ui.C_ON_SURFACE]
         small.textSize = 10.5f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val duplicate = duplicateChoice != null
         val heading = if (duplicate) "书架已有同名书籍" else "导入书籍"
         val caption = Ui.ellipsis(small, if (duplicate) current else "文件夹 / 选择文件 / 其他文件管理器", width - 48 * unit)
-        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 32 * unit, title)
-        canvas.drawText(caption, (width - small.measureText(caption)) / 2f, 50 * unit, small)
+        canvas.drawText(
+            heading, (width - title.measureText(heading)) / 2f,
+            Ui.baseline(title.ascent(), title.descent(), 25 * unit), title,
+        )
+        canvas.drawText(
+            caption, (width - small.measureText(caption)) / 2f,
+            Ui.baseline(small.ascent(), small.descent(), 44 * unit), small,
+        )
 
         card.color = Ui.cardHighColor(context, palette)
-        val radius = Ui.cardRadius(context)
-        canvas.drawRoundRect(statusRect, radius, radius, card)
+        cardRect.set(statusRect)
+        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        Ui.drawSurfaceStroke(
+            context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
+        )
+        canvas.save()
+        Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
         val shown = when {
             !busy || total <= 0 -> status
             duplicate -> "等待选择 ${done + 1}/$total"
             else -> "$status ${done + 1}/$total · $current"
         }
-        canvas.drawText(Ui.ellipsis(small, shown, statusRect.width() - 20 * unit),
-            statusRect.left + 10 * unit, statusRect.top + 20 * unit, small)
+        canvas.drawText(
+            Ui.ellipsis(small, shown, statusRect.width() - 20 * unit),
+            statusRect.left + 10 * unit,
+            Ui.baseline(small.ascent(), small.descent(), statusRect.centerY()), small,
+        )
+        canvas.restore()
     }
 
     private fun chooseFile(keep: Boolean) {

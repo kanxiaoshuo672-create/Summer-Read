@@ -66,14 +66,20 @@ internal class TransferHubView(host: ScreenHost) : Screen(host) {
     override fun onDraw(canvas: Canvas) {
         val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
-        title.textSize = Ui.T_HEADLINE * unit
+        title.textSize = Ui.sp(context, Ui.T_TITLE)
         title.color = palette[Ui.C_ON_SURFACE]
         small.textSize = 10.5f * unit
         small.color = palette[Ui.C_ON_SURFACE_VARIANT]
         val heading = "导入书籍"
         val caption = "手机传书、文件夹导入或蓝牙直传"
-        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 32 * unit, title)
-        canvas.drawText(caption, (width - small.measureText(caption)) / 2f, 50 * unit, small)
+        canvas.drawText(
+            heading, (width - title.measureText(heading)) / 2f,
+            Ui.baseline(title.ascent(), title.descent(), 25 * unit), title,
+        )
+        canvas.drawText(
+            caption, (width - small.measureText(caption)) / 2f,
+            Ui.baseline(small.ascent(), small.descent(), 44 * unit), small,
+        )
 
     }
 

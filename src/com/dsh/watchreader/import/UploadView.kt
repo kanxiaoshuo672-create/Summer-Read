@@ -6,6 +6,7 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.ui.Haptics
+import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.ui.reader.ReaderView
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -159,10 +160,13 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
     override fun onDraw(canvas: Canvas) {
         val palette = Ui.palette(context)
         canvas.drawColor(palette[Ui.C_BG])
-        title.textSize = Ui.T_HEADLINE * unit
+        title.textSize = Ui.sp(context, Ui.T_TITLE)
         title.color = palette[Ui.C_ON_SURFACE]
         val heading = "无线传书"
-        canvas.drawText(heading, (width - title.measureText(heading)) / 2f, 32 * unit, title)
+        canvas.drawText(
+            heading, (width - title.measureText(heading)) / 2f,
+            Ui.baseline(title.ascent(), title.descent(), 25 * unit), title,
+        )
 
         val address = state.host
         val running = serverRunning
@@ -182,8 +186,12 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
 
     private fun drawReady(canvas: Canvas, palette: IntArray, address: String) {
         card.color = Ui.QR_BACKGROUND
-        val radius = Ui.cardRadius(context)
-        canvas.drawRoundRect(cardRect, radius, radius, card)
+        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        Ui.drawSurfaceStroke(
+            context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
+        )
+        canvas.save()
+        Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
         qr?.let { matrix ->
             val cell = cardRect.width() / matrix.width
             for (y in 0 until matrix.height) {
@@ -195,17 +203,27 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
                 }
             }
         }
+        canvas.restore()
 
         val infoTop = cardRect.bottom + 8 * unit
         val infoBottom = infoTop + 26 * unit
-        val infoLeft = cardRect.left + 10 * unit
-        val infoRight = cardRect.right - 10 * unit
+        val band = maxOf(
+            cardRect.left + 10 * unit,
+            LibraryGeometry.bandInset(
+                width, height, infoTop, infoBottom, infoTop, infoBottom, unit,
+            ),
+        )
+        val infoLeft = band
+        val infoRight = width - band
         val infoWidth = infoRight - infoLeft - 12 * unit
-        val infoRadius = Ui.buttonRadius(context, infoBottom - infoTop)
         card.color = Ui.cardHighColor(context, palette)
-        canvas.drawRoundRect(infoLeft, infoTop, infoRight, infoBottom, infoRadius, infoRadius, card)
+        val infoRect = RectF(infoLeft, infoTop, infoRight, infoBottom)
+        Ui.drawSurface(context, canvas, infoRect, card, first = true, last = true)
+        Ui.drawSurfaceStroke(
+            context, canvas, infoRect, palette[Ui.C_OUTLINE], first = true, last = true,
+        )
         canvas.save()
-        canvas.clipRect(infoLeft, infoTop, infoRight, infoBottom)
+        Ui.clipSurface(context, canvas, infoRect, first = true, last = true)
         small.color = palette[Ui.C_PRIMARY]
         small.textSize = 12.5f * unit
         val hostText = address.substringAfter("://")

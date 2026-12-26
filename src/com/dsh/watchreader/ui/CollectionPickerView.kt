@@ -5,6 +5,8 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.data.SeriesTitle
+import com.dsh.watchreader.ui.library.LibraryGeometry
+import android.graphics.RectF
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.TextPaint
@@ -27,6 +29,12 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
     private val item = textPaint(12.5f, Ui.LABEL_FACE)
     private val value = textPaint(10f, Ui.BODY_FACE)
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val icon = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val cardRect = RectF()
     private val check = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
         strokeWidth = 1.8f * Ui.unit(context)
@@ -41,6 +49,8 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
     private var listBottom = 0f
     private var scroll = 0
     private var downY = 0f
+    private var downIndex = -1
+    private var pressedIndex = -1
     private var dragged = false
 
     private sealed interface Item {
@@ -92,13 +102,19 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
 
         head.color = colors[Ui.C_ON_SURFACE]
         val title = "归入合集"
-        canvas.drawText(title, (width - head.measureText(title)) / 2, 24 * d, head)
+        canvas.drawText(
+            title, (width - head.measureText(title)) / 2,
+            Ui.baseline(head.ascent(), head.descent(), 25 * d), head,
+        )
 
         subtitle.textSize = Ui.sp(context, 11f)
         subtitle.color = colors[Ui.C_ON_SURFACE_VARIANT]
         val bookTitle = SeriesTitle.baseTitle(name)
         val shown = Ui.ellipsis(subtitle, bookTitle, width - 2 * rowPad)
-        canvas.drawText(shown, (width - subtitle.measureText(shown)) / 2, 40 * d, subtitle)
+        canvas.drawText(
+            shown, (width - subtitle.measureText(shown)) / 2,
+            Ui.baseline(subtitle.ascent(), subtitle.descent(), 44 * d), subtitle,
+        )
 
         canvas.save()
         canvas.clipRect(0f, listTop, width.toFloat(), listBottom)
@@ -106,7 +122,10 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
         for ((index, entry) in items().withIndex()) {
             val top = listTop + index * pitch - scroll
             if (top + pitch < listTop || top > listBottom) continue
-            drawRow(canvas, colors, entry, top, state.current, state.autoIgnored, state.autoCount)
+            drawRow(
+                canvas, colors, index, entry, top,
+                state.current, state.autoIgnored, state.autoCount,
+            )
         }
         canvas.restore()
     }
@@ -114,16 +133,18 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
     private fun drawRow(
         canvas: Canvas,
         colors: IntArray,
+        index: Int,
         entry: Item,
         top: Float,
         current: String?,
         autoIgnored: Boolean,
         autoCount: Int,
     ) {
-        val left = rowPad
-        val right = width - rowPad
-        val height = 52 * d
-        val radius = Ui.cardRadius(context)
+        val margin = 13 * d
+        val left = margin
+        val right = width - margin
+        val cardTop = top + d
+        val cardBottom = top + 52 * d
         val selected = when (entry) {
             Item.Detach -> current == null
             is Item.Group -> current.equals(entry.name, ignoreCase = true)
@@ -134,19 +155,27 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
             selected -> colors[Ui.C_PRIMARY_CONTAINER]
             else -> colors[Ui.C_SURFACE_HIGH]
         }
-        canvas.drawRoundRect(left, top + d, right, top + height, radius, radius, card)
+        cardRect.set(left, cardTop, right, cardBottom)
+        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        if (index == pressedIndex) {
+            pressPaint.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 28)
+            Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
+        }
+        Ui.drawSurfaceStroke(context, canvas, cardRect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
-        canvas.clipRect(left, top + d, right, top + height)
+        Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
 
-        val textLeft = left + 16 * d
-        var rightEdge = right - 16 * d
+        val band = LibraryGeometry.bandInset(width, height, listTop, listBottom, cardTop, cardBottom, d)
+        val textLeft = maxOf(band, margin) + 16 * d
+        var rightEdge = width - maxOf(band, margin) - 16 * d
+        val centerY = (cardTop + cardBottom) / 2f
         val foreground = when {
             entry is Item.Create -> colors[Ui.C_ON_PRIMARY]
             selected -> colors[Ui.C_ON_PRIMARY_CONTAINER]
             else -> colors[Ui.C_ON_SURFACE]
         }
         if (selected) {
-            drawCheck(canvas, rightEdge - 6 * d, top + height / 2f, foreground)
+            drawCheck(canvas, rightEdge - 6 * d, centerY, foreground)
             rightEdge -= 18 * d
         }
         item.typeface = Ui.LABEL_FACE
@@ -154,7 +183,16 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
         value.textSize = Ui.sp(context, 10.5f)
         item.color = foreground
         if (entry is Item.Create) {
-            canvas.drawText("＋ 新建合集", textLeft, top + 31 * d, item)
+            icon.color = foreground
+            icon.strokeWidth = 1.8f * d
+            val cx = textLeft + 5 * d
+            val arm = 4 * d
+            canvas.drawLine(cx - arm, centerY, cx + arm, centerY, icon)
+            canvas.drawLine(cx, centerY - arm, cx, centerY + arm, icon)
+            canvas.drawText(
+                "新建合集", textLeft + 16 * d,
+                Ui.baseline(item.ascent(), item.descent(), centerY), item,
+            )
         } else {
             val label = when (entry) {
                 Item.Detach -> "不归入合集"
@@ -171,11 +209,14 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
             value.color = Ui.withAlpha(foreground, 200)
             val detailWidth = if (detail.isEmpty()) 0f else value.measureText(detail) + 10 * d
             if (detail.isNotEmpty()) {
-                canvas.drawText(detail, rightEdge - value.measureText(detail), top + 31 * d, value)
+                canvas.drawText(
+                    detail, rightEdge - value.measureText(detail),
+                    Ui.baseline(value.ascent(), value.descent(), centerY), value,
+                )
             }
             canvas.drawText(
-                Ui.ellipsis(item, label, rightEdge - detailWidth - textLeft - 6 * d),
-                textLeft, top + 31 * d, item,
+                Ui.ellipsis(item, label, (rightEdge - detailWidth - textLeft - 6 * d).coerceAtLeast(1f)),
+                textLeft, Ui.baseline(item.ascent(), item.descent(), centerY), item,
             )
         }
         canvas.restore()
@@ -200,10 +241,17 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
             MotionEvent.ACTION_DOWN -> {
                 downY = event.y
                 dragged = false
+                downIndex = itemAt(event.y)
+                pressedIndex = downIndex
+                invalidate()
             }
             MotionEvent.ACTION_MOVE -> {
                 val dy = event.y - downY
-                if (!dragged && abs(dy) > 6 * d) dragged = true
+                if (!dragged && abs(dy) > 6 * d) {
+                    dragged = true
+                    pressedIndex = -1
+                    invalidate()
+                }
                 if (dragged) {
                     scroll = (scroll - (dy * host.settings.current.touchGain).toInt()).coerceIn(0, maxScroll())
                     downY = event.y
@@ -213,8 +261,16 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
             MotionEvent.ACTION_UP -> {
                 if (!dragged) handleTap(event.y)
                 dragged = false
+                downIndex = -1
+                pressedIndex = -1
+                invalidate()
             }
-            MotionEvent.ACTION_CANCEL -> dragged = false
+            MotionEvent.ACTION_CANCEL -> {
+                dragged = false
+                downIndex = -1
+                pressedIndex = -1
+                invalidate()
+            }
         }
         return true
     }

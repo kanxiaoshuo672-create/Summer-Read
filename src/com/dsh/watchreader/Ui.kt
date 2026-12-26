@@ -228,6 +228,7 @@ class Ui private constructor() {
             color: Int,
             first: Boolean,
             last: Boolean,
+            alpha: Int = OUTLINE_CARD,
         ) {
             val uniform = surfaceRadius(ctx, first, last)
             surfacePath.reset()
@@ -238,12 +239,91 @@ class Ui private constructor() {
             }
             val p = surfaceStrokePaint
             p.style = Paint.Style.STROKE
-            p.color = withAlpha(color, OUTLINE_CARD)
+            p.color = withAlpha(color, alpha)
             p.strokeWidth = maxOf(1f, 0.7f * unit(ctx)) * 2f
             canvas.save()
             canvas.clipPath(surfacePath)
             canvas.drawPath(surfacePath, p)
             canvas.restore()
+        }
+
+        /**
+         * 动效专用：上下圆角分别给出，用于合集头在 R_CARD / R_INNER 之间连续形变。
+         * 与 [drawSurface] 共用路径与 Paint，不产生帧内分配。
+         */
+        @JvmStatic
+        fun drawSurfaceMorph(
+            canvas: Canvas,
+            r: RectF,
+            paint: Paint,
+            topRadius: Float,
+            bottomRadius: Float,
+        ) {
+            val uniform = morphSurfaceRadius(topRadius, bottomRadius)
+            if (uniform >= 0f) {
+                canvas.drawRoundRect(r, uniform, uniform, paint)
+                return
+            }
+            surfacePath.reset()
+            surfacePath.addRoundRect(r, surfaceRadii, Path.Direction.CW)
+            canvas.drawPath(surfacePath, paint)
+        }
+
+        @JvmStatic
+        fun drawSurfaceStrokeMorph(
+            ctx: Context,
+            canvas: Canvas,
+            r: RectF,
+            color: Int,
+            topRadius: Float,
+            bottomRadius: Float,
+            alpha: Int = OUTLINE_CARD,
+        ) {
+            val uniform = morphSurfaceRadius(topRadius, bottomRadius)
+            surfacePath.reset()
+            if (uniform >= 0f) {
+                surfacePath.addRoundRect(r, uniform, uniform, Path.Direction.CW)
+            } else {
+                surfacePath.addRoundRect(r, surfaceRadii, Path.Direction.CW)
+            }
+            val p = surfaceStrokePaint
+            p.style = Paint.Style.STROKE
+            p.color = withAlpha(color, alpha)
+            p.strokeWidth = maxOf(1f, 0.7f * unit(ctx)) * 2f
+            canvas.save()
+            canvas.clipPath(surfacePath)
+            canvas.drawPath(surfacePath, p)
+            canvas.restore()
+        }
+
+        @JvmStatic
+        fun clipSurfaceMorph(
+            canvas: Canvas,
+            r: RectF,
+            topRadius: Float,
+            bottomRadius: Float,
+        ) {
+            val uniform = morphSurfaceRadius(topRadius, bottomRadius)
+            surfacePath.reset()
+            if (uniform >= 0f) {
+                surfacePath.addRoundRect(r, uniform, uniform, Path.Direction.CW)
+            } else {
+                surfacePath.addRoundRect(r, surfaceRadii, Path.Direction.CW)
+            }
+            canvas.clipPath(surfacePath)
+        }
+
+        private fun morphSurfaceRadius(top: Float, bottom: Float): Float {
+            if (top == bottom) return top
+            surfaceRadii[0] = top
+            surfaceRadii[1] = top
+            surfaceRadii[2] = top
+            surfaceRadii[3] = top
+            surfaceRadii[4] = bottom
+            surfaceRadii[5] = bottom
+            surfaceRadii[6] = bottom
+            surfaceRadii[7] = bottom
+            return -1f
         }
 
         /**
