@@ -6,7 +6,7 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 项目按 **466×466 圆屏、Android 11（API 30）及以上**的 Wear OS / ColorOS 手表调校；目前确认完成真机测试的设备是 OPPO Watch X2。手表端使用 Kotlin/Java，界面按 Material 3 Expressive（M3E）规范自绘并使用 Material Components 控件；手机端使用 Jetpack Compose。阅读数据默认保存在本机，不提供账号、云同步或在线阅读服务；设备间的数据移动只在用户操作时通过蓝牙或局域网传书发生。
 
-当前源码版本：手表端 **9.6.6**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
+当前源码版本：手表端 **9.6.7**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
 **9.6.6 已发布**：[Release 页面](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/tag/9.6.6) · [下载标准 APK](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/download/9.6.6/summerread-9.6.6.apk)（1,569,925 字节，SHA-256 `b3016048c1e97ff19953c84b93c215f111632c0d5258fd68f652e2bb1a26465c`）。本版完成 M3E 视觉统一与动效收口，修复阅读菜单过窄、统计页卡片与 Grouped List、统一箭头、书架 TXT/EPUB 格式标签，并修复书签与书籍详情的残余问题；签名不变，可直接覆盖安装，Summer Link 1.5 未变化。**风险提示**：本版未在真实手表上逐项人工验收，动效手感、圆屏边缘与不同 DPI 下的排版仍可能存在个体差异；建议升级前先通过应用内「数据备份」导出完整备份，首次启动后核对书签、进度、合集和统计记录。如需回退旧版本，请先确认备份可用；Android 通常不允许更低 versionCode 直接覆盖安装，卸载会清除本地数据。逐条变更见 [CHANGELOG.md](CHANGELOG.md)。
 

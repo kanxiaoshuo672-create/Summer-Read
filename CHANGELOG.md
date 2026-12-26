@@ -1,6 +1,15 @@
 # Changelog
 
-## 未发布 — EPUB 阅读引擎完善
+## 9.6.7 — 2026-12-26
+
+### EPUB 中文排版共享化与表格补齐
+
+- 普通 EPUB 正文和章节标题继续只调用一次共享 `ChineseTypography.apply()`；不复制标点引擎、不改变 `Block.text`、`chapter.chars`、链接/脚注/书签/搜索/进度使用的 UTF-16 坐标。
+- 补齐全角句点、波浪线、间隔号、破折号、全角方括号/花括号、中文引号和省略号变体等标点覆盖；组合不再跨越 LF、CR、NEL、U+2028、U+2029，UTF-16 代理对保持完整。
+- 连续标点仍使用原有 `ScaleXSpan(.8f)` 与原子 `ReplacementSpan`；新增按实际可用宽度和字号限制异常长串的原子组合长度，避免窄表格/小屏上把整段标点压缩成不可读的细条。
+- EPUB 表格的正常网格和超过 6 列后的逐行降级都改用独立显示 `SpannableStringBuilder` 调用同一算法，传入每个单元格的实际文本宽度、原 TextPaint、表头粗体和取消检查；`EpubTableCell.text`、`EpubTable.plainText` 与行列结构不变。
+- 搜索高亮、字体/粗体/斜体/下划线、上下标、字号与 `LeadingMarginSpan` 继续保留；CSS 显式缩进优先，没有声明时仍只使用一次阅读器默认缩进；表格高度按真实单元格布局计算。
+- `TypographyTest` 扩展为 26 个宿主机结构用例；新增 `EpubChineseTypographyTest` 宿主机合同测试；`DeviceSmokeRunner` 新增 `smokeEpubChineseTypography()`，在真实 Android `StaticLayout`、`ReplacementSpan`、`Canvas` 上覆盖中文正文、标题、CSS、混合 Span、搜索高亮、链接、正常表格和降级表格。设备测试需要连接真机后执行。
 
 ### 正文交互、CSS 与脚注
 

@@ -19,6 +19,11 @@ public final class TypographyTest {
         SpannableStringBuilder display = new SpannableStringBuilder(text);
         return (SpannableStringBuilder) ChineseTypography.apply(display, new TextPaint(), 240);
     }
+    static SpannableStringBuilder apply(CharSequence text,int width,float textSize) {
+        SpannableStringBuilder display = new SpannableStringBuilder(text);
+        TextPaint paint = new TextPaint(); paint.setTextSize(textSize);
+        return (SpannableStringBuilder) ChineseTypography.apply(display, paint, width);
+    }
     static ReplacementSpan[] replacements(Spanned text) {
         ReplacementSpan[] result = text.getSpans(0,text.length(),ReplacementSpan.class);
         Arrays.sort(result, Comparator.comparingInt(text::getSpanStart));
@@ -54,6 +59,10 @@ public final class TypographyTest {
         for(int i=0;i<rs.length;i++)
             check(inner(rs[i]).toString().equals(expected[i]),"unexpected group "+inner(rs[i]));
         invariants(out);
+    }
+    static float scale(ReplacementSpan replacement) throws Exception {
+        Field f=replacement.getClass().getDeclaredField("scale");f.setAccessible(true);
+        return f.getFloat(replacement);
     }
     static List<int[]> ranges(Spanned text,CharacterStyle original) {
         List<int[]> result=new ArrayList<>();
@@ -150,6 +159,99 @@ public final class TypographyTest {
             check(out.getSpanStart(left)==0&&out.getSpanEnd(right)==5,"adjacent style identity/range changed");
             assertRanges(inner(replacements(out)[0]),left,33);
             assertRanges(inner(replacements(out)[0]),right,33);
+        });
+
+        test("full-width punctuation coverage",()->{
+            groups("甲，乙。丙、丁！戊？己：庚；辛","甲，","乙。","丙、","丁！","戊？","己：","庚；");
+            groups("点．～·—结束","点．～·—");
+            groups("格％壬‰癸℃子￥丑","格％","壬‰","癸℃","子￥");
+        });
+        test("Chinese quotation marks and nested combinations",()->{
+            groups("他说：“你好。”她说：‘再见。’",
+                    "说：","“你","好。”","说：","‘再","见。’");
+            groups("「『嵌套』」","「『嵌","套』」");
+        });
+        test("single and double book-title marks",()->{
+            groups("读《三国演义》和〈短篇〉","《三","义》","〈短","篇〉");
+        });
+        test("repeated ellipsis is one run when it fits",()->{
+            groups("甲……乙","甲……");
+            groups("甲‥‥乙","甲‥‥");
+            groups("甲⋯⋯乙","甲⋯⋯");
+        });
+        test("Chinese, English and numeric runs",()->{
+            groups("第12章，Hello，world！ 3.5元。","章，","o，","d！","3.","元。");
+            groups("版本9.6.7，共12章。","9.","6.","7，","章。");
+        });
+        test("punctuation around emoji keeps surrogate pairs",()->{
+            groups("😀！？😀“好”","😀！？","“好”");
+            groups("😀”","😀”");
+        });
+        test("bold italic underline size highlight and superscript together",()->{
+            String raw="前文A！”后";
+            SpannableStringBuilder text=new SpannableStringBuilder(raw);
+            StyleSpan bold=new StyleSpan(1); text.setSpan(bold,0,6,33);
+            StyleSpan italic=new StyleSpan(2); text.setSpan(italic,3,6,33);
+            UnderlineSpan underline=new UnderlineSpan(); text.setSpan(underline,2,5,33);
+            RelativeSizeSpan size=new RelativeSizeSpan(1.25f); text.setSpan(size,3,6,33);
+            BackgroundColorSpan highlight=new BackgroundColorSpan(0xff123456); text.setSpan(highlight,4,6,33);
+            SuperscriptSpan superscript=new SuperscriptSpan(); text.setSpan(superscript,4,5,33);
+            SpannableStringBuilder out=apply(text); invariants(out);
+            check(replacements(out).length==1,"multi-style punctuation group");
+            assertRanges(out,bold,33,0,2,5,6);
+            assertRanges(out,italic,33,5,6);
+            assertRanges(out,underline,33);
+            assertRanges(out,size,33,5,6);
+            assertRanges(out,highlight,33,5,6);
+            assertRanges(out,superscript,33);
+            Spanned run=inner(replacements(out)[0]);
+            assertRanges(run,bold,33,0,3);
+            assertRanges(run,italic,33,1,3);
+            assertRanges(run,underline,33,0,3);
+            assertRanges(run,size,33,1,3);
+            assertRanges(run,highlight,33,2,3);
+            assertRanges(run,superscript,33,2,3);
+            TextPaint boldPaint=new TextPaint();
+            for(CharacterStyle s:run.getSpans(0,run.length(),CharacterStyle.class))
+                if(s.getUnderlying()==bold)s.updateDrawState(boldPaint);
+            check(boldPaint.style==1,"bold style lost inside punctuation group");
+            TextPaint highlightPaint=new TextPaint();
+            for(CharacterStyle s:run.getSpans(0,run.length(),CharacterStyle.class))
+                if(s.getUnderlying()==highlight)s.updateDrawState(highlightPaint);
+            check(highlightPaint.bgColor==0xff123456,"search highlight lost inside punctuation group");
+        });
+        test("LeadingMarginSpan stays outside the replacement run",()->{
+            SpannableStringBuilder text=new SpannableStringBuilder("前人！」后");
+            LeadingMarginSpan.Standard margin=new LeadingMarginSpan.Standard(40,0);
+            text.setSpan(margin,0,5,Spanned.SPAN_PARAGRAPH);
+            SpannableStringBuilder out=apply(text);invariants(out);
+            check(out.getSpanStart(margin)==0&&out.getSpanEnd(margin)==5&&out.getSpanFlags(margin)==51,
+                    "outer LeadingMarginSpan changed");
+            check(inner(replacements(out)[0]).getSpans(0,3,LeadingMarginSpan.class).length==0,
+                    "LeadingMarginSpan leaked into nested layout");
+        });
+        test("long punctuation chain splits without extreme compression",()->{
+            String raw="！".repeat(120);
+            SpannableStringBuilder out=apply(raw,240,24f);invariants(out);
+            ReplacementSpan[] rs=replacements(out);
+            check(rs.length>1,"long chain should be split into bounded runs");
+            for(ReplacementSpan r:rs)
+                check(scale(r)>=.5f,"punctuation run scaled below 50%: "+scale(r));
+        });
+        test("paragraph line breaks of several Unicode kinds are never crossed",()->{
+            groups("甲，\r\n！乙\u2028「\n丙\u2029！","甲，");
+        });
+        test("font-like metric span retains its measurement behavior",()->{
+            SpannableStringBuilder text=new SpannableStringBuilder("甲！”乙");
+            StyleSpan font=new StyleSpan(2); text.setSpan(font,0,4,33);
+            SpannableStringBuilder out=apply(text);invariants(out);
+            assertRanges(out,font,33,3,4);
+            Spanned run=inner(replacements(out)[0]);
+            assertRanges(run,font,33,0,3);
+            TextPaint p=new TextPaint();
+            for(CharacterStyle s:run.getSpans(0,run.length(),CharacterStyle.class))
+                if(s.getUnderlying()==font)((MetricAffectingSpan)s).updateMeasureState(p);
+            check(p.style==2,"metric style lost inside punctuation group");
         });
         System.out.println("RESULT "+passed+" passed, "+failed+" failed (host JVM structure only)");
         if(failed>0)System.exit(1);

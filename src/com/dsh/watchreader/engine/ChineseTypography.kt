@@ -15,11 +15,13 @@ import kotlin.math.ceil
 
 /** Keep punctuation groups atomic without inserting characters into saved/searchable text. */
 internal object ChineseTypography {
-    const val NO_START = "，。！？、；：”’）》】）〕〉」』〗〙〛…％‰℃,.!?;:%)]}"
-    const val NO_END = "“‘（《【〔〈「『〖〘〚([{"
+    const val NO_START = "，。！？、；：”’）》】）〕〉」』〗〙〛…‥⋯％‰℃￥．～·—,.!?;:%)]}］｝〞〟"
+    const val NO_END = "“‘（《【〔〈「『〖〘〚([{［｛〝"
 
     @JvmStatic fun forbiddenStart(c: Int): Boolean = c in 0..0xffff && c.toChar() in NO_START
     @JvmStatic fun forbiddenEnd(c: Int): Boolean = c in 0..0xffff && c.toChar() in NO_END
+
+    private const val MAX_RUN_CODE_POINTS = 12
 
     // Caller owns this display-only builder; original Block.text remains untouched.
     @JvmStatic @JvmOverloads fun apply(
@@ -47,6 +49,7 @@ internal object ChineseTypography {
 
         var start = -1
         var end = -1
+        val maxRunCodePoints = maxRunCodePoints(paint, width)
         i = 0
         lastCheck = -1024
         while (i < source.length) {
@@ -58,17 +61,30 @@ internal object ChineseTypography {
             val next = i + Character.charCount(c)
             var a = -1
             var b = -1
-            if (forbiddenStart(c) && i > 0 && source[i - 1] != '\n') {
+            if (forbiddenStart(c) && i > 0 && !isLineBreak(Character.codePointBefore(source, i))) {
                 a = Character.offsetByCodePoints(source, i, -1)
                 b = next
             }
-            if (forbiddenEnd(c) && next < source.length && source[next] != '\n') {
+            if (forbiddenEnd(c) && next < source.length && !isLineBreak(Character.codePointAt(source, next))) {
                 a = i
                 b = Character.offsetByCodePoints(source, next, 1)
             }
             if (a >= 0) {
                 if (start >= 0 && a < end) {
-                    end = maxOf(end, b)
+                    val extended = maxOf(end, b)
+                    if (Character.codePointCount(source, start, extended) <= maxRunCodePoints) {
+                        end = extended
+                    } else if (a > start) {
+                        // A pathological punctuation chain is split at a code-point boundary
+                        // instead of forcing one ReplacementSpan to scale down indefinitely.
+                        add(source, start, a, paint, width, checkCancelled != null)
+                        start = a
+                        end = b
+                    } else {
+                        add(source, start, end, paint, width, checkCancelled != null)
+                        start = end
+                        end = b
+                    }
                 } else {
                     if (start >= 0) add(source, start, end, paint, width, checkCancelled != null)
                     start = a
@@ -80,6 +96,22 @@ internal object ChineseTypography {
         if (start >= 0) add(source, start, end, paint, width, checkCancelled != null)
         return source
     }
+
+    /**
+     * Keep each atomic run near one line width. The cap is deliberately generous for
+     * normal kinsoku groups but prevents an adversarial punctuation-only paragraph
+     * from being compressed into an unreadable sliver on watch/table-cell widths.
+     */
+    private fun maxRunCodePoints(paint: TextPaint?, width: Int): Int {
+        if (paint == null || width <= 0) return MAX_RUN_CODE_POINTS
+        val textSize = paint.textSize
+        if (!textSize.isFinite() || textSize <= 0f) return MAX_RUN_CODE_POINTS
+        return (width * 1.2f / textSize).toInt().coerceIn(2, MAX_RUN_CODE_POINTS)
+    }
+
+    private fun isLineBreak(codePoint: Int): Boolean =
+        codePoint == '\n'.code || codePoint == '\r'.code || codePoint == 0x85 ||
+            codePoint == 0x2028 || codePoint == 0x2029
 
     private fun add(text: SpannableStringBuilder, start: Int, end: Int, paint: TextPaint?, width: Int, prepareLayout: Boolean) {
         val run = SpannableStringBuilder(text.subSequence(start, end))

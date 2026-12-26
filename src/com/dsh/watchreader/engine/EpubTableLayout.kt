@@ -2,6 +2,7 @@ package com.dsh.watchreader.engine
 
 import android.graphics.Typeface
 import android.text.Layout
+import android.text.SpannableStringBuilder
 import android.text.StaticLayout
 import android.text.TextPaint
 import com.dsh.watchreader.epub.EpubTable
@@ -59,7 +60,7 @@ internal class EpubTableLayout(
                     val cellPaint = paintFor(bodyPaint, row.cells.any { it.header })
                     val padX = maxOf(2, Math.round(unit * 4f))
                     val textWidth = maxOf(1, width - padX * 2)
-                    val layout = build(cellPaint, text, textWidth, lineMultiplier)
+                    val layout = build(cellPaint, text, textWidth, lineMultiplier, checkCancelled)
                     val height = maxOf(layout.height + padY * 2, Math.round(cellPaint.textSize * 1.2f) + padY * 2)
                     result.add(
                         Cell(
@@ -96,7 +97,7 @@ internal class EpubTableLayout(
                     val padX = maxOf(2, minOf(Math.round(unit * 4f), wantedWidth / 4))
                     val textWidth = maxOf(1, wantedWidth - padX * 2)
                     val cellPaint = paintFor(bodyPaint, cell.header)
-                    val layout = build(cellPaint, cell.text, textWidth, lineMultiplier)
+                    val layout = build(cellPaint, cell.text, textWidth, lineMultiplier, checkCancelled)
                     val height = maxOf(
                         layout.height + padY * 2,
                         Math.round(cellPaint.textSize * 1.2f) + padY * 2,
@@ -152,9 +153,19 @@ internal class EpubTableLayout(
             return paint
         }
 
-        private fun build(paint: TextPaint, text: String, width: Int, lineMultiplier: Float): StaticLayout {
+        private fun build(
+            paint: TextPaint,
+            text: String,
+            width: Int,
+            lineMultiplier: Float,
+            checkCancelled: () -> Unit,
+        ): StaticLayout {
             val safe = text.replace("\r\n", "\n").replace('\r', '\n')
-            return StaticLayout.Builder.obtain(safe, 0, safe.length, paint, width)
+            // EpubTableCell.text stays immutable; punctuation is display-only and uses the
+            // same shared rules as paragraphs and headings. `width` is the cell text width.
+            val display = SpannableStringBuilder(safe)
+            ChineseTypography.apply(display, paint, maxOf(1, width), checkCancelled)
+            return StaticLayout.Builder.obtain(display, 0, display.length, paint, width)
                 .setLineSpacing(0f, lineMultiplier)
                 .setIncludePad(false)
                 .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)

@@ -1,13 +1,31 @@
 {
- "files": {},
- "functions": {},
- "notes": "9.6.2 架构治理：文件/函数/嵌套/复杂度阈值保持不变，新增重复函数体检查；基线只记录旧版与新版 TXT 编码探测器中已有的三对相同实现，新增重复会失败。",
+ "files": {
+  "src/com/dsh/watchreader/epub/EpubContentParser.kt": 1281,
+  "src/com/dsh/watchreader/epub/EpubSvgRenderer.kt": 938,
+  "src/com/dsh/watchreader/ui/reader/ReaderView.kt": 1036
+ },
+ "functions": {
+  "src/com/dsh/watchreader/epub/EpubContentParser.kt::render": {
+   "lines": 317,
+   "complexity": 107
+  },
+  "src/com/dsh/watchreader/epub/EpubSvgRenderer.kt::SvgPathParser": {
+   "lines": 312,
+   "complexity": 118
+  },
+  "src/com/dsh/watchreader/epub/EpubSvgRenderer.kt::execute": {
+   "complexity": 70
+  }
+ },
+ "notes": "9.6.2 架构治理：文件/函数/嵌套/复杂度阈值保持不变，新增重复函数体检查；基线只记录旧版与新版 TXT 编码探测器中已有的三对相同实现，新增重复会失败。9.6.7 记录 9.6.6 EPUB 阅读引擎已存在的解析器/SVG/阅读页超限值与 EPUB 重复 collapse；本次中文排版新增代码未使用基线。",
  "duplicates": [
   "src/com/dsh/watchreader/reading/TxtEncoding.kt::Utf8StreamScanner",
   "src/com/dsh/watchreader/reading/TxtEncoding.kt::feed",
   "src/com/dsh/watchreader/reading/TxtEncoding.kt::utf16Score",
   "src/com/dsh/watchreader/reading/txt/TxtStreamEncoding.kt::Utf8StreamScanner",
   "src/com/dsh/watchreader/reading/txt/TxtStreamEncoding.kt::feed",
-  "src/com/dsh/watchreader/reading/txt/TxtStreamEncoding.kt::utf16Score"
+  "src/com/dsh/watchreader/reading/txt/TxtStreamEncoding.kt::utf16Score",
+  "src/com/dsh/watchreader/epub/EpubContentParser.kt::collapse",
+  "src/com/dsh/watchreader/epub/EpubTable.kt::collapse"
  ]
 }

@@ -16,6 +16,9 @@ STUBS = {
 'android/graphics/Paint.java': '''package android.graphics;
 public class Paint {
  public static class FontMetricsInt {}
+ private float textSize;
+ public float getTextSize() { return textSize; }
+ public void setTextSize(float size) { textSize=size; }
  public int getFontMetricsInt(FontMetricsInt fm) { return 10; }
 }''',
 'android/graphics/Canvas.java': '''package android.graphics;
@@ -126,9 +129,37 @@ public class ScaleXSpan extends MetricAffectingSpan {
 }''',
 'android/text/style/StyleSpan.java': '''package android.text.style;
 public class StyleSpan extends MetricAffectingSpan {
- private final int style; public StyleSpan(int s){style=s;}
+ private final int style; public StyleSpan(int s){style=s;} public int getStyle(){return style;}
  public void updateDrawState(android.text.TextPaint p){p.style=style;}
  public void updateMeasureState(android.text.TextPaint p){p.style=style;}
+}''',
+'android/text/style/UnderlineSpan.java': '''package android.text.style;
+public class UnderlineSpan extends CharacterStyle {
+ public void updateDrawState(android.text.TextPaint p) {}
+}''',
+'android/text/style/RelativeSizeSpan.java': '''package android.text.style;
+public class RelativeSizeSpan extends MetricAffectingSpan {
+ private final float scale; public RelativeSizeSpan(float s){scale=s;} public float getSizeChange(){return scale;}
+ public void updateDrawState(android.text.TextPaint p){p.textScaleX*=scale;}
+ public void updateMeasureState(android.text.TextPaint p){p.textScaleX*=scale;}
+}''',
+'android/text/style/SuperscriptSpan.java': '''package android.text.style;
+public class SuperscriptSpan extends MetricAffectingSpan {
+ public void updateDrawState(android.text.TextPaint p){}
+ public void updateMeasureState(android.text.TextPaint p){}
+}''',
+'android/text/style/SubscriptSpan.java': '''package android.text.style;
+public class SubscriptSpan extends MetricAffectingSpan {
+ public void updateDrawState(android.text.TextPaint p){}
+ public void updateMeasureState(android.text.TextPaint p){}
+}''',
+'android/text/style/LeadingMarginSpan.java': '''package android.text.style;
+public interface LeadingMarginSpan extends ParagraphStyle {
+ class Standard implements LeadingMarginSpan {
+  private final int first;
+  public Standard(int first, int rest){this.first=first;}
+  public int getFirst(){return first;}
+ }
 }''',
 'android/text/style/BackgroundColorSpan.java': '''package android.text.style;
 public class BackgroundColorSpan extends CharacterStyle {
@@ -140,7 +171,7 @@ public class BackgroundColorSpan extends CharacterStyle {
 public class Layout {
  public static final int BREAK_STRATEGY_SIMPLE=0;
  // Deliberately synthetic metrics: the suite makes no rendering claims.
- public static float getDesiredWidth(CharSequence s,TextPaint p){return s.length()*10f;}
+ public static float getDesiredWidth(CharSequence s,TextPaint p){return s.length()*Math.max(1f,p.getTextSize());}
 }''',
 'android/text/StaticLayout.java': '''package android.text;
 public class StaticLayout extends Layout {
