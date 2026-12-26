@@ -8,7 +8,7 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 当前源码版本：手表端 **9.6.6**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
-**9.6.1 已发布**：[Release 页面](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/tag/9.6.1) · [下载标准 APK](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/download/9.6.1/summerread-9.6.1.apk)（1,545,349 字节，SHA-256 `4a377e73414af812b66c6c1166ff931cef1ca4326df0f072ff9b8e51b988a6aa`）。本版新增阅读统计循环筛选、可关闭的四模式书架排序（最近阅读 / 阅读进度 / 阅读时长 / 书名拼音）、统计历史周切换与备份完成跳转，并修复中文句号分卷归组；Summer Link 1.5 未变化。逐条变更见 [CHANGELOG.md](CHANGELOG.md)。
+**9.6.6 已发布**：[Release 页面](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/tag/9.6.6) · [下载标准 APK](https://github.com/kanxiaoshuo672-create/Summer-Read/releases/download/9.6.6/summerread-9.6.6.apk)（1,569,925 字节，SHA-256 `b3016048c1e97ff19953c84b93c215f111632c0d5258fd68f652e2bb1a26465c`）。本版完成 M3E 视觉统一与动效收口，修复阅读菜单过窄、统计页卡片与 Grouped List、统一箭头、书架 TXT/EPUB 格式标签，并修复书签与书籍详情的残余问题；签名不变，可直接覆盖安装，Summer Link 1.5 未变化。**风险提示**：本版未在真实手表上逐项人工验收，动效手感、圆屏边缘与不同 DPI 下的排版仍可能存在个体差异；建议升级前先通过应用内「数据备份」导出完整备份，首次启动后核对书签、进度、合集和统计记录。如需回退旧版本，请先确认备份可用；Android 通常不允许更低 versionCode 直接覆盖安装，卸载会清除本地数据。逐条变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 文档导航
 
