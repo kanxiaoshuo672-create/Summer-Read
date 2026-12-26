@@ -20,10 +20,24 @@ import com.dsh.watchreader.epub.EpubPackageParser
 import com.dsh.watchreader.epub.EpubPathResolver
 import com.dsh.watchreader.epub.EpubTextCounter
 import com.dsh.watchreader.engine.PositionMapper
-import com.dsh.watchreader.reading.SingleFlight
+import com.dsh.watchreader.reading.txt.TxtCacheConfig
+import com.dsh.watchreader.reading.txt.TxtChapterCache
+import java.util.concurrent.locks.ReentrantReadWriteLock
+
+/** ReadingEngine hint: only the layout path should start EPUB preloading. */
+internal interface EpubReadingHint {
+    fun onReadingChapter(index: Int)
+}
+
+/** One internal EPUB navigation item; fragment stays separate from the spine index. */
+internal data class EpubTocItem(
+    val title: String,
+    val chapter: Int,
+    val fragment: String?,
+)
 
 /** EPUB2/3 协调器：容器 → OPF/spine → 目录 → 章节/图片/字数；具体解析在 epub 包。 */
-open class EpubBook @Throws(IOException::class) constructor(private val file: File) : Book {
+open class EpubBook @Throws(IOException::class) constructor(private val file: File) : Book, EpubReadingHint {
     private class SpineItem(val href: String) {
         var title: String? = null
         var size = 0
@@ -40,17 +54,19 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     private var author = ""
     private var totalWeight = 0L
 
-    // 章节缓存：翻回上一章、改字号重新排版、打开阅读菜单后再回来都命中缓存，
-    // 不必重新解压 + 解析 XHTML。LinkedHashMap 访问序即 LRU 顺序。
-    private val chapterCache = object : LinkedHashMap<Int, Chapter>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Int, Chapter>?): Boolean =
-            size > CHAPTER_CACHE_SIZE
-    }
-
-    // Single-flight：同一章同时被搜索、排版、字数统计等多个线程请求时只解析一次，
-    // 其他线程等待同一个结果。等待者不持有 ZIP 流，也不会重复解压 XHTML。
-    private val inFlight = SingleFlight<Int, Chapter>()
+    // 复用 TXT 的有界缓存：LRU、SingleFlight、当前章保护、单守护线程预加载和
+    // 关闭时取消都已在 TxtChapterCache 中实现，EPUB 只负责提供章节加载器。
+    private val chapterCache = TxtChapterCache(
+        TxtCacheConfig(
+            maxEntries = CHAPTER_CACHE_SIZE,
+            maxTotalBytes = CHAPTER_CACHE_BYTES,
+            maxChapterBytes = MAX_CACHED_CHAPTER_BYTES,
+            preloadRadius = PRELOAD_RADIUS,
+        ),
+    )
     private val chapterParses = AtomicInteger()
+    private val readLock = ReentrantReadWriteLock()
+    private val toc = mutableListOf<EpubTocItem>()
 
     internal fun imagePixelBudget(imageCount: Int): Int =
         minOf(MAX_IMAGE_PIXELS, maxOf(MIN_IMAGE_PIXELS, CHAPTER_IMAGE_PIXELS / imageCount.coerceAtLeast(1)))
@@ -76,19 +92,33 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     }
 
     private fun parseToc() {
-        val titles = hashMapOf<String, String>()
+        val entries = ArrayList<EpubNavEntry>()
         val ncxPath = packageInfo.tocId?.let { packageInfo.manifest[it]?.href }
             ?: packageInfo.manifest.values.firstOrNull { "dtbncx" in it.mediaType }?.href
-        if (ncxPath != null) parseNcx(ncxPath, titles)
+        if (ncxPath != null) parseNcx(ncxPath, entries)
         // EPUB3 常同时带 NCX 与 nav；NCX 只有部分条目时也要用 nav 补齐，不能整份跳过。
         val navPath = packageInfo.manifest.values.firstOrNull { EpubCssParser.hasWord(it.properties, "nav") }?.href
-        if (navPath != null && navPath != ncxPath) parseNav(navPath, titles)
+        if (navPath != null && navPath != ncxPath) parseNav(navPath, entries)
+        val titles = HashMap<String, String>()
+        for (entry in entries) {
+            if (entry.reference.path !in titles) titles[entry.reference.path] = entry.title
+        }
+        val spineByHref = HashMap<String, Int>(spine.size)
+        for (index in spine.indices) spineByHref[spine[index].href] = index
         for (item in spine) {
             item.title = titles[item.href]?.takeIf { it.isNotEmpty() }
         }
+        val seen = HashSet<String>()
+        for (entry in entries) {
+            val chapter = spineByHref[entry.reference.path] ?: continue
+            val fragment = entry.reference.fragment
+            if (seen.add("$chapter\u0000${fragment.orEmpty()}")) {
+                toc.add(EpubTocItem(entry.title, chapter, fragment))
+            }
+        }
     }
 
-    private fun parseNcx(path: String, titles: MutableMap<String, String>) {
+    private fun parseNcx(path: String, entries: MutableList<EpubNavEntry>) {
         val bytes = try {
             archive.read(path) ?: return
         } catch (error: Exception) {
@@ -96,15 +126,13 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             return
         }
         try {
-            for ((key, value) in EpubNavigation.parseNcx(ByteArrayInputStream(bytes), path)) {
-                if (key !in titles) titles[key] = value
-            }
+            entries.addAll(EpubNavigation.parseNcxEntries(ByteArrayInputStream(bytes), path))
         } catch (error: Exception) {
             AppLog.d("EpubBook", "ncx unavailable ${AppLog.errorClass(error)}")
         }
     }
 
-    private fun parseNav(path: String, titles: MutableMap<String, String>) {
+    private fun parseNav(path: String, entries: MutableList<EpubNavEntry>) {
         val bytes = try {
             archive.read(path) ?: return
         } catch (error: Exception) {
@@ -112,12 +140,23 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             return
         }
         try {
-            for ((key, value) in EpubNavigation.parseNav(ByteArrayInputStream(bytes), path)) {
-                if (key !in titles) titles[key] = value
-            }
+            entries.addAll(EpubNavigation.parseNavEntries(ByteArrayInputStream(bytes), path))
         } catch (error: Exception) {
             AppLog.d("EpubBook", "nav unavailable ${AppLog.errorClass(error)}")
         }
+    }
+
+    /** Internal TOC used by TocView; empty falls back to one item per spine chapter. */
+    internal fun tocItems(): List<EpubTocItem> = toc
+
+    /**
+     * Resolve a fragment without changing persisted chapter/offset coordinates.
+     * Missing ids and broken chapters safely fall back to the chapter start.
+     */
+    internal fun anchorOffset(chapter: Int, fragment: String?): Int {
+        if (fragment.isNullOrEmpty() || spine.isEmpty()) return 0
+        val clamped = chapter.coerceIn(0, spine.lastIndex)
+        return chapter(clamped).anchors[fragment]?.coerceAtLeast(0) ?: 0
     }
 
     private fun loadWeights() {
@@ -144,8 +183,10 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
 
     internal fun chapterResourceExists(index: Int): Boolean {
         if (spine.isEmpty()) return false
-        val item = spine.getOrNull(index.coerceIn(0, spine.lastIndex)) ?: return false
-        return archive.has(item.href)
+        return withRead {
+            val item = spine.getOrNull(index.coerceIn(0, spine.lastIndex)) ?: return@withRead false
+            archive.has(item.href)
+        }
     }
 
     override fun chapterTitle(index: Int): String {
@@ -161,20 +202,15 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             return Chapter().apply { title = chapterTitle(index) }
         }
         val clamped = index.coerceIn(0, spine.lastIndex)
-        synchronized(chapterCache) { chapterCache[clamped] }?.let { return it }
-
-        return inFlight.run(clamped) {
-            chapterParses.incrementAndGet()
-            val chapter = parseChapter(clamped)
-            // 先发布缓存再唤醒等待者：等待者返回后再次请求会直接命中。
-            if (chapter.chars <= MAX_CACHED_CHAPTER_CHARS) {
-                synchronized(chapterCache) { chapterCache[clamped] = chapter }
-            }
-            chapter
-        }
+        return chapterCache.get(clamped) { loadChapter(clamped) }
     }
 
-    private fun parseChapter(clamped: Int): Chapter {
+    private fun loadChapter(clamped: Int): Chapter {
+        chapterParses.incrementAndGet()
+        return parseChapter(clamped)
+    }
+
+    private fun parseChapter(clamped: Int): Chapter = withRead {
         val chapter = Chapter()
         chapter.title = chapterTitle(clamped)
         val item = spine[clamped]
@@ -196,7 +232,7 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             chapter.error = "章节资源缺失"
         }
         checkChapterInterrupted()
-        return chapter
+        chapter
     }
 
     /** 仅测试/诊断使用：统计真正进入解析的章节次数。 */
@@ -207,12 +243,14 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
     }
 
     internal fun image(path: String, targetWidth: Int, targetHeight: Int, maxPixels: Int = MAX_IMAGE_PIXELS): Bitmap? =
-        try {
-            images.decode(path, targetWidth, targetHeight, maxPixels)
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            null
+        withRead {
+            try {
+                images.decode(path, targetWidth, targetHeight, maxPixels)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
         }
 
     override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int): Int {
@@ -242,8 +280,7 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
      * 被中断时抛 [CancellationException]，但已经回调的进度仍然有效；调用方把
      * (下一章, 累计字数) 落盘后，下次可以接着算，不必从头解压整本书。
      */
-    internal fun charCountResumable(startChapter: Int, startCount: Long, onProgress: (Int, Long) -> Unit): Long {
-        check(!closed.get()) { "EPUB archive already closed" }
+    internal fun charCountResumable(startChapter: Int, startCount: Long, onProgress: (Int, Long) -> Unit): Long = withRead {
         var count = startCount
         val from = startChapter.coerceIn(0, spine.size)
         for (index in from until spine.size) {
@@ -254,23 +291,63 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
             }
             onProgress(index + 1, count)
         }
-        return count
+        count
     }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
+        chapterCache.close()
+        val write = readLock.writeLock()
+        write.lock()
         try {
-            archive.close()
-        } catch (error: Exception) {
-            // 释放失败必须可诊断；关闭仍视为完成，避免重复 close 卡住清理链。
-            AppLog.w("EpubBook", "archive close failed ${AppLog.errorClass(error)}")
+            try {
+                archive.close()
+            } catch (error: Exception) {
+                // 释放失败必须可诊断；关闭仍视为完成，避免重复 close 卡住清理链。
+                AppLog.w("EpubBook", "archive close failed ${AppLog.errorClass(error)}")
+            } finally {
+                content.clearCache()
+                images.clear()
+            }
         } finally {
-            content.clearCache()
-            images.clear()
-            synchronized(chapterCache) { chapterCache.clear() }
-            inFlight.clear()
+            write.unlock()
         }
     }
+
+    override fun onReadingChapter(index: Int) {
+        if (closed.get() || spine.isEmpty()) return
+        val clamped = index.coerceIn(0, spine.lastIndex)
+        chapterCache.markCurrent(clamped)
+        val keys = ArrayList<Int>(PRELOAD_RADIUS * 2)
+        for (distance in 1..PRELOAD_RADIUS) {
+            if (clamped - distance >= 0) keys.add(clamped - distance)
+            if (clamped + distance <= spine.lastIndex) keys.add(clamped + distance)
+        }
+        if (keys.isEmpty()) return
+        try {
+            chapterCache.prefetch(keys, { virtual -> !closed.get() && virtual in spine.indices }) { virtual ->
+                loadChapter(virtual)
+            }
+        } catch (_: Exception) {
+            // Background preload must never affect the foreground chapter.
+        } catch (_: OutOfMemoryError) {
+            // A low-memory device simply gives up on the preload.
+        }
+    }
+
+    private fun <T> withRead(block: () -> T): T {
+        val read = readLock.readLock()
+        read.lock()
+        try {
+            check(!closed.get()) { "EPUB archive already closed" }
+            return block()
+        } finally {
+            read.unlock()
+        }
+    }
+
+    /** Test/diagnostic view of the shared cache. */
+    internal fun cachedKeys(): Set<Int> = chapterCache.cachedKeys()
 
     private companion object {
         // Admission limits bound source-byte equivalents and rule counts; larger sheets parse in full.
@@ -278,7 +355,9 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         const val CHAPTER_IMAGE_PIXELS = 2 * 1024 * 1024
         const val MIN_IMAGE_PIXELS = 4096
         const val CHAPTER_CACHE_SIZE = 3
-        const val MAX_CACHED_CHAPTER_CHARS = 300_000
+        const val CHAPTER_CACHE_BYTES = 2L * 1024L * 1024L
+        const val MAX_CACHED_CHAPTER_BYTES = 720L * 1024L
+        const val PRELOAD_RADIUS = 1
 
         fun checkChapterInterrupted() {
             if (Thread.currentThread().isInterrupted) throw CancellationException("EPUB read cancelled")

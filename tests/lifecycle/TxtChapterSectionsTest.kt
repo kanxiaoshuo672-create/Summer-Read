@@ -5,6 +5,7 @@ import com.dsh.watchreader.reading.TxtBook
 import com.dsh.watchreader.reading.txt.StreamingTxtBook
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -121,6 +122,34 @@ class TxtChapterSectionsTest {
             val joined = (0 until book.chapterCount()).joinToString("") { index -> blocks(book.chapter(index)) }
             assertEquals(expected, joined)
             assertEquals(expectedParts, (0 until book.chapterCount()).sumOf { book.chapter(it).chars })
+        }
+    }
+
+    @Test
+    fun splitBoundaryNeverSplitsAnEmojiSurrogatePair() {
+        val title = "第一章"
+        val limit = 800
+        val prefix = "字".repeat(limit - title.length - 1)
+        // The fixed 800-char boundary lands between the high and low surrogate
+        // of this emoji. Both code units must move into the second part.
+        val text = "$title\n$prefix😀尾"
+        val file = files.newFile("surrogate-boundary.txt")
+        file.writeText(text, Charsets.UTF_8)
+        StreamingTxtBook(file, chapterCharLimit = { limit }).use { book ->
+            assertEquals(2, book.chapterCount())
+            val first = book.chapter(0)
+            val second = book.chapter(1)
+            assertEquals(limit - 1, first.chars)
+            assertEquals(3, second.chars)
+            assertEquals(title + prefix, blocks(first))
+            assertEquals("😀尾", blocks(second))
+            assertEquals(title + prefix + "😀尾", blocks(first) + blocks(second))
+            assertFalse(blocks(first).last().isHighSurrogate())
+            assertFalse(blocks(second).first().isLowSurrogate())
+            assertEquals(799, book.toCanonicalPosition(1, 0).second)
+            assertEquals(1 to 0, book.toDisplayPosition(0, 799))
+            assertEquals(1 to 1, book.toDisplayPosition(0, 800))
+            assertEquals(802, book.toCanonicalPosition(1, 3).second)
         }
     }
 

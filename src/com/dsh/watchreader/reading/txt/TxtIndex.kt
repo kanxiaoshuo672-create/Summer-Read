@@ -19,10 +19,13 @@ internal data class TxtSourceStamp(
     val modified: Long,
     val fileKey: String?,
     val sample: ByteArray,
+    /** Optional full SHA-256; present for caches built by 9.6.2 and later. */
+    val contentHash: ByteArray? = null,
 ) {
     fun sameContent(other: TxtSourceStamp): Boolean =
         size == other.size && modified == other.modified && fileKey == other.fileKey &&
-            sample.contentEquals(other.sample)
+            sample.contentEquals(other.sample) &&
+            (contentHash == null || other.contentHash == null || contentHash.contentEquals(other.contentHash))
 }
 
 internal data class TxtCharCheckpoint(val charOffset: Int, val byteOffset: Long)
@@ -55,13 +58,16 @@ internal class TxtChapterIndex(
     val author: String,
     val checkpoints: List<TxtCharCheckpoint>,
     val bodySample: ByteArray,
+    /** Pairing id shared by the generation-named body/index files. */
+    val generation: Long = 0,
 )
 
 internal class TxtCacheException(message: String) : IOException(message)
 
 internal object TxtChapterIndexCodec {
     private const val MAGIC = 0x53545843 // STXC
-    private const val VERSION = 1
+    private const val CURRENT_VERSION = 2
+    private const val MIN_VERSION = 1
     private const val HEADER_BYTES = 16
     private const val MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
     private const val MAX_CHAPTERS = 20_000
@@ -80,7 +86,7 @@ internal object TxtChapterIndexCodec {
         FileOutputStream(file).use { raw ->
             val data = DataOutputStream(BufferedOutputStream(raw, 64 * 1024))
             data.writeInt(MAGIC)
-            data.writeInt(VERSION)
+            data.writeInt(CURRENT_VERSION)
             data.writeInt(bytes.size)
             data.writeInt(crc)
             data.write(bytes)
@@ -99,7 +105,7 @@ internal object TxtChapterIndexCodec {
         try {
             if (raw.readInt() != MAGIC) throw TxtCacheException("TXT 章节索引标识错误")
             val version = raw.readInt()
-            if (version != VERSION) throw TxtCacheException("TXT 章节索引版本不匹配")
+            if (version !in MIN_VERSION..CURRENT_VERSION) throw TxtCacheException("TXT 章节索引版本不匹配")
             val length = raw.readInt()
             val expectedCrc = raw.readInt()
             if (length <= 0 || length > MAX_PAYLOAD_BYTES) {
@@ -109,7 +115,7 @@ internal object TxtChapterIndexCodec {
             raw.readFully(bytes)
             val actualCrc = CRC32().apply { update(bytes) }.value.toInt()
             if (actualCrc != expectedCrc) throw TxtCacheException("TXT 章节索引校验失败")
-            return readPayload(bytes)
+            return readPayload(bytes, version)
         } catch (error: TxtCacheException) {
             throw error
         } catch (error: EOFException) {
@@ -120,6 +126,7 @@ internal object TxtChapterIndexCodec {
     }
 
     private fun writePayload(out: DataOutputStream, index: TxtChapterIndex) {
+        out.writeLong(index.generation)
         out.writeLong(index.normalizedBytes)
         out.writeInt(index.normalizedChars)
         out.writeInt(index.totalSourceChars)
@@ -153,10 +160,14 @@ internal object TxtChapterIndexCodec {
         out.writeUTF(source.fileKey?.take(512) ?: "")
         out.writeInt(source.sample.size)
         out.write(source.sample)
+        val hash = source.contentHash
+        out.writeInt(hash?.size ?: 0)
+        if (hash != null) out.write(hash)
     }
 
-    private fun readPayload(bytes: ByteArray): TxtChapterIndex {
+    private fun readPayload(bytes: ByteArray, version: Int): TxtChapterIndex {
         val input = DataInputStream(ByteArrayInputStream(bytes))
+        val generation = if (version >= 2) input.readLong() else 0L
         val normalizedBytes = input.readLong()
         val normalizedChars = input.readInt()
         val totalSourceChars = input.readInt()
@@ -166,7 +177,7 @@ internal object TxtChapterIndexCodec {
         val author = input.readUTF()
         if (author.length > MAX_AUTHOR_CHARS) throw TxtCacheException("TXT 作者字段过长")
         val bodySample = readBytes(input, 256, "正文摘要")
-        val source = readSource(input)
+        val source = readSource(input, version)
         val chapterCount = input.readInt()
         if (chapterCount !in 1..MAX_CHAPTERS) throw TxtCacheException("TXT 章节数量异常")
         if (normalizedBytes < 0 || normalizedChars < 0 || totalSourceChars < 0 || totalCharCount < 0) {
@@ -199,7 +210,7 @@ internal object TxtChapterIndexCodec {
         val checkpoints = readCheckpoints(input, normalizedBytes, normalizedChars)
         return TxtChapterIndex(
             source, chapters, normalizedBytes, normalizedChars, totalSourceChars, totalCharCount,
-            charsetLabel, author, checkpoints, bodySample,
+            charsetLabel, author, checkpoints, bodySample, generation,
         )
     }
 
@@ -222,13 +233,19 @@ internal object TxtChapterIndexCodec {
         if (chapter.visibleChars < 0) throw TxtCacheException("TXT 章节可见字数异常")
     }
 
-    private fun readSource(input: DataInputStream): TxtSourceStamp {
+    private fun readSource(input: DataInputStream, version: Int): TxtSourceStamp {
         val size = input.readLong()
         val modified = input.readLong()
         val fileKey = input.readUTF().takeIf { it.isNotEmpty() }
         val sample = readBytes(input, 64, "源文件摘要")
+        val hash = if (version >= 2) {
+            readBytes(input, 64, "源文件哈希").takeIf { it.isNotEmpty() }
+        } else {
+            null
+        }
         if (size < 0) throw TxtCacheException("TXT 源文件大小异常")
-        return TxtSourceStamp(size, modified, fileKey, sample)
+        if (hash != null && hash.size != 32) throw TxtCacheException("TXT 源文件哈希长度异常")
+        return TxtSourceStamp(size, modified, fileKey, sample, hash)
     }
 
     private fun readCheckpoints(

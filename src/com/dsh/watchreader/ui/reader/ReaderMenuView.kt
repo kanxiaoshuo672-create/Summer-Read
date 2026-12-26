@@ -460,8 +460,8 @@ internal open class ReaderMenuView(
             }
             1 -> setAuto(!autoOn)
             0 -> leave {
-                val callback = TocView.Callback { chapter ->
-                    reader.openChapter(chapter)
+                val callback = TocView.Callback { chapter, offset ->
+                    reader.openChapter(chapter, offset)
                     host.setScreen(reader)
                 }
                 host.setScreen(TocView(host, book, reader.chapterIndex(), callback, reader))

@@ -343,8 +343,8 @@ internal class ReaderView(
         autoOnReturn = on
     }
 
-    fun openChapter(chapter: Int) {
-        goToChapter(chapter, 0)
+    fun openChapter(chapter: Int, offset: Int = 0) {
+        goToChapter(chapter, offset)
     }
 
     private fun goToChapter(chapter: Int, offset: Int) {

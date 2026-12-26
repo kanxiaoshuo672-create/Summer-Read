@@ -6,11 +6,16 @@ import com.dsh.watchreader.reading.txt.StreamingTxtBook
 import com.dsh.watchreader.reading.txt.TxtArtifactStore
 import com.dsh.watchreader.reading.txt.TxtCacheConfig
 import com.dsh.watchreader.reading.txt.TxtChapterCache
+import com.dsh.watchreader.reading.txt.TxtFileStamp
+import com.dsh.watchreader.reading.txt.TxtBuildPhase
 import java.io.File
+import java.io.IOException
+import java.nio.charset.Charset
 import java.util.concurrent.CancellationException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -266,6 +271,129 @@ class TxtCacheAndFallbackTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun mismatchedBodyAndIndexGenerationAreRejectedAndRebuilt() {
+        val file = files.newFile("version-pair.txt")
+        file.writeText("第一章\nAAAA\n", Charsets.UTF_8)
+        StreamingTxtBook(file).use { book ->
+            assertEquals("AAAA", book.chapter(0).blocks.last().text)
+        }
+        val firstBody = generationFiles(file).first().second.readBytes()
+
+        file.writeText("第一章\nBBBB\n", Charsets.UTF_8)
+        StreamingTxtBook(file).use { book ->
+            assertEquals("BBBB", book.chapter(0).blocks.last().text)
+        }
+        val secondPair = generationFiles(file).first()
+        // Same byte length, different content: only the stored sample can reveal
+        // that this body does not belong to the generation's index.
+        secondPair.second.writeBytes(firstBody)
+
+        StreamingTxtBook(file).use { book ->
+            assertEquals("BBBB", book.chapter(0).blocks.last().text)
+        }
+        assertTrue(generationFiles(file).isNotEmpty())
+    }
+
+    @Test
+    fun failedIndexPublicationLeavesTheOldPairUsable() {
+        val file = files.newFile("publish-failure.txt")
+        file.writeText("第一章\n旧正文\n", Charsets.UTF_8)
+        StreamingTxtBook(file).use { }
+        val oldPair = generationFiles(file).first()
+        val oldBody = oldPair.second.readBytes()
+        val oldIndex = oldPair.first.readBytes()
+
+        assertThrows(IOException::class.java) {
+            TxtArtifactStore.loadForTest(file, { phase ->
+                if (phase == TxtBuildPhase.BODY) throw IOException("simulated index publish failure")
+            }, forceRebuild = true)
+        }
+        assertTrue("old body must survive failed publication", oldPair.second.isFile)
+        assertTrue("old index must survive failed publication", oldPair.first.isFile)
+        assertArrayEquals(oldBody, oldPair.second.readBytes())
+        assertArrayEquals(oldIndex, oldPair.first.readBytes())
+
+        val loaded = TxtArtifactStore.load(file)
+        assertArrayEquals(oldBody, loaded.body.readBytes())
+        StreamingTxtBook(file).use { book ->
+            assertEquals("旧正文", book.chapter(0).blocks.last().text)
+        }
+    }
+
+    @Test
+    fun corruptedOrMissingCacheFilesAreRebuilt() {
+        val file = files.newFile("damaged-cache.txt")
+        file.writeText("第一章\n缓存正文\n", Charsets.UTF_8)
+        StreamingTxtBook(file).use { }
+
+        val bodyMissing = generationFiles(file).first()
+        assertTrue(bodyMissing.second.delete())
+        StreamingTxtBook(file).use { book ->
+            assertEquals("缓存正文", book.chapter(0).blocks.last().text)
+        }
+
+        val indexCorrupt = generationFiles(file).first()
+        indexCorrupt.first.writeText("not a txt index")
+        StreamingTxtBook(file).use { book ->
+            assertEquals("缓存正文", book.chapter(0).blocks.last().text)
+        }
+
+        val third = generationFiles(file).first()
+        third.second.writeBytes(ByteArray(0))
+        StreamingTxtBook(file).use { book ->
+            assertEquals("缓存正文", book.chapter(0).blocks.last().text)
+        }
+    }
+
+    @Test
+    fun sourceChangeBetweenDetectionAndNormalizationIsRebuiltSafely() {
+        val file = files.newFile("changed-during-build.txt")
+        file.writeText("第一章\nold content\n", Charsets.UTF_8)
+        val replacement = "第一章\n" + "替换后的中文正文。\n".repeat(200)
+        val replacementBytes = replacement.toByteArray(Charset.forName("GB18030"))
+        val mutated = java.util.concurrent.atomic.AtomicBoolean(false)
+        TxtArtifactStore.loadForTest(
+            file,
+            buildHook = { phase ->
+                if (phase == TxtBuildPhase.SOURCE_DETECTED && mutated.compareAndSet(false, true)) {
+                    file.writeBytes(replacementBytes)
+                }
+            },
+            forceRebuild = true,
+        )
+        StreamingTxtBook(file).use { book ->
+            assertEquals("GB18030", book.charsetName())
+            assertEquals("替换后的中文正文。", book.chapter(0).blocks.last().text)
+        }
+    }
+
+    @Test
+    fun warmOpenDoesNotRecomputeTheFullFileHash() {
+        val file = files.newFile("large-warm-open.txt")
+        file.writeText("第一章\n" + "正文".repeat(50_000), Charsets.UTF_8)
+        StreamingTxtBook(file).use { }
+        val before = TxtFileStamp.fullHashCalls.get()
+
+        StreamingTxtBook(file).use { book ->
+            assertEquals("第一章", book.chapter(0).blocks.first().text)
+        }
+        assertEquals("warm cache hit must not hash the source", before, TxtFileStamp.fullHashCalls.get())
+    }
+
+    private fun generationFiles(file: File): List<Pair<File, File>> {
+        val directory = File(file.parentFile, ".summer-read-txt")
+        return directory.listFiles().orEmpty()
+            .filter { it.isFile && it.name.endsWith(".idx") }
+            .mapNotNull { index ->
+                val body = File(directory, index.name.removeSuffix(".idx") + ".body")
+                if (body.isFile) index to body else null
+            }
+            .sortedByDescending { pair ->
+                pair.first.name.substringAfterLast("-g").removeSuffix(".idx").toLongOrNull() ?: -1L
+            }
     }
 
     private fun chapter(chars: Int): Chapter = Chapter().apply {

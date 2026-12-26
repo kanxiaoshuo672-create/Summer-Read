@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import com.dsh.watchreader.diagnostics.AppLog
+import com.dsh.watchreader.reading.SingleFlight
 import java.util.concurrent.CancellationException
 
 /**
@@ -26,15 +27,27 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
     private data class ImageKey(val path: String, val width: Int, val height: Int, val maxPixels: Int)
 
     private var images: LruCache<ImageKey, Bitmap>? = null
+    private val inFlight = SingleFlight<ImageKey, Bitmap?>()
 
-    @Synchronized
     fun decode(path: String, width: Int, height: Int, maxPixels: Int): Bitmap? {
         val key = ImageKey(path, width.coerceAtLeast(1), height.coerceAtLeast(1), maxPixels)
-        cache().get(key)?.let { return it }
-        // 解码失败不能杀掉阅读进程：OOM 时清空图片缓存、按缺图降级；取消异常照常
-        // 透传，避免把“用户切书/退出”误判成图片损坏。
+        synchronized(this) { cache().get(key) }?.let { return it }
+        // Independent keys still decode one at a time (bounding temporary bitmaps);
+        // callers asking for the same key share the first decode through SingleFlight.
+        return inFlight.run(key) {
+            synchronized(this) { cache().get(key) }?.let { return@run it }
+            decodeAndCache(key)
+        }
+    }
+
+    /**
+     * The decode itself keeps the historical serialization. A failure is not cached
+     * and a missing image becomes a placeholder instead of killing the reader.
+     */
+    @Synchronized
+    private fun decodeAndCache(key: ImageKey): Bitmap? {
         val bitmap = ImageDecodeSafety.run(TAG) {
-            val size = archive.size(path)
+            val size = archive.size(key.path)
             val decoded = if (size in 1..MAX_BUFFERED_IMAGE_BYTES) {
                 decodeFromBytes(key)
             } else {
@@ -77,6 +90,7 @@ internal class EpubImageLoader(private val archive: EpubArchive) {
 
     @Synchronized
     fun clear() {
+        inFlight.clear()
         evictAll()
         images = null
     }

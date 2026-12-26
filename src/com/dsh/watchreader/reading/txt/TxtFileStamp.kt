@@ -1,18 +1,23 @@
 package com.dsh.watchreader.reading.txt
 
 import java.io.File
+import java.io.FileInputStream
 import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.file.Files
 import java.nio.file.attribute.BasicFileAttributes
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicLong
 
 /** 轻量文件身份计算；只读首中尾各 4 KiB，不扫描整份正文。 */
 internal object TxtFileStamp {
     private const val SAMPLE_BYTES = 4 * 1024
     private const val HASH_BYTES = 32
 
-    fun of(file: File): TxtSourceStamp {
+    /** Diagnostics/test counter: full-file hashes must not happen on every warm open. */
+    internal val fullHashCalls = AtomicLong()
+
+    fun of(file: File, includeContentHash: Boolean = false): TxtSourceStamp {
         if (!file.isFile) throw IOException("TXT 文件不存在")
         val attributes = try {
             Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
@@ -26,10 +31,26 @@ internal object TxtFileStamp {
             Files.getAttribute(file.toPath(), "unix:ctime")?.toString()
         }.getOrNull()
         val identity = listOfNotNull(key, ctime?.let { "ctime=$it" }).joinToString("|").ifEmpty { null }
-        return TxtSourceStamp(size, modified, identity, sample(file, size))
+        val stamp = TxtSourceStamp(size, modified, identity, sample(file, size))
+        return if (includeContentHash) stamp.copy(contentHash = contentHash(file)) else stamp
     }
 
     fun bodySample(file: File): ByteArray = sample(file, file.length())
+
+    /** Full SHA-256, used only by cache builds and explicit identity checks, never on every open. */
+    fun contentHash(file: File): ByteArray {
+        fullHashCalls.incrementAndGet()
+        val digest = MessageDigest.getInstance("SHA-256")
+        val buffer = ByteArray(64 * 1024)
+        FileInputStream(file).use { input ->
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                if (read > 0) digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest()
+    }
 
     private fun sample(file: File, size: Long): ByteArray {
         if (size <= 0L) return ByteArray(HASH_BYTES)

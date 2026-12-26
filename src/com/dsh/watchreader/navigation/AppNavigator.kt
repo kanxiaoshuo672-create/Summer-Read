@@ -256,8 +256,8 @@ internal class AppNavigator(
             "readerMenu" -> ReaderMenuView(activity, checkNotNull(reader), checkNotNull(book), snapshot.auto)
             "toc" -> {
                 checkNotNull(reader)
-                TocView(activity, book, reader.chapterIndex(), TocView.Callback { chapter ->
-                    reader.openChapter(chapter)
+                TocView(activity, book, reader.chapterIndex(), TocView.Callback { chapter, offset ->
+                    reader.openChapter(chapter, offset)
                     setScreen(reader)
                 }, reader)
             }

@@ -100,7 +100,8 @@ internal class StreamingTxtBook @JvmOverloads constructor(
         val state = sectionsFor(chapterLimit)
         val section = state.locate(chapter.coerceIn(0, state.total - 1))
         val meta = index.chapters[section.physical]
-        val within = section.part.toLong() * state.limit + offset.coerceAtLeast(0).toLong()
+        val partStart = partVisibleStart(section.physical, section.part, state.limit).toLong()
+        val within = partStart + offset.coerceAtLeast(0).toLong()
         return section.physical to within.coerceIn(0L, meta.visibleChars.toLong()).toInt()
     }
 
@@ -112,8 +113,8 @@ internal class StreamingTxtBook @JvmOverloads constructor(
         val physical = chapter.coerceIn(0, index.chapters.size - 1)
         val meta = index.chapters[physical]
         val within = offset.coerceIn(0, meta.visibleChars.coerceAtLeast(0))
-        val part = (within / state.limit).coerceAtMost(state.parts(physical) - 1)
-        val local = within - part * state.limit
+        val part = locatePart(physical, within, state.limit, state.parts(physical))
+        val local = within - partVisibleStart(physical, part, state.limit)
         return state.firstVirtual(physical) + part to local
     }
 
@@ -122,7 +123,8 @@ internal class StreamingTxtBook @JvmOverloads constructor(
         val state = currentSections()
         val section = state.locate(chapterIndex.coerceIn(0, state.total - 1))
         val meta = index.chapters[section.physical]
-        val within = section.part.toLong() * state.limit + charOffset.coerceAtLeast(0).toLong()
+        val within = partVisibleStart(section.physical, section.part, state.limit).toLong() +
+            charOffset.coerceAtLeast(0).toLong()
         val chars = meta.visibleChars.coerceAtLeast(0)
         val ratio = if (chars > 0) within.coerceIn(0L, chars.toLong()).toDouble() / chars.toDouble() else 0.0
         val weight = (meta.sourceCharEnd - meta.sourceCharStart).toLong()
@@ -171,8 +173,7 @@ internal class StreamingTxtBook @JvmOverloads constructor(
     internal fun visibleChars(index: Int): Int {
         val state = currentSections()
         val section = state.locate(index.coerceIn(0, state.total - 1))
-        val meta = this.index.chapters[section.physical]
-        return sectionChars(meta, section.part, state.limit)
+        return sectionChars(section.physical, section.part, state.limit)
     }
 
     /** 测试/诊断：物理章节在源文中的半开区间，沿用旧 TxtBook 的字符串坐标口径。 */
@@ -193,8 +194,11 @@ internal class StreamingTxtBook @JvmOverloads constructor(
     /** 读取某个展示章节；缓存和预加载都只拿到当前阈值下解析出的段。 */
     private fun loadSection(section: TxtSectionRef, limit: Int): Chapter {
         val meta = index.chapters[section.physical]
-        val rawStart = if (section.part == 0) 0 else partBounds(section.physical, limit).rawStart(section.part)
-        val chars = sectionChars(meta, section.part, limit)
+        val multiple = meta.visibleChars > limit
+        val rawStart = if (section.part == 0 || !multiple) 0 else {
+            partBounds(section.physical, limit).rawStart(section.part)
+        }
+        val chars = sectionChars(section.physical, section.part, limit)
         val weight = if (meta.visibleChars > 0) {
             val sourceWeight = (meta.sourceCharEnd - meta.sourceCharStart).toLong()
             (sourceWeight * chars / meta.visibleChars).toInt()
@@ -230,10 +234,40 @@ internal class StreamingTxtBook @JvmOverloads constructor(
         return built
     }
 
-    private fun sectionChars(meta: TxtChapterMeta, part: Int, limit: Int): Int {
-        val start = part.toLong() * limit
-        if (start >= meta.visibleChars) return 0
-        return minOf(limit.toLong(), meta.visibleChars.toLong() - start).toInt()
+    private fun sectionChars(physical: Int, part: Int, limit: Int): Int {
+        val meta = index.chapters[physical]
+        val total = meta.visibleChars.coerceAtLeast(0)
+        if (total <= limit) return total
+        val bounds = partBounds(physical, limit)
+        val start = bounds.visibleStart(part)
+        val end = if (part + 1 < bounds.partCount()) bounds.visibleStart(part + 1) else total
+        return (end - start).coerceAtLeast(0)
+    }
+
+    /** Canonical offset where a display part begins; doesn't scan for single-part chapters. */
+    private fun partVisibleStart(physical: Int, part: Int, limit: Int): Int {
+        if (part <= 0) return 0
+        if (index.chapters[physical].visibleChars <= limit) return 0
+        return partBounds(physical, limit).visibleStart(part)
+    }
+
+    /** Binary search because surrogate-safe boundaries can differ by one code unit from part * limit. */
+    private fun locatePart(physical: Int, offset: Int, limit: Int, parts: Int): Int {
+        if (parts <= 1) return 0
+        val bounds = partBounds(physical, limit)
+        var low = 0
+        var high = parts - 1
+        var found = 0
+        while (low <= high) {
+            val middle = (low + high) ushr 1
+            if (bounds.visibleStart(middle) <= offset) {
+                found = middle
+                low = middle + 1
+            } else {
+                high = middle - 1
+            }
+        }
+        return found
     }
 
     /**
@@ -277,7 +311,7 @@ internal class StreamingTxtBook @JvmOverloads constructor(
         val title = TxtChapterSections.sectionTitle(meta.title, section.part)
         val estimate = TxtChapterCache.estimateBytes(
             titleChars = title.length,
-            textChars = sectionChars(meta, section.part, state.limit).toLong(),
+            textChars = sectionChars(section.physical, section.part, state.limit).toLong(),
             blockCount = 1,
         )
         return estimate <= cacheConfig.maxChapterBytes

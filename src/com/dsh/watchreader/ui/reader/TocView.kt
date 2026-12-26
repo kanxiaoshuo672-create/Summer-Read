@@ -4,14 +4,39 @@ import com.dsh.watchreader.Book
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.epub.EpubBook
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.text.TextPaint
 import android.view.KeyEvent
 import android.view.MotionEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
-/** 目录：滚动列表，点章节跳转。 */
+/** One TOC row; EPUB anchor rows carry a fragment but never a new progress coordinate. */
+internal data class TocDisplayItem(
+    val title: String,
+    val chapter: Int,
+    val offset: Int,
+    val fragment: String?,
+)
+
+/** Convert Book coordinates into display-only TOC rows, independently testable. */
+internal object TocItems {
+    fun from(book: Book?): List<TocDisplayItem> {
+        if (book == null) return emptyList()
+        val anchors = (book as? EpubBook)?.tocItems().orEmpty()
+        if (anchors.isNotEmpty()) {
+            return anchors.map { TocDisplayItem(it.title, it.chapter, 0, it.fragment) }
+        }
+        return (0 until book.chapterCount()).map { index ->
+            TocDisplayItem(book.chapterTitle(index), index, 0, null)
+        }
+    }
+}
+
+/** 目录：滚动列表，点章节或 EPUB 锚点跳转。 */
 internal open class TocView(
     host: ScreenHost,
     private val book: Book?,
@@ -20,8 +45,13 @@ internal open class TocView(
     private val back: Screen
 ) : Screen(host) {
     fun interface Callback {
-        fun onPick(chapter: Int)
+        fun onPick(chapter: Int, offset: Int)
     }
+
+    private val entries = TocItems.from(book)
+    private val anchored = (book as? EpubBook)?.tocItems()?.isNotEmpty() == true
+    private val highlight = entries.indexOfFirst { it.chapter == current }.coerceAtLeast(0)
+    private var pickToken = 0
 
     private val item = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val head = TextPaint(Paint.ANTI_ALIAS_FLAG)
@@ -46,7 +76,7 @@ internal open class TocView(
         item.typeface = Ui.LABEL_FACE
         small.textSize = Ui.sp(context, 10.5f)
         small.typeface = Ui.BODY_FACE
-        scroll = Math.max(0f, (current - 2) * rowH).toInt()
+        scroll = Math.max(0f, (highlight - 2) * rowH).toInt()
     }
 
     protected override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
@@ -64,8 +94,7 @@ internal open class TocView(
         val titleX = (width - head.measureText(heading)) / 2f
         c.drawText(heading, titleX, 38 * d, head)
 
-        val book = book!!
-        val count = "${book.chapterCount()} 章"
+        val count = "${entries.size} ${if (anchored) "项" else "章"}"
         small.textSize = Ui.sp(context, 10f)
         val cw = small.measureText(count) + 16 * d
         val ch = 16 * d
@@ -78,10 +107,10 @@ internal open class TocView(
         c.save()
         c.clipRect(0f, listTop, width.toFloat(), listBottom)
         var y = listTop - scroll
-        var chapter = 0
-        while (chapter < book.chapterCount()) {
+        var row = 0
+        while (row < entries.size) {
             if (y + rowH >= listTop - rowH && y <= listBottom + rowH) {
-                val selected = chapter == current
+                val selected = row == highlight
                 card.color = if (selected) t[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, t)
                 c.drawRoundRect(
                     pad - 8 * d, y + 2 * d, width - pad + 8 * d,
@@ -90,12 +119,12 @@ internal open class TocView(
                 c.save()
                 c.clipRect(pad - 8 * d, y + 2 * d, width - pad + 8 * d, y + rowH - 6 * d)
                 item.color = if (selected) t[Ui.C_ON_PRIMARY_CONTAINER] else t[1]
-                val label = Ui.ellipsis(item, book.chapterTitle(chapter), width - 2 * pad - 16 * d)
+                val label = Ui.ellipsis(item, entries[row].title, width - 2 * pad - 16 * d)
                 c.drawText(label, pad + 4 * d, y + 27 * d, item)
                 c.restore()
             }
             y += rowH
-            chapter++
+            row++
         }
         c.restore()
         Ui.drawScrollBlur(
@@ -105,7 +134,7 @@ internal open class TocView(
     }
 
     private fun maxScroll(): Int =
-        Math.max(0, (book!!.chapterCount() * rowH - (listBottom - listTop)).toInt())
+        Math.max(0, (entries.size * rowH - (listBottom - listTop)).toInt())
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.action) {
@@ -123,11 +152,38 @@ internal open class TocView(
                 }
             }
             MotionEvent.ACTION_UP -> if (!dragged && e.y > listTop && e.y < listBottom) {
-                val chapter = ((e.y - listTop + scroll) / rowH).toInt()
-                if (chapter >= 0 && chapter < book!!.chapterCount()) cb!!.onPick(chapter)
+                val row = ((e.y - listTop + scroll) / rowH).toInt()
+                if (row in entries.indices) pick(row)
             }
         }
         return true
+    }
+
+    private fun pick(row: Int) {
+        val entry = entries[row]
+        if (entry.fragment.isNullOrEmpty()) {
+            cb?.onPick(entry.chapter, entry.offset)
+            return
+        }
+        val epub = book as? EpubBook ?: run {
+            cb?.onPick(entry.chapter, 0)
+            return
+        }
+        val token = ++pickToken
+        launchWhileAttached {
+            val offset = withContext(Dispatchers.IO) {
+                try {
+                    epub.anchorOffset(entry.chapter, entry.fragment)
+                } catch (_: Exception) {
+                    0
+                } catch (_: OutOfMemoryError) {
+                    0
+                }
+            }
+            post {
+                if (token == pickToken && host.isCurrent(this@TocView)) cb?.onPick(entry.chapter, offset)
+            }
+        }
     }
 
     override fun handleRotary(e: MotionEvent): Boolean {

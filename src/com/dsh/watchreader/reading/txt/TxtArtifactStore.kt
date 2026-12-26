@@ -10,11 +10,15 @@ import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.CancellationException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 internal class TxtArtifacts(
     val body: File,
     val index: TxtChapterIndex,
 )
+
+/** Test hook points during a build; production code leaves this null. */
+internal enum class TxtBuildPhase { SOURCE_DETECTED, BODY, INDEX }
 
 /**
  * 持久化规范化正文与章节索引。
@@ -30,10 +34,21 @@ internal object TxtArtifactStore {
 
     private val inFlight = SingleFlight<String, TxtArtifacts>()
     private val cleanedDirectories = ConcurrentHashMap.newKeySet<String>()
+    private val generationCounter = AtomicLong(System.currentTimeMillis())
 
-    fun load(source: File): TxtArtifacts {
+    fun load(source: File): TxtArtifacts = loadForTest(source, buildHook = null, forceRebuild = false)
+
+    /**
+     * @param buildHook test-only injection after detection/publication steps.
+     * @param forceRebuild test-only path that exercises publication while a valid old pair exists.
+     */
+    internal fun loadForTest(
+        source: File,
+        buildHook: ((TxtBuildPhase) -> Unit)?,
+        forceRebuild: Boolean,
+    ): TxtArtifacts {
         val key = cacheKey(source)
-        return inFlight.run(key) { ensure(source, key) }
+        return inFlight.run(key) { ensure(source, key, buildHook, forceRebuild) }
     }
 
     /** 书籍文件删除后清理对应的规范化正文与索引，失败不影响书架删除结果。 */
@@ -41,26 +56,30 @@ internal object TxtArtifactStore {
         runCatching {
             val directory = cacheDirectory(source)
             val prefix = "txt-${cacheKey(source)}-"
+            val generationPrefix = "${cacheKey(source)}-g"
             directory.listFiles().orEmpty()
-                .filter { it.isFile && (it.name.startsWith(prefix) || it.name == "${cacheKey(source)}.body" ||
-                    it.name == "${cacheKey(source)}.idx") }
+                .filter { it.isFile && (it.name.startsWith(prefix) || it.name.startsWith(generationPrefix) ||
+                    it.name == "${cacheKey(source)}.body" || it.name == "${cacheKey(source)}.idx") }
                 .forEach { it.delete() }
         }
     }
 
-    private fun ensure(source: File, key: String): TxtArtifacts {
+    private fun ensure(
+        source: File,
+        key: String,
+        buildHook: ((TxtBuildPhase) -> Unit)?,
+        forceRebuild: Boolean,
+    ): TxtArtifacts {
         val directory = cacheDirectory(source)
         if (!directory.isDirectory && !directory.mkdirs()) {
             throw IOException("无法创建 TXT 缓存目录")
         }
         if (cleanedDirectories.add(directory.absolutePath)) cleanupStaleTemps(directory)
-        val body = File(directory, "$key.body")
-        val indexFile = File(directory, "$key.idx")
-        loadExisting(source, body, indexFile)?.let { return it }
+        if (!forceRebuild) loadExisting(source, key, directory)?.let { return it }
         var lastError: Throwable? = null
         repeat(2) {
             try {
-                return build(source, key, directory, body, indexFile)
+                return build(source, key, directory, buildHook)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -70,13 +89,40 @@ internal object TxtArtifactStore {
         throw lastError as? IOException ?: IOException("TXT 缓存构建失败", lastError)
     }
 
-    private fun loadExisting(source: File, body: File, indexFile: File): TxtArtifacts? {
+    private fun loadExisting(source: File, key: String, directory: File): TxtArtifacts? {
+        // New layout: generation-named pairs. Select the newest complete, valid pair;
+        // a newer orphan/corrupt pair must never make an older published pair unusable.
+        val prefix = "$key-g"
+        val generations = directory.listFiles().orEmpty()
+            .asSequence()
+            .filter { it.isFile && it.name.startsWith(prefix) && it.name.endsWith(".idx") }
+            .mapNotNull { it.name.removePrefix(prefix).removeSuffix(".idx").toLongOrNull() }
+            .sortedDescending()
+            .toList()
+        for (generation in generations) {
+            val body = generationFile(directory, key, generation, "body")
+            val indexFile = generationFile(directory, key, generation, "idx")
+            loadPair(source, body, indexFile, generation)?.let { return it }
+        }
+        // Compatibility with caches written before generation-paired files existed.
+        val body = File(directory, "$key.body")
+        val indexFile = File(directory, "$key.idx")
+        return loadPair(source, body, indexFile, expectedGeneration = null)
+    }
+
+    private fun loadPair(
+        source: File,
+        body: File,
+        indexFile: File,
+        expectedGeneration: Long?,
+    ): TxtArtifacts? {
         if (!body.isFile || !indexFile.isFile) return null
         val index = try {
             TxtChapterIndexCodec.read(indexFile)
         } catch (_: Exception) {
             return null
         }
+        if (expectedGeneration != null && index.generation != expectedGeneration) return null
         if (index.normalizedBytes != body.length()) return null
         val bodySample = try {
             TxtFileStamp.bodySample(body)
@@ -89,19 +135,42 @@ internal object TxtArtifactStore {
         } catch (_: Exception) {
             return null
         }
-        if (!index.source.sameContent(current)) return null
+        if (!contentStillMatches(index.source, current, source)) return null
         return TxtArtifacts(body, index)
     }
 
-    private fun build(source: File, key: String, directory: File, body: File, indexFile: File): TxtArtifacts {
+    /** Fast stat/sample identity first; only a mismatch pays for a full SHA-256 comparison. */
+    private fun contentStillMatches(stored: TxtSourceStamp, current: TxtSourceStamp, source: File): Boolean {
+        if (stored.sameContent(current)) return true
+        if (stored.size != current.size || !stored.sample.contentEquals(current.sample)) return false
+        val expected = stored.contentHash ?: return false
+        val actual = try {
+            TxtFileStamp.contentHash(source)
+        } catch (_: Exception) {
+            return false
+        }
+        return expected.contentEquals(actual)
+    }
+
+    private fun build(
+        source: File,
+        key: String,
+        directory: File,
+        buildHook: ((TxtBuildPhase) -> Unit)?,
+    ): TxtArtifacts {
+        val generation = nextGeneration(directory, key)
         val tempBody = File.createTempFile("txt-$key-", ".body.tmp", directory)
         val tempIndex = File.createTempFile("txt-$key-", ".idx.tmp", directory)
+        val body = generationFile(directory, key, generation, "body")
+        val indexFile = generationFile(directory, key, generation, "idx")
+        var published = false
         try {
             repeat(2) {
-                val before = TxtFileStamp.of(source)
+                val before = TxtFileStamp.of(source, includeContentHash = true)
                 val choice = TxtStreamEncoding.detect(source)
+                buildHook?.invoke(TxtBuildPhase.SOURCE_DETECTED)
                 val normalized = TxtNormalizer(source, choice, tempBody, before.size).normalize()
-                val after = TxtFileStamp.of(source)
+                val after = TxtFileStamp.of(source, includeContentHash = true)
                 if (!before.sameContent(after)) return@repeat
                 val chapters = normalized.chapters
                     ?: TxtFallbackIndexBuilder.build(tempBody, normalized.normalizedChars, normalized.normalizedBytes)
@@ -116,17 +185,59 @@ internal object TxtArtifactStore {
                     author = normalized.author,
                     checkpoints = normalized.checkpoints,
                     bodySample = TxtFileStamp.bodySample(tempBody),
+                    generation = generation,
                 )
                 TxtChapterIndexCodec.write(tempIndex, index)
-                if (!before.sameContent(TxtFileStamp.of(source))) return@repeat
+                if (!before.sameContent(TxtFileStamp.of(source, includeContentHash = true))) return@repeat
+
+                // Keep the old pair untouched until both new files are complete. Orphans
+                // from a failed second publish are removed; the old files remain loadable.
                 moveReplacing(tempBody, body)
+                buildHook?.invoke(TxtBuildPhase.BODY)
                 moveReplacing(tempIndex, indexFile)
-                return TxtArtifacts(body, index)
+                buildHook?.invoke(TxtBuildPhase.INDEX)
+                val verified = TxtChapterIndexCodec.read(indexFile)
+                if (verified.generation != generation || body.length() != verified.normalizedBytes) {
+                    throw IOException("TXT 缓存发布校验失败")
+                }
+                published = true
+                cleanupOldGenerations(directory, key, generation)
+                return TxtArtifacts(body, verified)
             }
             throw IOException("TXT 文件在建立索引期间发生变化")
         } finally {
             if (tempBody.exists()) tempBody.delete()
             if (tempIndex.exists()) tempIndex.delete()
+            if (!published) {
+                if (body.exists()) body.delete()
+                if (indexFile.exists()) indexFile.delete()
+            }
+        }
+    }
+
+    private fun nextGeneration(directory: File, key: String): Long {
+        val prefix = "$key-g"
+        val highest = directory.listFiles().orEmpty()
+            .asSequence()
+            .filter { it.isFile && it.name.startsWith(prefix) && it.name.endsWith(".idx") }
+            .mapNotNull { it.name.removePrefix(prefix).removeSuffix(".idx").toLongOrNull() }
+            .maxOrNull() ?: 0L
+        return generationCounter.updateAndGet { previous -> maxOf(previous + 1L, highest + 1L) }
+    }
+
+    private fun generationFile(directory: File, key: String, generation: Long, extension: String): File =
+        File(directory, "$key-g$generation.$extension")
+
+    private fun cleanupOldGenerations(directory: File, key: String, currentGeneration: Long) {
+        runCatching {
+            val prefix = "$key-g"
+            val keepBody = "$prefix$currentGeneration.body"
+            val keepIndex = "$prefix$currentGeneration.idx"
+            directory.listFiles().orEmpty()
+                .filter { it.isFile && it.name.startsWith(prefix) && it.name != keepBody && it.name != keepIndex }
+                .forEach { it.delete() }
+            File(directory, "$key.body").delete()
+            File(directory, "$key.idx").delete()
         }
     }
 

@@ -9,10 +9,22 @@ import java.util.concurrent.CancellationException
  * 段起点落在某个可见字符上；段尾由“可见字数上限”决定，段与段之间可能在同一行
  * 中间切开。首段起点恒为 0，因此不需要为未超过阈值的章节建立任何映射。
  */
-internal class TxtPartBounds(val limit: Int, private val rawStarts: IntArray) {
+internal class TxtPartBounds(
+    val limit: Int,
+    private val rawStarts: IntArray,
+    /** Canonical chapter offsets (visible UTF-16 code units); may differ from part*limit at surrogate pairs. */
+    private val visibleStarts: IntArray,
+) {
+    fun partCount(): Int = rawStarts.size
+
     fun rawStart(part: Int): Int {
         if (part < 0 || part >= rawStarts.size) throw IndexOutOfBoundsException("TXT part $part")
         return rawStarts[part]
+    }
+
+    fun visibleStart(part: Int): Int {
+        if (part < 0 || part >= visibleStarts.size) throw IndexOutOfBoundsException("TXT part $part")
+        return visibleStarts[part]
     }
 }
 
@@ -22,10 +34,11 @@ internal class TxtPartBoundsBuilder(private val store: TxtNormalizedStore) {
         val visible = meta.visibleChars.coerceAtLeast(0)
         val parts = if (visible == 0) 1 else ((visible.toLong() + limit - 1L) / limit).toInt()
         val starts = IntArray(parts)
+        val visibleStarts = IntArray(parts)
         if (parts > 1) {
-            scan(chapterIndex, meta, limit, starts)
+            scan(chapterIndex, meta, limit, starts, visibleStarts)
         }
-        return TxtPartBounds(limit, starts)
+        return TxtPartBounds(limit, starts, visibleStarts)
     }
 
     private fun scan(
@@ -33,6 +46,7 @@ internal class TxtPartBoundsBuilder(private val store: TxtNormalizedStore) {
         meta: TxtChapterMeta,
         limit: Int,
         starts: IntArray,
+        visibleStarts: IntArray,
     ) {
         val rawLength = meta.charEnd - meta.charStart
         var position = 0
@@ -50,7 +64,23 @@ internal class TxtPartBoundsBuilder(private val store: TxtNormalizedStore) {
                 if (target < lineStartVisible) {
                     throw IOException("TXT 章节分段与可见字数不一致")
                 }
-                starts[nextPart] = firstVisible + (target - lineStartVisible)
+                var rawStart = firstVisible + (target - lineStartVisible)
+                var visibleStart = target
+                // Never begin a part on a low surrogate: the previous part would
+                // hold an orphaned high surrogate and rendering/search would break.
+                // Move both code units into the next part (one unit earlier).
+                if (rawStart > 0) {
+                    val at = store.readChapterChars(chapterIndex, rawStart, 1)
+                    val before = store.readChapterChars(chapterIndex, rawStart - 1, 1)
+                    if (at.isNotEmpty() && before.isNotEmpty() &&
+                        at[0].isLowSurrogate() && before[0].isHighSurrogate()
+                    ) {
+                        rawStart--
+                        visibleStart--
+                    }
+                }
+                starts[nextPart] = rawStart
+                visibleStarts[nextPart] = visibleStart
                 nextPart++
                 target = nextPart * limit
             }

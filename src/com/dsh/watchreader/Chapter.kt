@@ -13,4 +13,7 @@ open class Chapter {
      * 避免“静默变成空白章节”。
      */
     @JvmField var error: String? = null
+
+    /** EPUB 内部锚点：XHTML id → 本章 UTF-16 字符偏移；仅内部目录跳转使用。 */
+    internal val anchors: HashMap<String, Int> = HashMap()
 }

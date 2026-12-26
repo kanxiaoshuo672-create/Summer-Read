@@ -15,9 +15,17 @@ import org.xmlpull.v1.XmlPullParser
  * nav 文档里除了 toc 还可能有 landmarks / page-list；只取 toc（没有 type 时退回
  * 第一个 nav），避免把“封面”“版权页”当成章节标题。
  */
+internal data class EpubNavEntry(
+    val reference: EpubReference,
+    val title: String,
+)
+
 internal object EpubNavigation {
-    fun parseNcx(input: InputStream, ncxPath: String): Map<String, String> {
-        val titles = LinkedHashMap<String, String>()
+    fun parseNcx(input: InputStream, ncxPath: String): Map<String, String> =
+        firstTitleByPath(parseNcxEntries(input, ncxPath))
+
+    fun parseNcxEntries(input: InputStream, ncxPath: String): List<EpubNavEntry> {
+        val entries = ArrayList<EpubNavEntry>()
         val parser = EpubXml.parser()
         parser.setInput(input, null)
         var text: String? = null
@@ -31,9 +39,14 @@ internal object EpubNavigation {
                         val src = parser.getAttributeValue(null, "src")
                         val label = text
                         if (src != null && !label.isNullOrEmpty()) {
-                            val key = EpubPathResolver.resolve(EpubPathResolver.directory(ncxPath), src)
-                            if (key.isNotEmpty() && key !in titles) {
-                                titles[key] = label.trimAscii().take(Limits.MAX_READING_CHAPTER_TITLE)
+                            val reference = EpubPathResolver.resolveReference(EpubPathResolver.directory(ncxPath), src)
+                            if (reference.path.isNotEmpty()) {
+                                entries.add(
+                                    EpubNavEntry(
+                                        reference,
+                                        label.trimAscii().take(Limits.MAX_READING_CHAPTER_TITLE),
+                                    ),
+                                )
                             }
                         }
                         text = null
@@ -42,18 +55,21 @@ internal object EpubNavigation {
             }
             event = parser.next()
         }
-        return titles
+        return entries
     }
 
     private class NavEntry(
-        val key: String,
+        val reference: EpubReference,
         val title: String,
         val toc: Boolean,
         val untyped: Boolean,
         val navIndex: Int,
     )
 
-    fun parseNav(input: InputStream, navPath: String): Map<String, String> {
+    fun parseNav(input: InputStream, navPath: String): Map<String, String> =
+        firstTitleByPath(parseNavEntries(input, navPath))
+
+    fun parseNavEntries(input: InputStream, navPath: String): List<EpubNavEntry> {
         val entries = ArrayList<NavEntry>()
         val parser = EpubXml.parser()
         parser.setInput(input, null)
@@ -86,10 +102,10 @@ internal object EpubNavigation {
             } else if (event == XmlPullParser.TEXT && href != null) {
                 buffer.append(parser.text)
             } else if (event == XmlPullParser.END_TAG && EpubXml.local(parser.name) == "a" && href != null) {
-                val key = EpubPathResolver.resolve(EpubPathResolver.directory(navPath), href)
+                val reference = EpubPathResolver.resolveReference(EpubPathResolver.directory(navPath), href)
                 val text = buffer.toString().trimAscii()
-                if (key.isNotEmpty() && text.isNotEmpty()) {
-                    entries.add(NavEntry(key, text, currentToc, currentUntyped, currentNavIndex))
+                if (reference.path.isNotEmpty() && text.isNotEmpty()) {
+                    entries.add(NavEntry(reference, text, currentToc, currentUntyped, currentNavIndex))
                 }
                 href = null
             }
@@ -103,11 +119,15 @@ internal object EpubNavigation {
         }.ifEmpty {
             entries.filter { it.navIndex < 0 }
         }
+        return pool.map {
+            EpubNavEntry(it.reference, it.title.take(Limits.MAX_READING_CHAPTER_TITLE))
+        }
+    }
+
+    private fun firstTitleByPath(entries: List<EpubNavEntry>): Map<String, String> {
         val titles = LinkedHashMap<String, String>()
-        for (entry in pool) {
-            if (entry.key !in titles) {
-                titles[entry.key] = entry.title.take(Limits.MAX_READING_CHAPTER_TITLE)
-            }
+        for (entry in entries) {
+            if (entry.reference.path !in titles) titles[entry.reference.path] = entry.title
         }
         return titles
     }

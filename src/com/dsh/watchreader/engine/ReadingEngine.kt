@@ -6,6 +6,7 @@ import com.dsh.watchreader.Book
 import com.dsh.watchreader.Chapter
 import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.epub.EpubBook
+import com.dsh.watchreader.epub.EpubReadingHint
 import com.dsh.watchreader.reading.txt.StreamingTxtBook
 import com.dsh.watchreader.reading.txt.TxtReadingHint
 import java.io.File
@@ -26,6 +27,7 @@ internal object ReadingEngine {
         checkInterrupted()
         // 搜索也通过 Book.chapter() 读取章节，只有排版路径能确定“当前阅读章节”。
         (book as? TxtReadingHint)?.onReadingChapter(index)
+        (book as? EpubReadingHint)?.onReadingChapter(index)
         val source = try {
             book.chapter(index)
         } catch (cancelled: CancellationException) {

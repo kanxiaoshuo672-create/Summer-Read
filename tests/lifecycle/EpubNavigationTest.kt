@@ -51,6 +51,34 @@ class EpubNavigationTest {
     }
 
     @Test
+    fun keepsMultipleAnchorsAndQueriesInOneNavigationFile() {
+        val xml = """
+            <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/">
+              <navMap>
+                <navPoint><navLabel><text>第一节</text></navLabel>
+                  <content src="text/ch.xhtml?edition=1#sec%201"/></navPoint>
+                <navPoint><navLabel><text>第二节</text></navLabel>
+                  <content src="text/ch.xhtml#sec2"/></navPoint>
+              </navMap>
+            </ncx>
+        """.trimIndent()
+        val entries = EpubNavigation.parseNcxEntries(
+            ByteArrayInputStream(xml.toByteArray()),
+            "OPS/toc.ncx",
+        )
+        assertEquals(2, entries.size)
+        assertEquals("OPS/text/ch.xhtml", entries[0].reference.path)
+        assertEquals("edition=1", entries[0].reference.query)
+        assertEquals("sec 1", entries[0].reference.fragment)
+        assertEquals("sec2", entries[1].reference.fragment)
+        // The legacy chapter-title map still deduplicates by archive path.
+        assertEquals(
+            mapOf("OPS/text/ch.xhtml" to "第一节"),
+            EpubNavigation.parseNcx(ByteArrayInputStream(xml.toByteArray()), "OPS/toc.ncx"),
+        )
+    }
+
+    @Test
     fun rejectsEscapingPathsThroughResolverContract() {
         val xml = """<html><body><a href="../../outside.xhtml">越界</a></body></html>"""
         val titles = EpubNavigation.parseNav(

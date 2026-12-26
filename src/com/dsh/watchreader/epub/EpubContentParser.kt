@@ -4,7 +4,9 @@ import android.graphics.Typeface
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import android.text.style.UnderlineSpan
 import com.dsh.watchreader.Block
 import com.dsh.watchreader.Chapter
 import com.dsh.watchreader.data.Limits
@@ -12,6 +14,139 @@ import com.dsh.watchreader.diagnostics.AppLog
 import java.io.InputStream
 import java.util.Locale
 import org.xmlpull.v1.XmlPullParser
+
+/**
+ * Inline font-size ratio: the block keeps its owner size and only a real delta
+ * between child and owner becomes a RelativeSizeSpan. Same clamp as layout.
+ */
+internal object EpubFontScale {
+    fun relative(child: String?, owner: String?): Float {
+        val childValue = value(child) ?: return 1f
+        val ownerValue = value(owner) ?: value("1em") ?: return 1f
+        // A relative size cannot be compared with an absolute size without the
+        // layout's base text size; keep those combinations at 1 instead of guessing.
+        if (childValue.unit != ownerValue.unit) return 1f
+        val scale = childValue.value / ownerValue.value
+        return if (scale.isFinite()) scale.coerceIn(.6f, 1.8f) else 1f
+    }
+
+    private enum class Unit { RELATIVE, PX }
+
+    private class Value(val value: Float, val unit: Unit)
+
+    private fun value(raw: String?): Value? {
+        val text = raw?.trim { it <= ' ' }?.lowercase(Locale.US) ?: return null
+        return when (text) {
+            "xx-small" -> Value(.6f, Unit.RELATIVE)
+            "x-small" -> Value(.7f, Unit.RELATIVE)
+            "small" -> Value(.85f, Unit.RELATIVE)
+            "medium", "initial", "inherit", "unset" -> Value(1f, Unit.RELATIVE)
+            "large" -> Value(1.15f, Unit.RELATIVE)
+            "x-large" -> Value(1.3f, Unit.RELATIVE)
+            "xx-large" -> Value(1.5f, Unit.RELATIVE)
+            "smaller" -> Value(.85f, Unit.RELATIVE)
+            "larger" -> Value(1.2f, Unit.RELATIVE)
+            else -> when {
+                text.endsWith("rem") -> number(text.dropLast(3))?.let { Value(it, Unit.RELATIVE) }
+                text.endsWith("em") -> number(text.dropLast(2))?.let { Value(it, Unit.RELATIVE) }
+                text.endsWith("%") -> number(text.dropLast(1))?.let { Value(it / 100f, Unit.RELATIVE) }
+                text.endsWith("px") -> number(text.dropLast(2))?.let { Value(it, Unit.PX) }
+                text.endsWith("pt") -> number(text.dropLast(2))?.let { Value(it * 4f / 3f, Unit.PX) }
+                else -> null
+            }
+        }
+    }
+
+    private fun number(text: String): Float? = try {
+        text.toFloat()
+    } catch (_: Exception) {
+        null
+    }
+}
+
+internal enum class InlineSpanKind { BOLD_ITALIC, UNDERLINE, RELATIVE_SIZE }
+
+internal data class InlineSpanRange(
+    val kind: InlineSpanKind,
+    val start: Int,
+    val end: Int,
+    val style: Int = 0,
+    val scale: Float = 1f,
+)
+
+/**
+ * Decides span ranges for one paragraph without touching Android text classes.
+ * Same-style adjacent text stays in one range; attributes evolve independently.
+ */
+internal class InlineStyleTracker(private val emit: (InlineSpanRange) -> Unit) {
+    private var styleStart = 0
+    private var spanStyle = -1
+    private var underlineStart = -1
+    private var scaleStart = -1
+    private var spanScale = 1f
+
+    fun reset() {
+        styleStart = 0
+        spanStyle = -1
+        underlineStart = -1
+        scaleStart = -1
+        spanScale = 1f
+    }
+
+    fun append(offset: Int, exactStyle: Int, underlined: Boolean, fontScale: Float) {
+        if (spanStyle == -1) {
+            spanStyle = exactStyle
+            styleStart = offset
+        } else if (exactStyle != spanStyle) {
+            closeStyle(offset)
+            spanStyle = exactStyle
+            styleStart = offset
+        }
+        if (underlined) {
+            if (underlineStart < 0) underlineStart = offset
+        } else if (underlineStart >= 0) {
+            if (underlineStart < offset) {
+                emit(InlineSpanRange(InlineSpanKind.UNDERLINE, underlineStart, offset))
+            }
+            underlineStart = -1
+        }
+        if (fontScale != 1f) {
+            if (scaleStart < 0) {
+                scaleStart = offset
+                spanScale = fontScale
+            } else if (fontScale != spanScale) {
+                if (scaleStart < offset) {
+                    emit(InlineSpanRange(InlineSpanKind.RELATIVE_SIZE, scaleStart, offset, scale = spanScale))
+                }
+                scaleStart = offset
+                spanScale = fontScale
+            }
+        } else if (scaleStart >= 0) {
+            if (scaleStart < offset) {
+                emit(InlineSpanRange(InlineSpanKind.RELATIVE_SIZE, scaleStart, offset, scale = spanScale))
+            }
+            scaleStart = -1
+            spanScale = 1f
+        }
+    }
+
+    fun finish(offset: Int) {
+        if (spanStyle != -1) closeStyle(offset)
+        if (underlineStart >= 0 && underlineStart < offset) {
+            emit(InlineSpanRange(InlineSpanKind.UNDERLINE, underlineStart, offset))
+        }
+        if (scaleStart >= 0 && scaleStart < offset) {
+            emit(InlineSpanRange(InlineSpanKind.RELATIVE_SIZE, scaleStart, offset, scale = spanScale))
+        }
+        reset()
+    }
+
+    private fun closeStyle(end: Int) {
+        if (styleStart < end) {
+            emit(InlineSpanRange(InlineSpanKind.BOLD_ITALIC, styleStart, end, style = spanStyle))
+        }
+    }
+}
 
 /**
  * XHTML → Chapter 的内容转换：收集样式、执行级联、按块输出文本/标题/图片/分隔线。
@@ -70,8 +205,12 @@ internal class EpubContentParser(
         return rules
     }
 
-    /** 第一遍：只关心样式表，正文一律跳过。 */
-    private fun collectCss(input: InputStream, baseDir: String, rules: MutableList<CssRule>) {
+    /**
+     * 第一遍：只关心样式表，正文一律跳过。
+     *
+     * 可见性放宽为 internal 仅用于 Host 测试样式预算；生产调用仍只有 [parse]。
+     */
+    internal fun collectCss(input: InputStream, baseDir: String, rules: MutableList<CssRule>) {
         val parser = EpubXml.parser()
         parser.setInput(input, null)
         val attributes = Attributes()
@@ -93,8 +232,14 @@ internal class EpubContentParser(
                             val href = attributes.href
                             // EPUB assets only: never fetch network stylesheets.
                             if (href.isNotEmpty() && ':' !in href && !href.startsWith("//")) {
-                                val remaining = MAX_CSS_RULES_PER_CHAPTER - rules.size
-                                rules.addAll(externalCss(EpubPathResolver.resolve(baseDir, href), remaining))
+                                val remaining = (MAX_CSS_RULES_PER_CHAPTER - rules.size).coerceAtLeast(0)
+                                if (remaining > 0) {
+                                    val cssPath = EpubPathResolver.resolve(baseDir, href)
+                                    val loaded = externalCss(cssPath, remaining)
+                                    if (loaded.isNotEmpty()) {
+                                        rules.addAll(loaded.take(remaining))
+                                    }
+                                }
                             }
                         }
                     }
@@ -110,9 +255,13 @@ internal class EpubContentParser(
                         }
                     }
                 XmlPullParser.END_TAG -> if (inStyle && EpubXml.lowerLocal(parser.name) == "style") {
+                    // EpubCssParser.parse(maxRules) is an absolute rule-list cap
+                    // (checked against rules.size), so every <style> block shares the
+                    // chapter budget instead of refilling it.
+                    val ruleLimit = MAX_CSS_RULES_PER_CHAPTER
                     EpubCssParser.parse(
                         sheet.toString(), rules, checkCancelled,
-                        MAX_CSS_RULES_PER_CHAPTER,
+                        ruleLimit,
                     )
                     inStyle = false
                 }
@@ -164,6 +313,7 @@ internal class EpubContentParser(
                         frame.owner = if (block) style else parent?.owner
                         frame.heading = if (block) EpubStyleResolver.headingLevel(tag) else (parent?.heading ?: 0)
                         if (block) output.flush()
+                        if (attributes.id.isNotEmpty()) output.anchor(attributes.id)
                         when (tag) {
                             "br" -> {
                                 output.append("\n", style, frame.owner, frame.heading)
@@ -313,8 +463,7 @@ internal class EpubContentParser(
         private var producedChars = 0
         private var blockStyle: ComputedStyle? = null
         private var heading = 0
-        private var spanStart = 0
-        private var spanStyle = -1
+        private val inlineSpans = InlineStyleTracker { range -> applyInlineSpan(range) }
 
         fun append(text: String, style: ComputedStyle, owner: ComputedStyle?, level: Int) {
             if (text.isEmpty() || overflow) return
@@ -325,31 +474,30 @@ internal class EpubContentParser(
             if (buffer.isEmpty()) {
                 blockStyle = owner ?: style
                 heading = level
-                spanStart = 0
-                spanStyle = -1
+                inlineSpans.reset()
             }
-            val exact = exactStyleOf(style)
-            if (spanStyle == -1) {
-                spanStyle = exact
-                spanStart = buffer.length
-            } else if (exact != spanStyle) {
-                buffer.setSpan(
-                    ComputedStyleSpan(spanStyle), spanStart, buffer.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
-                spanStart = buffer.length
-                spanStyle = exact
-            }
+            val base = owner ?: blockStyle ?: style
+            val scale = EpubFontScale.relative(style.fontSize, base.fontSize)
+            inlineSpans.append(
+                offset = buffer.length,
+                exactStyle = exactStyleOf(style),
+                underlined = style.textDecoration?.contains("underline") == true &&
+                    base.textDecoration?.contains("underline") != true,
+                fontScale = scale,
+            )
             buffer.append(text) // CSS indentation never inserts characters into the searchable text.
+        }
+
+        fun anchor(id: String) {
+            if (id.isEmpty() || id in chapter.anchors) return
+            chapter.anchors[id] = chapter.chars + buffer.length
         }
 
         fun flush() {
             if (overflow && buffer.isEmpty()) return
-            // 相邻同样式文本合并成一个 span，段落内不必每个文本节点都建 span。
-            if (spanStyle != -1 && spanStart < buffer.length) {
-                buffer.setSpan(
-                    ComputedStyleSpan(spanStyle), spanStart, buffer.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-                )
-            }
+            // Adjacent text with the same style shares one span. Different attributes
+            // are tracked independently so a bold change does not split a size span.
+            inlineSpans.finish(buffer.length)
             // 直接用字符扫描判断“这一块有没有正文”，避免为每个段落先 toString()
             // 复制一份完整字符串（大章节下是成百上千次无谓分配）。
             if (hasVisibleText(buffer) && chapter.blocks.size < MAX_CHAPTER_BLOCKS) {
@@ -366,8 +514,20 @@ internal class EpubContentParser(
             buffer.clearSpans()
             blockStyle = null
             heading = 0
-            spanStart = 0
-            spanStyle = -1
+        }
+
+        private fun applyInlineSpan(range: InlineSpanRange) {
+            when (range.kind) {
+                InlineSpanKind.BOLD_ITALIC -> buffer.setSpan(
+                    ComputedStyleSpan(range.style), range.start, range.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                InlineSpanKind.UNDERLINE -> buffer.setSpan(
+                    UnderlineSpan(), range.start, range.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+                InlineSpanKind.RELATIVE_SIZE -> buffer.setSpan(
+                    RelativeSizeSpan(range.scale), range.start, range.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
         }
     }
 
