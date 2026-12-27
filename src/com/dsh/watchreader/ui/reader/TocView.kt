@@ -4,6 +4,7 @@ import com.dsh.watchreader.Book
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.epub.EpubBook
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import android.graphics.Canvas
@@ -72,7 +73,7 @@ internal open class TocView(
 
     init {
         val d = Ui.unit(context)
-        rowH = 48 * d
+        rowH = 54 * d
         listTop = 58 * d
         head.textSize = Ui.sp(context, Ui.T_TITLE)
         head.typeface = Ui.TITLE_FACE
@@ -133,14 +134,11 @@ internal open class TocView(
                 val right = width - left
                 card.color = if (selected) t[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, t)
                 cardRect.set(left, y + 2 * d, right, cardBottom)
-                Ui.drawSurface(context, c, cardRect, card, true, true)
+                UiCard.draw(context, c, cardRect, card, t[Ui.C_OUTLINE], d)
                 if (row == pressedRow) {
                     pressPaint.color = Ui.withAlpha(t[Ui.C_PRIMARY], 28)
-                    Ui.drawSurface(context, c, cardRect, pressPaint, true, true)
+                    UiCard.fill(c, cardRect, pressPaint, d)
                 }
-                Ui.drawSurfaceStroke(
-                    context, c, cardRect, t[Ui.C_OUTLINE], first = true, last = true,
-                )
                 c.save()
                 Ui.clipSurface(context, c, cardRect, first = true, last = true)
                 item.color = if (selected) t[Ui.C_ON_PRIMARY_CONTAINER] else t[Ui.C_ON_SURFACE]

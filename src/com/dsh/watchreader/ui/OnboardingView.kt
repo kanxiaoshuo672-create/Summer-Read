@@ -186,7 +186,7 @@ internal open class OnboardingView(
             cardTitles[i] = heading
             cardBodies[i] = description
             val textHeight = (heading.height + description.height).toFloat()
-            val height = textHeight + 2 * verticalPad
+            val height = maxOf(textHeight + 2 * verticalPad, UiCard.Style.REGULAR.minHeight * d)
             cardBounds[i].set(cardLeft, y, cardLeft + cardWidth, y + height)
             y += height + cardGap
         }
@@ -288,10 +288,7 @@ internal open class OnboardingView(
         for (i in 0 until cardCount) {
             val bounds = cardBounds[i]
             shape.color = colors[Ui.C_SECONDARY_CONTAINER]
-            Ui.drawSurface(context, c, bounds, shape, first = true, last = true)
-            Ui.drawSurfaceStroke(
-                context, c, bounds, colors[Ui.C_OUTLINE], first = true, last = true,
-            )
+            UiCard.draw(context, c, bounds, shape, colors[Ui.C_OUTLINE], d)
             c.save()
             Ui.clipSurface(context, c, bounds, first = true, last = true)
             val heading = cardTitles[i]

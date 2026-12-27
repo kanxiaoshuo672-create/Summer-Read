@@ -119,12 +119,15 @@ internal class SettingsCardRenderer(private val context: android.content.Context
             Ui.cardLowColor(context, colors)
         }
         cardRect.set(left, top, right, top + height)
-        Ui.drawSurface(context, canvas, cardRect, card, spec.first, spec.last)
+        UiCard.draw(
+            context, canvas, cardRect, card, colors[Ui.C_OUTLINE], d,
+            first = spec.first,
+            last = spec.last,
+        )
         if (type == pressedType && isWholeRowPressable(type)) {
             card.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 28)
-            Ui.drawSurface(context, canvas, cardRect, card, spec.first, spec.last)
+            UiCard.fill(canvas, cardRect, card, d, first = spec.first, last = spec.last)
         }
-        Ui.drawSurfaceStroke(context, canvas, cardRect, colors[Ui.C_OUTLINE], spec.first, spec.last)
         canvas.save()
         Ui.clipSurface(context, canvas, cardRect, spec.first, spec.last)
 

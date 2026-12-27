@@ -5,6 +5,7 @@ import com.dsh.watchreader.viewmodel.model
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.ui.Haptics
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import android.graphics.Canvas
@@ -140,8 +141,11 @@ internal class ImportView(host: ScreenHost, private val back: Screen?) : Screen(
                 178 * unit, 210 * unit, unit,
             ),
         )
-        statusRect.set(statusInset, 178 * unit, w - statusInset, 210 * unit)
-        barRect.set(pad + 12 * unit, 202 * unit, w - pad - 12 * unit, 206 * unit)
+        statusRect.set(
+            statusInset, 178 * unit, w - statusInset,
+            178 * unit + UiCard.Style.REGULAR.minHeight * unit,
+        )
+        barRect.set(pad + 12 * unit, 218 * unit, w - pad - 12 * unit, 222 * unit)
         backRect.set(w * .23f, h - 40 * unit, w * .77f, h - 8 * unit)
         folderButton.placeTransferButton(folderRect, unit, 13f)
         fileButton.placeTransferButton(fileRect, unit, 13f)
@@ -172,10 +176,7 @@ internal class ImportView(host: ScreenHost, private val back: Screen?) : Screen(
 
         card.color = Ui.cardHighColor(context, palette)
         cardRect.set(statusRect)
-        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
-        Ui.drawSurfaceStroke(
-            context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
-        )
+        UiCard.draw(context, canvas, cardRect, card, palette[Ui.C_OUTLINE], unit)
         canvas.save()
         Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
         val shown = when {

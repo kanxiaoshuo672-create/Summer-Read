@@ -53,6 +53,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private val filterRect = RectF()
     private val barPath = Path()
     private val rect = RectF()
+    private val contentRect = RectF()
     private val rows get() = model.state.value.rows
     private val visibleRows get() = model.state.value.visibleRows
     private val filter get() = model.state.value.filter
@@ -65,8 +66,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private val weekOffset get() = model.state.value.weekOffset
     private val weekRangeLabel get() = model.state.value.weekRangeLabel
     private val selectedDayIndex get() = model.state.value.selectedDayIndex
-    private val cardPad = 13 * Ui.unit(context)
-    private val rowPad = 13 * Ui.unit(context)
+    private val cardPad = UiCard.Style.REGULAR.padH * Ui.unit(context)
+    private val rowPad = UiCard.Style.REGULAR.padH * Ui.unit(context)
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop.toFloat()
     private val rowLayout = ReadingStatsLayout()
     private val entries get() = rowLayout.entries
@@ -187,16 +188,15 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         }
     }
     private fun drawDashboard(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
-        val top = base + CARD_TOP * d
+        val top = base + ReadingStatsGeometry.CARD_TOP * d
         val left = cardPad
         val right = w - cardPad
-        val bottom = top + CARD_HEIGHT * d
+        val bottom = top + ReadingStatsGeometry.CARD_HEIGHT * d
         card.color = colors[Ui.C_SURFACE_HIGH]
         rect.set(left, top, right, bottom)
-        Ui.drawSurface(context, canvas, rect, card, first = true, last = true, d = d)
-        Ui.drawSurfaceStroke(
-            context, canvas, rect, colors[Ui.C_OUTLINE],
-            first = true, last = true, d = d,
+        UiCard.draw(
+            context, canvas, rect, card, colors[Ui.C_OUTLINE], d,
+            style = UiCard.Style.HERO,
         )
         if (metricUnit != d) {
             metricUnit = d
@@ -273,7 +273,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         if (week.isEmpty()) return
         val chartLeft = chartLeft(d)
         val chartRight = chartRight(w, d)
-        val chartBase = top + CHART_BASE * d
+        val chartBase = top + ReadingStatsGeometry.CHART_BASE * d
         val summaryCenter = top + SUMMARY_Y * d
         var max = 0
         var maxIndex = 0
@@ -286,8 +286,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         }
         drawSummary(canvas, colors, d, chartLeft, chartRight, summaryCenter, max, maxIndex)
         // 箭头相对柱图边缘外移，避免视觉上贴压首尾柱子。
-        val leftArrowX = chartLeft - ARROW_OUTSET * d
-        val rightArrowX = chartRight + ARROW_OUTSET * d
+        val leftArrowX = chartLeft - ReadingStatsGeometry.ARROW_OUTSET * d
+        val rightArrowX = chartRight + ReadingStatsGeometry.ARROW_OUTSET * d
         drawWeekChevron(canvas, leftArrowX, summaryCenter, left = true,
             colors[Ui.C_ON_SURFACE_VARIANT].let { Ui.withAlpha(it, 160) }, d)
         val rightColor = if (weekOffset < 0) {
@@ -305,7 +305,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         for (index in week.indices) {
             val cx = chartLeft + slot * (index + 0.5f)
             drawTopBar(
-                canvas, cx - barWidth / 2, chartBase - CHART_HEIGHT * d,
+                canvas, cx - barWidth / 2, chartBase - ReadingStatsGeometry.CHART_HEIGHT * d,
                 cx + barWidth / 2, chartBase, barWidth / 2,
             )
         }
@@ -318,7 +318,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             val showToday = selectedDayIndex == null && weekOffset == 0 && index == todayIndex
             val showHighest = selectedDayIndex == null && max > 0 && index == maxIndex
             if (seconds > 0) {
-                val height = maxOf(3 * d, CHART_HEIGHT * d * seconds / maxValue)
+                val height = maxOf(3 * d, ReadingStatsGeometry.CHART_HEIGHT * d * seconds / maxValue)
                 val barTop = chartBase - height
                 bar.color = when {
                     selectedHere -> colors[Ui.C_PRIMARY]
@@ -335,7 +335,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             }
             dayLabel.typeface = if (selectedHere || showToday || showHighest) Ui.LABEL_FACE else Ui.BODY_FACE
             val label = ReadingDays.weekLabel(index)
-            canvas.drawText(label, cx - dayLabel.measureText(label) / 2, top + DAY_LABEL_Y * d, dayLabel)
+            canvas.drawText(label, cx - dayLabel.measureText(label) / 2, top + ReadingStatsGeometry.DAY_LABEL_Y * d, dayLabel)
         }
     }
 
@@ -402,7 +402,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         canvas.drawPath(barPath, bar)
     }
     private fun drawSection(canvas: Canvas, colors: IntArray, d: Float, w: Float, base: Float) {
-        val y = base + SECTION_BASELINE * d
+        val y = base + ReadingStatsGeometry.SECTION_BASELINE * d
         val heading = "按书籍"
         section.color = Ui.sectionColor(context, colors)
         val headingX = rowPad + 8 * d
@@ -496,27 +496,23 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         } else {
             0f
         }
-        val outer = Ui.R_MEDIUM * d
-        val inner = Ui.R_INNER * d
-        val topRadius = if (entry.first) outer else inner
-        val bottomRadius = when {
-            row.isGroup && expanded -> M3eMotion.lerp(outer, inner, expandT)
-            entry.last -> outer
-            else -> inner
-        }
         card.color = Ui.cardHighColor(context, colors)
         rect.set(left, y, right, y + height)
-        Ui.drawSurfaceMorph(canvas, rect, card, topRadius, bottomRadius)
-        Ui.drawSurfaceStrokeMorph(
-            context, canvas, rect, colors[Ui.C_OUTLINE], topRadius, bottomRadius, d,
+        UiCard.draw(
+            context, canvas, rect, card, colors[Ui.C_OUTLINE], d,
+            style = UiCard.Style.REGULAR,
+            first = entry.first,
+            last = entry.last,
+            expandT = if (row.isGroup) expandT else null,
         )
+        UiCard.contentBounds(rect, contentRect, d, UiCard.Style.REGULAR)
 
         val progress = entry.rowProgress ?: ""
         small.textSize = 10f * d
         small.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
         val pillWidth = small.measureText(progress) + 12 * d
         val pillHeight = 18 * d
-        val pillRight = right - 10 * d
+        val pillRight = contentRect.right
         val pillTop = y + 3 * d
         val titleCenter = pillTop + pillHeight / 2
         chip.color = colors[Ui.C_PRIMARY_CONTAINER]
@@ -529,7 +525,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             Ui.baseline(small.ascent(), small.descent(), titleCenter), small,
         )
 
-        var contentLeft = left + 14 * d
+        var contentLeft = contentRect.left
         if (row.isGroup) {
             val cx = contentLeft + 4 * d
             canvas.save()
@@ -553,13 +549,14 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         val meta = entry.rowMeta ?: ""
         small.textSize = 10.5f * d
         canvas.drawText(
-            Ui.ellipsis(small, meta, right - contentLeft - 14 * d),
+            Ui.ellipsis(small, meta, contentRect.right - contentLeft),
             contentLeft, y + 31 * d, small,
         )
 
         val track = Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_STRONG)
         Ui.drawProgressBar(
-            context, canvas, contentLeft, y + 35 * d, right - 14 * d, y + 40 * d,
+            context, canvas, contentLeft, contentRect.bottom - 5 * d,
+            contentRect.right, contentRect.bottom,
             row.percent / 100f, track, colors[Ui.C_PRIMARY],
         )
     }
@@ -574,16 +571,15 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         }
         val left = rowPad
         val right = w - rowPad
-        val outer = Ui.R_MEDIUM * d
-        val inner = Ui.R_INNER * d
-        val topRadius = if (entry.first) outer else inner
-        val bottomRadius = if (entry.last) outer else inner
         card.color = fade(Ui.cardLowColor(context, colors), reveal)
         rect.set(left, y, right, y + height)
-        Ui.drawSurfaceMorph(canvas, rect, card, topRadius, bottomRadius)
-        Ui.drawSurfaceStrokeMorph(
-            context, canvas, rect, colors[Ui.C_OUTLINE], topRadius, bottomRadius, d,
-            alpha = (Ui.OUTLINE_CARD * reveal).toInt().coerceIn(0, 255),
+        UiCard.draw(
+            context, canvas, rect, card, colors[Ui.C_OUTLINE], d,
+            style = UiCard.Style.CHILD,
+            first = entry.first,
+            last = entry.last,
+            expandT = reveal,
+            alphaFactor = reveal,
         )
         canvas.save()
         // 展开/收起过渡用矩形裁剪防溢出；完全展开后不再逐帧 clipPath。
@@ -591,8 +587,9 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         canvas.translate(0f, 6 * d * (1f - reveal))
 
         val centerY = y + height / 2f
-        val contentLeft = left + 14 * d
-        val contentRight = right - 14 * d
+        UiCard.contentBounds(rect, contentRect, d, UiCard.Style.CHILD)
+        val contentLeft = contentRect.left
+        val contentRight = contentRect.right
         small.textSize = 10.5f * d
         tiny.textSize = 10f * d
         val info = entry.childInfo ?: ""
@@ -669,27 +666,27 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private fun inDashboard(x: Float, y: Float): Boolean {
         if (width <= 0) return false
         val d = Ui.unit(context)
-        val top = viewportTop - scroll + CARD_TOP * d
-        val bottom = top + CARD_HEIGHT * d
+        val top = viewportTop - scroll + ReadingStatsGeometry.CARD_TOP * d
+        val bottom = top + ReadingStatsGeometry.CARD_HEIGHT * d
         return x >= cardPad && x <= width - cardPad && y >= top && y <= bottom
     }
     private fun handleDashboardTap(x: Float, y: Float): Boolean {
         if (width <= 0) return false
         val d = Ui.unit(context)
-        val top = viewportTop - scroll + CARD_TOP * d
+        val top = viewportTop - scroll + ReadingStatsGeometry.CARD_TOP * d
         val summaryY = top + SUMMARY_Y * d
         val chartLeft = chartLeft(d)
         val chartRight = chartRight(width.toFloat(), d)
-        val leftArrowX = chartLeft - ARROW_OUTSET * d
-        val rightArrowX = chartRight + ARROW_OUTSET * d
+        val leftArrowX = chartLeft - ReadingStatsGeometry.ARROW_OUTSET * d
+        val rightArrowX = chartRight + ReadingStatsGeometry.ARROW_OUTSET * d
         // 热区只覆盖摘要行，垂直方向不再下探到柱图区域。
-        if (abs(y - summaryY) <= ARROW_HIT * d) {
-            if (abs(x - leftArrowX) <= ARROW_HIT * d) {
+        if (abs(y - summaryY) <= ReadingStatsGeometry.ARROW_HIT * d) {
+            if (abs(x - leftArrowX) <= ReadingStatsGeometry.ARROW_HIT * d) {
                 model.shiftWeek(-1)
                 Haptics.tick(context)
                 return true
             }
-            if (abs(x - rightArrowX) <= ARROW_HIT * d) {
+            if (abs(x - rightArrowX) <= ReadingStatsGeometry.ARROW_HIT * d) {
                 if (weekOffset < 0) {
                     model.shiftWeek(1)
                     Haptics.tick(context)
@@ -697,8 +694,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
                 return true
             }
         }
-        val chartTop = top + 68 * d
-        val chartBottom = top + 108 * d
+        val chartTop = top + (ReadingStatsGeometry.CHART_BASE - ReadingStatsGeometry.CHART_HEIGHT) * d
+        val chartBottom = top + (ReadingStatsGeometry.CHART_BASE + 4f) * d
         if (y >= chartTop && y <= chartBottom && x >= chartLeft && x <= chartRight) {
             val slot = (chartRight - chartLeft) / 7f
             val index = ((x - chartLeft) / slot).toInt().coerceIn(0, 6)
@@ -708,8 +705,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         }
         return false
     }
-    private fun chartLeft(d: Float): Float = cardPad + CHART_PAD * d
-    private fun chartRight(w: Float, d: Float): Float = w - cardPad - CHART_PAD * d
+    private fun chartLeft(d: Float): Float = cardPad + ReadingStatsGeometry.CHART_PAD * d
+    private fun chartRight(w: Float, d: Float): Float = w - cardPad - ReadingStatsGeometry.CHART_PAD * d
 
     /**
      * 合集头单击立即展开/收起，不再等待双击窗口；单本与分卷单击延后到双击
@@ -883,16 +880,7 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     }
     private companion object {
         const val TITLE_CENTER = 25f
-        const val CARD_TOP = 2f
-        const val CARD_HEIGHT = 110f
-        const val SECTION_BASELINE = 124f
         const val SUMMARY_Y = 55f
-        const val CHART_PAD = 22f
-        const val CHART_BASE = 96f
-        const val CHART_HEIGHT = 18f
-        const val DAY_LABEL_Y = 107f
-        const val ARROW_HIT = 10f
-        const val ARROW_OUTSET = 10f
         const val DOUBLE_TAP_MS = 300L
         val METRIC_LABELS = listOf("今日", "本周", "累计")
         val METRIC_WEIGHTS = floatArrayOf(0.30f, 0.43f, 0.27f)

@@ -23,6 +23,7 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.imports.TransferHubView
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
 import java.text.SimpleDateFormat
@@ -119,12 +120,12 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
                 w.toInt(), h.toInt(), 30 * unit, 66 * unit, 30 * unit, 66 * unit, unit,
             ),
         )
-        cardRect.set(pad, 30 * unit, w - pad, 66 * unit)
-        connectRect.set(pad, 70 * unit, w / 2f - 3 * unit, 98 * unit)
-        listenRect.set(w / 2f + 3 * unit, 70 * unit, w - pad, 98 * unit)
-        sendRect.set(pad, 102 * unit, w - pad, 130 * unit)
-        tasksRect.set(pad, 134 * unit, w - pad, 162 * unit)
-        textRect.set(pad, 166 * unit, w - pad, 190 * unit)
+        cardRect.set(pad, 30 * unit, w - pad, 30 * unit + UiCard.Style.REGULAR.minHeight * unit)
+        connectRect.set(pad, 82 * unit, w / 2f - 3 * unit, 110 * unit)
+        listenRect.set(w / 2f + 3 * unit, 82 * unit, w - pad, 110 * unit)
+        sendRect.set(pad, 114 * unit, w - pad, 142 * unit)
+        tasksRect.set(pad, 146 * unit, w - pad, 174 * unit)
+        textRect.set(pad, 178 * unit, w - pad, 202 * unit)
         backRect.set(w * .24f, h - 52 * unit, w * .76f, h - 12 * unit)
         connectButton.placeTransferButton(connectRect, unit, 12f)
         listenButton.placeTransferButton(listenRect, unit, 12f)
@@ -148,10 +149,7 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
         )
 
         card.color = Ui.cardLowColor(context, palette)
-        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
-        Ui.drawSurfaceStroke(
-            context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
-        )
+        UiCard.draw(context, canvas, cardRect, card, palette[Ui.C_OUTLINE], unit)
         canvas.save()
         Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
         body.textSize = 12.5f * unit

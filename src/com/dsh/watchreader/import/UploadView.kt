@@ -5,6 +5,7 @@ import com.dsh.watchreader.viewmodel.model
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.ui.Haptics
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.ui.reader.ReaderView
@@ -144,7 +145,7 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
         val w = MeasureSpec.getSize(widthMeasureSpec).toFloat()
         val h = MeasureSpec.getSize(heightMeasureSpec).toFloat()
         unit = minOf(Ui.unit(context), h / 248f)
-        val side = maxOf(70 * unit, minOf(w - 48 * unit, h - 150 * unit))
+        val side = maxOf(70 * unit, minOf(w - 48 * unit, h - 230 * unit))
         val top = 42 * unit
         cardRect.set((w - side) / 2f, top, (w + side) / 2f, top + side)
         val base = h - 56 * unit
@@ -186,10 +187,7 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
 
     private fun drawReady(canvas: Canvas, palette: IntArray, address: String) {
         card.color = Ui.QR_BACKGROUND
-        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
-        Ui.drawSurfaceStroke(
-            context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
-        )
+        UiCard.draw(context, canvas, cardRect, card, palette[Ui.C_OUTLINE], unit)
         canvas.save()
         Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
         qr?.let { matrix ->
@@ -206,7 +204,7 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
         canvas.restore()
 
         val infoTop = cardRect.bottom + 8 * unit
-        val infoBottom = infoTop + 26 * unit
+        val infoBottom = infoTop + UiCard.Style.REGULAR.minHeight * unit
         val band = maxOf(
             cardRect.left + 10 * unit,
             LibraryGeometry.bandInset(
@@ -218,10 +216,7 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
         val infoWidth = infoRight - infoLeft - 12 * unit
         card.color = Ui.cardHighColor(context, palette)
         val infoRect = RectF(infoLeft, infoTop, infoRight, infoBottom)
-        Ui.drawSurface(context, canvas, infoRect, card, first = true, last = true)
-        Ui.drawSurfaceStroke(
-            context, canvas, infoRect, palette[Ui.C_OUTLINE], first = true, last = true,
-        )
+        UiCard.draw(context, canvas, infoRect, card, palette[Ui.C_OUTLINE], unit)
         canvas.save()
         Ui.clipSurface(context, canvas, infoRect, first = true, last = true)
         small.color = palette[Ui.C_PRIMARY]
@@ -230,10 +225,10 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
         while (small.textSize > 8 * unit && small.measureText(hostText) > infoWidth) {
             small.textSize -= .5f * unit
         }
-        drawCentered(canvas, Ui.ellipsis(small, hostText, infoWidth), infoTop + 11 * unit, small)
+        drawCentered(canvas, Ui.ellipsis(small, hostText, infoWidth), infoTop + 20 * unit, small)
         tiny.color = palette[Ui.C_ON_SURFACE_VARIANT]
         tiny.textSize = 10f * unit
-        drawCentered(canvas, Ui.ellipsis(tiny, "令牌 ${state.token}", infoWidth), infoTop + 21.5f * unit, tiny)
+        drawCentered(canvas, Ui.ellipsis(tiny, "令牌 ${state.token}", infoWidth), infoTop + 34 * unit, tiny)
         canvas.restore()
 
         val status = if (state.received > 0) {

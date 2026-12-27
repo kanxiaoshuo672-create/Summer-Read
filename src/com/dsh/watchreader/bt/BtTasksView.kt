@@ -19,6 +19,7 @@ import com.dsh.srbt.BtEngine
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
 import kotlin.math.abs
@@ -153,14 +154,11 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         } else {
             Ui.cardLowColor(context, palette)
         }
-        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        UiCard.draw(context, canvas, cardRect, card, palette[Ui.C_OUTLINE], d)
         if (pressedRow == index) {
             pressPaint.color = Ui.withAlpha(palette[Ui.C_PRIMARY], 28)
-            Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
+            UiCard.fill(canvas, cardRect, pressPaint, d)
         }
-        Ui.drawSurfaceStroke(
-            context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
-        )
         canvas.save()
         Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
 

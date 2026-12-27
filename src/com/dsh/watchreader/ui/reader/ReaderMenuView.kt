@@ -12,6 +12,7 @@ import com.dsh.watchreader.ui.Haptics
 import com.dsh.watchreader.ui.M3eControls
 import com.dsh.watchreader.ui.M3eSwitchView
 import com.dsh.watchreader.ui.SettingsView
+import com.dsh.watchreader.ui.UiCard
 import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -206,8 +207,7 @@ internal open class ReaderMenuView(
         val hy = hero.top - scroll
         layout.shift(hero, scroll, heroRect)
         card.color = colors[Ui.C_PRIMARY_CONTAINER]
-        Ui.drawSurface(context, c, heroRect, card, first = true, last = true)
-        Ui.drawSurfaceStroke(context, c, heroRect, colors[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(context, c, heroRect, card, colors[Ui.C_OUTLINE], d)
         c.save()
         Ui.clipSurface(context, c, heroRect, first = true, last = true)
         tiny.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
@@ -281,8 +281,7 @@ internal open class ReaderMenuView(
 
     private fun drawM3Tile(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, subtitle: String) {
         card.color = colors[Ui.C_SECONDARY_CONTAINER]
-        Ui.drawSurface(context, c, r, card, first = true, last = true)
-        Ui.drawSurfaceStroke(context, c, r, colors[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(context, c, r, card, colors[Ui.C_OUTLINE], d)
         row.color = colors[Ui.C_ON_SECONDARY_CONTAINER]
         row.textSize = Ui.sp(context, 14.5f)
         c.drawText(label, r.left + 10 * d, r.top + 24 * d, row)
@@ -292,8 +291,7 @@ internal open class ReaderMenuView(
 
     private fun drawM3Wide(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, value: String?) {
         card.color = colors[Ui.C_SURFACE_LOW]
-        Ui.drawSurface(context, c, r, card, first = true, last = true)
-        Ui.drawSurfaceStroke(context, c, r, colors[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(context, c, r, card, colors[Ui.C_OUTLINE], d)
         row.color = colors[Ui.C_ON_SURFACE]
         row.textSize = Ui.sp(context, 14f)
         val textLeft = r.left + 14 * d
@@ -338,8 +336,7 @@ internal open class ReaderMenuView(
 
     private fun drawM3Small(c: Canvas, colors: IntArray, d: Float, r: RectF, label: String, direction: Int) {
         card.color = colors[Ui.C_SURFACE_LOW]
-        Ui.drawSurface(context, c, r, card, first = true, last = true)
-        Ui.drawSurfaceStroke(context, c, r, colors[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(context, c, r, card, colors[Ui.C_OUTLINE], d)
         row.color = colors[Ui.C_ON_SURFACE]
         row.textSize = Ui.sp(context, 13.5f)
         val iconInset = 13 * d

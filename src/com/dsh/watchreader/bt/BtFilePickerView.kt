@@ -14,6 +14,7 @@ import com.dsh.srbt.BtEngine
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
 import java.io.File
@@ -69,7 +70,7 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
         unit = minOf(Ui.unit(context), h / 250f)
         listTop = 70 * unit
         listBottom = h - 64 * unit
-        rowHeight = 36 * unit
+        rowHeight = (UiCard.Style.REGULAR.minHeight + 6f) * unit
         sendRect.set(24 * unit, h - 56 * unit, w / 2f - 5 * unit, h - 14 * unit)
         backRect.set(w / 2f + 5 * unit, h - 56 * unit, w - 24 * unit, h - 14 * unit)
         sendButton.placeTransferButton(sendRect, unit, 12f)
@@ -118,14 +119,11 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
             val cardBottom = top + rowHeight - 4 * unit
             cardRect.set(inset, cardTop, width - inset, cardBottom)
             card.color = Ui.cardLowColor(context, palette)
-            Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+            UiCard.draw(context, canvas, cardRect, card, palette[Ui.C_OUTLINE], unit)
             if (index == pressedIndex) {
                 pressPaint.color = Ui.withAlpha(palette[Ui.C_PRIMARY], 28)
-                Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
+                UiCard.fill(canvas, cardRect, pressPaint, unit)
             }
-            Ui.drawSurfaceStroke(
-                context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
-            )
             canvas.save()
             Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
             val textLeft = inset + 10 * unit

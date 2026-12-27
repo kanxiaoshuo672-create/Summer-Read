@@ -313,8 +313,7 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
             val y = top + index * (height + gap) - homeScroll
             card.color = if (index == 0) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, colors)
             itemRect.set(left, y, right, y + height)
-            Ui.drawSurface(context, canvas, itemRect, card, first = true, last = true)
-            Ui.drawSurfaceStroke(context, canvas, itemRect, colors[Ui.C_OUTLINE], first = true, last = true)
+            UiCard.draw(context, canvas, itemRect, card, colors[Ui.C_OUTLINE], unit)
             label.color = if (index == 0) colors[Ui.C_ON_PRIMARY_CONTAINER] else colors[Ui.C_ON_SURFACE]
             label.textSize = 13f * unit
             canvas.drawText(
@@ -336,7 +335,7 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
 
     private fun homeTop(): Float = 52 * unit
 
-    private fun homeHeight(): Float = 38 * unit
+    private fun homeHeight(): Float = UiCard.Style.REGULAR.minHeight * unit
 
     private fun homeGap(): Float = 4 * unit
 
@@ -366,8 +365,10 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
             val selected = category in state.selection
             card.color = if (selected) colors[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, colors)
             itemRect.set(left, y, right, y + height)
-            Ui.drawSurface(context, canvas, itemRect, card, first = true, last = true)
-            Ui.drawSurfaceStroke(context, canvas, itemRect, colors[Ui.C_OUTLINE], first = true, last = true)
+            UiCard.draw(
+                context, canvas, itemRect, card, colors[Ui.C_OUTLINE], unit,
+                style = UiCard.Style.CHILD,
+            )
             val fg = if (selected) colors[Ui.C_ON_PRIMARY_CONTAINER] else colors[Ui.C_ON_SURFACE]
             val box = 13 * unit
             val bx = left + 12 * unit
@@ -450,7 +451,7 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
     private fun detailBaseline(lineFromBottom: Int): Float =
         primaryRect.top - 9 * unit - lineFromBottom * 11 * unit
 
-    private fun categoryRowHeight(): Float = if (detailsVisible()) 22 * unit else 28 * unit
+    private fun categoryRowHeight(): Float = UiCard.Style.CHILD.minHeight * unit
 
     private fun categoryRowGap(): Float = if (detailsVisible()) 1 * unit else 3 * unit
 
@@ -471,8 +472,7 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
 
     private fun drawStatus(canvas: Canvas, colors: IntArray) {
         card.color = Ui.cardHighColor(context, colors)
-        Ui.drawSurface(context, canvas, statusRect, card, first = true, last = true)
-        Ui.drawSurfaceStroke(context, canvas, statusRect, colors[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(context, canvas, statusRect, card, colors[Ui.C_OUTLINE], unit)
         canvas.save()
         Ui.clipSurface(context, canvas, statusRect, first = true, last = true)
         val left = statusRect.left + 14 * unit

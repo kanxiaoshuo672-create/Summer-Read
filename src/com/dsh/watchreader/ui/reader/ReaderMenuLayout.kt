@@ -1,6 +1,7 @@
 package com.dsh.watchreader.ui.reader
 
 import android.graphics.RectF
+import com.dsh.watchreader.ui.UiCard
 import kotlin.math.max
 
 /** 阅读菜单分区编号，绘制和命中测试共用。 */
@@ -48,23 +49,23 @@ internal class ReaderMenuLayout {
         val right = width - left
         hero.set(left, 48 * d, right, 124 * d)
         var y = hero.bottom + 7 * d
-        if (hasBookmarkOrigin) y = addRow(ReaderMenuSection.ORIGIN, left, right, y, 44 * d, gap)
+        if (hasBookmarkOrigin) y = addRow(ReaderMenuSection.ORIGIN, left, right, y, UiCard.Style.REGULAR.minHeight * d, gap)
 
-        y = addRow(ReaderMenuSection.CONTINUE, left, right, y, 46 * d, gap)
+        y = addRow(ReaderMenuSection.CONTINUE, left, right, y, UiCard.Style.REGULAR.minHeight * d, gap)
         val half = (right - left - gap) / 2f
-        rects[ReaderMenuSection.PREV].set(left, y, left + half, y + 44 * d)
-        y = addRow(ReaderMenuSection.NEXT, left + half + gap, right, y, 44 * d, gap)
+        rects[ReaderMenuSection.PREV].set(left, y, left + half, y + UiCard.Style.REGULAR.minHeight * d)
+        y = addRow(ReaderMenuSection.NEXT, left + half + gap, right, y, UiCard.Style.REGULAR.minHeight * d, gap)
         rects[ReaderMenuSection.TOC].set(left, y, left + half, y + 54 * d)
         y = addRow(ReaderMenuSection.BOOKMARKS, left + half + gap, right, y, 54 * d, gap)
-        y = addRow(ReaderMenuSection.SEARCH, left, right, y, 44 * d, 10 * d)
+        y = addRow(ReaderMenuSection.SEARCH, left, right, y, UiCard.Style.REGULAR.minHeight * d, 10 * d)
 
         y = addRow(ReaderMenuSection.AUTO, left, right, y, 48 * d, 7 * d)
         y = addRow(ReaderMenuSection.SPEED, left, right, y, 52 * d, 10 * d)
         y = addRow(ReaderMenuSection.FONT, left, right, y, 52 * d, 7 * d)
-        y = addRow(ReaderMenuSection.SETTINGS, left, right, y, 44 * d, 7 * d)
+        y = addRow(ReaderMenuSection.SETTINGS, left, right, y, UiCard.Style.REGULAR.minHeight * d, 7 * d)
         y = addRow(ReaderMenuSection.CROWN, left, right, y, 52 * d, 7 * d)
         layoutSteppers(d)
-        y = addRow(ReaderMenuSection.LIBRARY, left, right, y, 42 * d, 0f)
+        y = addRow(ReaderMenuSection.LIBRARY, left, right, y, UiCard.Style.REGULAR.minHeight * d, 0f)
         contentHeight = y + max(24 * d, height * .14f)
     }
 

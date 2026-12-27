@@ -117,8 +117,9 @@ internal open class ReadingRecordView(
         )
         val right = width - left
         var y = 0f
-        hero.set(left, y, right, y + 88 * d)
-        y += 96 * d
+        val heroHeight = UiCard.Style.HERO.minHeight * d
+        hero.set(left, y, right, y + heroHeight)
+        y += heroHeight + 8 * d
         metrics.set(left, y, right, y + 48 * d)
         y += 56 * d
 
@@ -135,8 +136,9 @@ internal open class ReadingRecordView(
         section3Y = y + 11 * d
         y += 21 * d
         val rowCount = max(1, state.rows.size)
-        rowsCard.set(left, y, right, y + rowCount * 36 * d)
-        y += rowCount * 36 * d + 10 * d
+        val rowHeight = UiCard.Style.CHILD.minHeight * d
+        rowsCard.set(left, y, right, y + rowCount * rowHeight)
+        y += rowCount * rowHeight + 10 * d
 
         volumeHits.clear()
         if (state.group && state.volumes.isNotEmpty()) {
@@ -144,8 +146,9 @@ internal open class ReadingRecordView(
             y += 21 * d
             for (volume in state.volumes) {
                 val top = y
-                volumeHits += RectF(left, top, right, top + 40 * d) to volume
-                y += 40 * d
+                val volumeHeight = UiCard.cardHeight(40f, d, UiCard.Style.CHILD)
+                volumeHits += RectF(left, top, right, top + volumeHeight) to volume
+                y += volumeHeight
             }
             y += 10 * d
         } else {
@@ -211,12 +214,16 @@ internal open class ReadingRecordView(
         val state = model.state.value
         val r = shift(hero, base)
         card.color = colors[Ui.C_PRIMARY_CONTAINER]
-        Ui.drawSurface(context, canvas, r, card, first = true, last = true)
-        Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(
+            context, canvas, r, card, colors[Ui.C_OUTLINE], d,
+            style = UiCard.Style.HERO,
+        )
 
         val ringRadius = 21 * d
         val cx = r.right - 31 * d
-        val cy = r.top + 37 * d
+        // 卡高跟随 HERO 最小高度时，内容按原 88dp 构图垂直居中。
+        val y0 = r.top + (r.height() - 88 * d) / 2f
+        val cy = y0 + 37 * d
         val textLeft = r.left + 14 * d
         val textRight = cx - ringRadius - 6 * d
 
@@ -226,19 +233,19 @@ internal open class ReadingRecordView(
         } else {
             lastReadLabel(state.lastRead)
         }
-        canvas.drawText(Ui.ellipsis(heroMeta, meta, textRight - textLeft), textLeft, r.top + 17 * d, heroMeta)
+        canvas.drawText(Ui.ellipsis(heroMeta, meta, textRight - textLeft), textLeft, y0 + 17 * d, heroMeta)
 
         heroTitle.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
         heroTitle.textSize = Ui.sp(context, 16.5f)
         canvas.drawText(
             Ui.ellipsis(heroTitle, state.title, textRight - textLeft),
-            textLeft, r.top + 35 * d, heroTitle,
+            textLeft, y0 + 35 * d, heroTitle,
         )
 
         heroDuration.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
         heroDuration.textSize = Ui.sp(context, 21f)
         val duration = ReadingDuration.short(state.totalSeconds)
-        canvas.drawText(duration, textLeft, r.top + 60 * d, heroDuration)
+        canvas.drawText(duration, textLeft, y0 + 60 * d, heroDuration)
 
         heroMeta.textSize = Ui.sp(context, 10f)
         heroMeta.color = Ui.withAlpha(colors[Ui.C_ON_PRIMARY_CONTAINER], 210)
@@ -255,7 +262,7 @@ internal open class ReadingRecordView(
         }
         canvas.drawText(
             Ui.ellipsis(heroMeta, detail, textRight - textLeft),
-            textLeft, r.top + 78 * d, heroMeta,
+            textLeft, y0 + 78 * d, heroMeta,
         )
 
         ring.strokeWidth = 4 * d
@@ -284,8 +291,7 @@ internal open class ReadingRecordView(
         val state = model.state.value
         val r = shift(metrics, base)
         card.color = colors[Ui.C_SURFACE_HIGH]
-        Ui.drawSurface(context, canvas, r, card, first = true, last = true)
-        Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(context, canvas, r, card, colors[Ui.C_OUTLINE], d)
         val labels = arrayOf("今日", "本周", "速度")
         val values = arrayOf(
             ReadingDuration.short(state.todaySeconds),
@@ -351,8 +357,7 @@ internal open class ReadingRecordView(
     private fun drawBars(canvas: Canvas, colors: IntArray, d: Float, r: RectF) {
         val days = model.state.value.chart
         card.color = colors[Ui.C_SURFACE_HIGH]
-        Ui.drawSurface(context, canvas, r, card, first = true, last = true)
-        Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(context, canvas, r, card, colors[Ui.C_OUTLINE], d)
         if (days.isEmpty() || days.all { it.seconds == 0 }) {
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
             hint.textSize = Ui.sp(context, 10f)
@@ -429,8 +434,7 @@ internal open class ReadingRecordView(
     private fun drawSpeed(canvas: Canvas, colors: IntArray, d: Float, r: RectF) {
         val days = model.state.value.chart
         card.color = colors[Ui.C_SURFACE_HIGH]
-        Ui.drawSurface(context, canvas, r, card, first = true, last = true)
-        Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(context, canvas, r, card, colors[Ui.C_OUTLINE], d)
         val peak = days.maxOfOrNull { it.speed ?: 0 } ?: 0
         if (peak <= 0) {
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
@@ -520,8 +524,10 @@ internal open class ReadingRecordView(
         if (rows.isEmpty()) {
             val r = shift(rowsCard, base)
             card.color = colors[Ui.C_SURFACE_HIGH]
-            Ui.drawSurface(context, canvas, r, card, first = true, last = true)
-            Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], first = true, last = true)
+            UiCard.draw(
+                context, canvas, r, card, colors[Ui.C_OUTLINE], d,
+                style = UiCard.Style.CHILD,
+            )
             hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
             hint.textSize = Ui.sp(context, 10f)
             val empty = "还没有每日阅读记录"
@@ -530,13 +536,18 @@ internal open class ReadingRecordView(
         }
         for (index in rows.indices) {
             val day = rows[index]
-            val top = rowsCard.top + base + index * 36 * d
-            if (top + 36 * d < viewportTop || top > viewportBottom) continue
+            val rowHeight = UiCard.Style.CHILD.minHeight * d
+            val top = rowsCard.top + base + index * rowHeight
+            if (top + rowHeight < viewportTop || top > viewportBottom) continue
             val r = shiftedRect
-            r.set(rowsCard.left, top, rowsCard.right, top + 36 * d)
+            r.set(rowsCard.left, top, rowsCard.right, top + rowHeight)
             card.color = colors[Ui.C_SURFACE_HIGH]
-            Ui.drawSurface(context, canvas, r, card, index == 0, index == rows.lastIndex)
-            Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], index == 0, index == rows.lastIndex)
+            UiCard.draw(
+                context, canvas, r, card, colors[Ui.C_OUTLINE], d,
+                style = UiCard.Style.CHILD,
+                first = index == 0,
+                last = index == rows.lastIndex,
+            )
 
             val left = r.left + 12 * d
             val right = r.right - 12 * d
@@ -571,8 +582,12 @@ internal open class ReadingRecordView(
             val volume = volumes[index]
             val r = shift(volumeHits[index].first, base)
             card.color = colors[Ui.C_SURFACE_HIGH]
-            Ui.drawSurface(context, canvas, r, card, index == 0, index == volumes.lastIndex)
-            Ui.drawSurfaceStroke(context, canvas, r, colors[Ui.C_OUTLINE], index == 0, index == volumes.lastIndex)
+            UiCard.draw(
+                context, canvas, r, card, colors[Ui.C_OUTLINE], d,
+                style = UiCard.Style.CHILD,
+                first = index == 0,
+                last = index == volumes.lastIndex,
+            )
             val left = r.left + 12 * d
             val right = r.right - 12 * d
             itemTitle.color = colors[Ui.C_ON_SURFACE]

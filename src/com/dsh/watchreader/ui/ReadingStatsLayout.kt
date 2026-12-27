@@ -6,6 +6,27 @@ import com.dsh.watchreader.data.SeriesTitle
 import com.dsh.watchreader.repository.ShelfBook
 import com.dsh.watchreader.viewmodel.StatsRow
 
+/**
+ * 统计页几何的唯一来源：顶部总览卡、章节标题、「按书籍」列表和分卷共用同一组
+ * 尺寸，避免布局与绘制文件各自硬编码后出现遮挡。
+ */
+internal object ReadingStatsGeometry {
+    const val CARD_TOP = 2f
+    val CARD_HEIGHT = UiCard.Style.HERO.minHeight
+    val SECTION_BASELINE = CARD_TOP + CARD_HEIGHT + 12f
+    val ROWS_TOP = SECTION_BASELINE + 10f
+    const val ROW_GAP = 3f
+    val ROW_CARD_HEIGHT = UiCard.Style.REGULAR.minHeight
+    val CHILD_CARD_HEIGHT = UiCard.Style.CHILD.minHeight
+    const val BOTTOM_PAD = 26f
+    const val CHART_PAD = 22f
+    const val CHART_HEIGHT = 18f
+    val DAY_LABEL_Y = CARD_HEIGHT - UiCard.Style.HERO.padV - 4f
+    val CHART_BASE = DAY_LABEL_Y - 10f
+    const val ARROW_HIT = 16f
+    const val ARROW_OUTSET = 10f
+}
+
 /** 统计页的一行：单本/合集头，或展开后的分卷。top/height 在动画中原地更新。 */
 internal data class StatsEntry(
     val row: StatsRow,
@@ -115,15 +136,15 @@ internal class ReadingStatsLayout {
         if (width <= 0) return
         val d = unit
         if (entries.isEmpty()) {
-            contentHeight = (ROWS_TOP + 1f + BOTTOM_PAD) * d
+            contentHeight = (ReadingStatsGeometry.ROWS_TOP + 1f + ReadingStatsGeometry.BOTTOM_PAD) * d
             return
         }
-        val normalGap = ROW_GAP * d
-        val innerGap = Ui.CARD_GROUP_GAP * d
-        val rowCardHeight = ROW_CARD_HEIGHT * d
-        val childCardHeight = CHILD_CARD_HEIGHT * d
+        val normalGap = ReadingStatsGeometry.ROW_GAP * d
+        val innerGap = UiCard.Style.REGULAR.groupGap * d
+        val rowCardHeight = UiCard.cardHeight(ReadingStatsGeometry.ROW_CARD_HEIGHT, d, UiCard.Style.REGULAR)
+        val childCardHeight = UiCard.cardHeight(ReadingStatsGeometry.CHILD_CARD_HEIGHT, d, UiCard.Style.CHILD)
         // 顶部留 1dp，保持原统计行在「按书籍」标题下方的起始位置。
-        var y = ROWS_TOP * d + d
+        var y = ReadingStatsGeometry.ROWS_TOP * d + d
         var entryIndex = 0
         for (row in sourceRows) {
             val isExpanded = row.isGroup && row.key in sourceExpanded
@@ -151,14 +172,6 @@ internal class ReadingStatsLayout {
                 y += childHeight + childGap
             }
         }
-        contentHeight = y + BOTTOM_PAD * d
-    }
-
-    private companion object {
-        const val ROWS_TOP = 134f
-        const val ROW_GAP = 3f
-        const val ROW_CARD_HEIGHT = 41f
-        const val CHILD_CARD_HEIGHT = 29f
-        const val BOTTOM_PAD = 26f
+        contentHeight = y + ReadingStatsGeometry.BOTTOM_PAD * d
     }
 }

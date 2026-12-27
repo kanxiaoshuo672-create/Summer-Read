@@ -16,6 +16,7 @@ import com.dsh.srbt.BtEngine
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
 import kotlin.math.abs
@@ -73,7 +74,7 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
         scanRect.set(40 * unit, 50 * unit, w - 40 * unit, 84 * unit)
         listTop = 90 * unit
         listBottom = h - 58 * unit
-        rowHeight = 34 * unit
+        rowHeight = (UiCard.Style.REGULAR.minHeight + 6f) * unit
         backRect.set(w * .28f, h - 50 * unit, w * .72f, h - 12 * unit)
         scanButton.placeTransferButton(scanRect, unit, 12f)
         backButton.placeTransferButton(backRect, unit, 12f)
@@ -131,14 +132,11 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
                 val cardBottom = top + rowHeight - 4 * unit
                 cardRect.set(inset, cardTop, width - inset, cardBottom)
                 card.color = Ui.cardLowColor(context, palette)
-                Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+                UiCard.draw(context, canvas, cardRect, card, palette[Ui.C_OUTLINE], unit)
                 if (index == pressedIndex) {
                     pressPaint.color = Ui.withAlpha(palette[Ui.C_PRIMARY], 28)
-                    Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
+                    UiCard.fill(canvas, cardRect, pressPaint, unit)
                 }
-                Ui.drawSurfaceStroke(
-                    context, canvas, cardRect, palette[Ui.C_OUTLINE], first = true, last = true,
-                )
                 canvas.save()
                 Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
                 val textLeft = inset + 10 * unit
@@ -146,7 +144,7 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
                 namePaint.textSize = 11.5f * unit
                 namePaint.color = palette[Ui.C_ON_SURFACE]
                 val nameY = Ui.baseline(
-                    namePaint.ascent(), namePaint.descent(), cardTop + 10 * unit,
+                    namePaint.ascent(), namePaint.descent(), cardTop + 19 * unit,
                 )
                 canvas.drawText(
                     Ui.ellipsis(namePaint, device.displayName, textRight - textLeft),
@@ -161,7 +159,7 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
                 canvas.drawText(
                     Ui.ellipsis(small, detail, textRight - textLeft),
                     textLeft,
-                    Ui.baseline(small.ascent(), small.descent(), cardTop + 22 * unit),
+                    Ui.baseline(small.ascent(), small.descent(), cardTop + 33 * unit),
                     small,
                 )
                 val phase = engine.snapshot().phase
@@ -169,7 +167,7 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
                     small.color = palette[Ui.C_PRIMARY]
                     canvas.drawText(
                         "连接中…", textRight - small.measureText("连接中…"),
-                        Ui.baseline(small.ascent(), small.descent(), cardTop + 22 * unit), small,
+                        Ui.baseline(small.ascent(), small.descent(), cardTop + 33 * unit), small,
                     )
                 }
                 canvas.restore()

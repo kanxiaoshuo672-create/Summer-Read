@@ -156,12 +156,11 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
             else -> colors[Ui.C_SURFACE_HIGH]
         }
         cardRect.set(left, cardTop, right, cardBottom)
-        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
+        UiCard.draw(context, canvas, cardRect, card, colors[Ui.C_OUTLINE], d)
         if (index == pressedIndex) {
             pressPaint.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 28)
-            Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
+            UiCard.fill(canvas, cardRect, pressPaint, d)
         }
-        Ui.drawSurfaceStroke(context, canvas, cardRect, colors[Ui.C_OUTLINE], first = true, last = true)
         canvas.save()
         Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
 

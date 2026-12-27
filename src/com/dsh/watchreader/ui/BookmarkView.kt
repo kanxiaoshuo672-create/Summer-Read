@@ -234,25 +234,23 @@ internal open class BookmarkView(
         var bottom = y + rowHeight
         card.color = Ui.cardLowColor(context, colors)
         cardRect.set(left, y, right, bottom)
-        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true)
-
         val armed = index == armedFadeIndex
         val armedT = if (armed) armedProgress.coerceIn(0f, 1f) else 0f
+        UiCard.draw(
+            context, canvas, cardRect, card,
+            if (armed) M3eMotion.blendColor(colors[Ui.C_OUTLINE], colors[Ui.C_ERROR], armedT)
+            else colors[Ui.C_OUTLINE],
+            d,
+        )
         if (armed && armedT > 0f) {
             pressPaint.color = Ui.withAlpha(
                 colors[Ui.C_ERROR], (34 * armedT).toInt().coerceIn(0, 255),
             )
-            Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
+            UiCard.fill(canvas, cardRect, pressPaint, d)
         } else if (index == pressedIndex) {
             pressPaint.color = Ui.withAlpha(colors[Ui.C_PRIMARY], 28)
-            Ui.drawSurface(context, canvas, cardRect, pressPaint, first = true, last = true)
+            UiCard.fill(canvas, cardRect, pressPaint, d)
         }
-        Ui.drawSurfaceStroke(
-            context, canvas, cardRect,
-            if (armed) M3eMotion.blendColor(colors[Ui.C_OUTLINE], colors[Ui.C_ERROR], armedT)
-            else colors[Ui.C_OUTLINE],
-            first = true, last = true,
-        )
         canvas.save()
         Ui.clipSurface(context, canvas, cardRect, first = true, last = true)
 

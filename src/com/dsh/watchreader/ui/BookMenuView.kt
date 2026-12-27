@@ -105,15 +105,15 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         metaY = fileY + filename.height + 24 * d
         info.set(pad, listTop, width - pad, metaY + 14 * d)
         var y = info.bottom + 10 * d
-        openButton.set(pad, y, width - pad, y + 40 * d)
-        y += 48 * d
-        collectionButton.set(pad, y, width - pad, y + 40 * d)
-        y += 48 * d
-        pinButton.set(pad, y, width - pad, y + 40 * d)
-        y += 48 * d
-        backButton.set(pad, y, width - pad, y + 40 * d)
-        y += 48 * d
-        deleteButton.set(pad, y, width - pad, y + 40 * d)
+        openButton.set(pad, y, width - pad, y + 48 * d)
+        y += 56 * d
+        collectionButton.set(pad, y, width - pad, y + 48 * d)
+        y += 56 * d
+        pinButton.set(pad, y, width - pad, y + 48 * d)
+        y += 56 * d
+        backButton.set(pad, y, width - pad, y + 48 * d)
+        y += 56 * d
+        deleteButton.set(pad, y, width - pad, y + 48 * d)
         contentBottom = deleteButton.bottom + 8 * d
         scroll = Math.min(scroll, maxScroll())
     }
@@ -143,8 +143,7 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         c.clipRect(0f, listTop, width.toFloat(), listBottom)
         c.translate(0f, -scroll)
         paint.color = Ui.cardHighColor(context, t)
-        Ui.drawSurface(context, c, info, paint, first = true, last = true)
-        Ui.drawSurfaceStroke(context, c, info, t[Ui.C_OUTLINE], first = true, last = true)
+        UiCard.draw(context, c, info, paint, t[Ui.C_OUTLINE], d)
         c.save()
         Ui.clipSurface(context, c, info, first = true, last = true)
         val x = info.left + 12 * d
@@ -209,8 +208,7 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         stroke: Int = Ui.palette(context)[Ui.C_OUTLINE],
     ) {
         paint.color = bg
-        Ui.drawSurface(context, c, bounds, paint, first = true, last = true)
-        Ui.drawSurfaceStroke(context, c, bounds, stroke, first = true, last = true)
+        UiCard.draw(context, c, bounds, paint, stroke, d)
         c.save()
         Ui.clipSurface(context, c, bounds, first = true, last = true)
         small.color = fg

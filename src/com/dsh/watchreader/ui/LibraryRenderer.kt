@@ -283,11 +283,7 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         card.color = Ui.cardLowColor(context, colors)
         cardRect.set(left, top, right, bottom)
         // 独立书卡始终使用外圆角，不再按组内 5dp 小圆角粘连。
-        Ui.drawSurface(context, canvas, cardRect, card, first = true, last = true, d = d)
-        Ui.drawSurfaceStroke(
-            context, canvas, cardRect, colors[Ui.C_OUTLINE],
-            first = true, last = true, d = d,
-        )
+        UiCard.draw(context, canvas, cardRect, card, colors[Ui.C_OUTLINE], d)
         val percent = book.progress.percent.coerceIn(0, 100)
         // 72dp 节奏：顶部 14 留白 → 书名 → 8 间距 → 章节 → 10 间距 → 进度条 → 底部留白。
         drawBookHeading(canvas, state, colors, d, top + 22 * d, book, percent)
@@ -340,9 +336,11 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val inset = 13 * d
         val gap = gapAt(row, state.expandKey, state.expandProgress)
         cardRect.set(inset, top, state.width - inset, top + height - gap)
-        Ui.drawSurface(
-            context, canvas, cardRect, pressPaint,
-            first = !row.child, last = if (row.child) row.isLastChild else true, d = d,
+        UiCard.fill(
+            canvas, cardRect, pressPaint, d,
+            style = if (row.child) UiCard.Style.CHILD else UiCard.Style.REGULAR,
+            first = !row.child,
+            last = if (row.child) row.isLastChild else true,
         )
     }
 
@@ -370,14 +368,13 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         } else {
             0f
         }
-        val outer = Ui.R_CARD * d
-        val inner = Ui.R_INNER * d
-        val bottomRadius = M3eMotion.lerp(outer, inner, expandT)
         card.color = Ui.cardHighColor(context, colors)
         cardRect.set(left, top, right, bottom)
-        Ui.drawSurfaceMorph(canvas, cardRect, card, outer, bottomRadius)
-        Ui.drawSurfaceStrokeMorph(
-            context, canvas, cardRect, colors[Ui.C_OUTLINE], outer, bottomRadius, d,
+        UiCard.draw(
+            context, canvas, cardRect, card, colors[Ui.C_OUTLINE], d,
+            first = true,
+            last = false,
+            expandT = expandT,
         )
 
         val centerY = top + 20 * d
@@ -502,14 +499,13 @@ internal class LibraryRenderer(private val context: android.content.Context) {
         val right = state.width - 13 * d
         card.color = fade(Ui.cardLowColor(context, colors), reveal)
         cardRect.set(left, top, right, top + cardHeight)
-        Ui.drawSurface(
-            context, canvas, cardRect, card,
-            first = false, last = row.isLastChild, d = d,
-        )
-        Ui.drawSurfaceStroke(
-            context, canvas, cardRect, colors[Ui.C_OUTLINE],
-            first = false, last = row.isLastChild,
-            d = d, alpha = (Ui.OUTLINE_CARD * reveal).toInt(),
+        UiCard.draw(
+            context, canvas, cardRect, card, colors[Ui.C_OUTLINE], d,
+            style = UiCard.Style.CHILD,
+            first = false,
+            last = row.isLastChild,
+            expandT = reveal,
+            alphaFactor = reveal,
         )
         canvas.save()
         // 过渡态用廉价的矩形裁剪挡住溢出；完全展开后不再逐帧 clipPath。

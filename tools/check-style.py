@@ -25,6 +25,17 @@ COMPLEXITY = 60
 # 重复业务逻辑：忽略短小的样板函数，只比较足够长且确有控制流的函数体。
 DUPLICATE_MIN_LINES = 20
 DUPLICATE_MIN_COMPLEXITY = 8
+# 卡片底层原语只能由 Ui 自身与 UiCard 调用，页面统一走 UiCard。
+SURFACE_CALL = re.compile(r"\bUi\s*\.\s*drawSurface(?:Stroke|Morph|StrokeMorph)?\b")
+SURFACE_ALLOWED = {
+    "src/com/dsh/watchreader/Ui.kt",
+    "src/com/dsh/watchreader/ui/UiCard.kt",
+}
+# flavor 专属源码不参与常规行数检查，但同样不得绕过 UiCard。
+SURFACE_EXTRA_SOURCES = [
+    ROOT / "src-fsc",
+    ROOT / "src-standard",
+]
 
 SOURCES = [
     ROOT / "src",
@@ -199,7 +210,10 @@ def main() -> int:
                 violations.append(f"[trailing-space] {rel}:{number}")
             if "\t" in line:
                 violations.append(f"[tab-indent] {rel}:{number}")
-        clean_lines = strip_noise(text).splitlines()
+        clean = strip_noise(text)
+        if rel not in SURFACE_ALLOWED and SURFACE_CALL.search(clean):
+            violations.append(f"[surface-call] {rel}: 请改用 UiCard，不得直接调用 Ui.drawSurface*")
+        clean_lines = clean.splitlines()
         for name, start, end, length, depth, complexity in function_blocks(path):
             key = f"{rel}::{name}"
             if length >= DUPLICATE_MIN_LINES and complexity >= DUPLICATE_MIN_COMPLEXITY:
@@ -212,6 +226,14 @@ def main() -> int:
                 violations.append(f"[nesting] {rel}:{start} {name} depth {depth} > {NESTING_DEPTH}")
             if complexity > COMPLEXITY and complexity > allowed.get("complexity", 0):
                 violations.append(f"[complexity] {rel}:{start} {name} {complexity} > {COMPLEXITY}")
+
+    for source in SURFACE_EXTRA_SOURCES:
+        for path in sorted(source.rglob("*.kt")):
+            rel = path.relative_to(ROOT).as_posix()
+            if rel in SURFACE_ALLOWED:
+                continue
+            if SURFACE_CALL.search(strip_noise(path.read_text(encoding="utf-8", errors="ignore"))):
+                violations.append(f"[surface-call] {rel}: 请改用 UiCard，不得直接调用 Ui.drawSurface*")
 
     for keys in bodies.values():
         if len(keys) < 2:
