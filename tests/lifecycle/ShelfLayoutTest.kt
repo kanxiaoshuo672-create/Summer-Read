@@ -69,6 +69,41 @@ class ShelfLayoutTest {
     }
 
     @Test
+    fun expandProgressUpdateReusesArraysAndKeepsGeometryInSync() {
+        val group = BookGroup("a:系列", "系列", listOf(book("A 01"), book("A 02")), auto = true, manual = false)
+        val rows = listOf(
+            ShelfRow("g:a:系列", group, null, child = false, childCount = 2),
+            ShelfRow("b:A 01", group, book("A 01"), child = true, childIndex = 0, childCount = 2),
+            ShelfRow("b:A 02", group, book("A 02"), child = true, childIndex = 1, childCount = 2, isLastChild = true),
+        )
+        val cache = ShelfLayoutCache()
+        val full = cache.layout(rows, 72f, 48f, 98f, cardGap = 7f, groupGap = 2.5f, expandKey = "a:系列", expandProgress = 1f)
+        val heights = full.heights
+        val gaps = full.gaps
+        val offsets = full.offsets
+        val keys = full.keys
+
+        val half = cache.layout(rows, 72f, 48f, 98f, cardGap = 7f, groupGap = 2.5f, expandKey = "a:系列", expandProgress = 0.5f)
+        assertSame(full, half)
+        assertSame(heights, half.heights)
+        assertSame(gaps, half.gaps)
+        assertSame(offsets, half.offsets)
+        assertSame(keys, half.keys)
+        assertEquals(1L, cache.builds)
+        assertArrayEquals(floatArrayOf(102.75f, 25.25f, 27.5f), half.heights, 0.001f)
+        assertArrayEquals(floatArrayOf(4.75f, 1.25f, 3.5f), half.gaps, 0.001f)
+        assertArrayEquals(floatArrayOf(0f, 102.75f, 128f, 155.5f), half.offsets, 0.001f)
+
+        val collapsed = cache.layout(rows, 72f, 48f, 98f, cardGap = 7f, groupGap = 2.5f)
+        assertSame(full, collapsed)
+        assertEquals(1L, cache.builds)
+        val expected = ShelfLayout.build(rows, 72f, 48f, 98f, cardGap = 7f, groupGap = 2.5f)
+        assertArrayEquals(expected.heights, collapsed.heights, 0.001f)
+        assertArrayEquals(expected.gaps, collapsed.gaps, 0.001f)
+        assertArrayEquals(expected.offsets, collapsed.offsets, 0.001f)
+    }
+
+    @Test
     fun cacheReusesSameRowsAndRebuildsOnlyOnConfigurationChange() {
         val cache = ShelfLayoutCache()
         val rows = rows()

@@ -130,6 +130,7 @@ class Ui private constructor() {
         // 列表/卡片绘制路径的复用对象。onDraw 里禁止每次 new Path/Paint。
         private val surfacePath = Path()
         private val surfaceRadii = FloatArray(8)
+        private val strokeRect = RectF()
         private val progressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val dividerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val surfaceStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -190,9 +191,12 @@ class Ui private constructor() {
          * 共用圆角计算：首/尾卡片用外圆角，组内用内圆角。
          * 返回 -1 表示四个角不完全相同，角半径已写入 [surfaceRadii]。
          */
-        private fun surfaceRadius(ctx: Context, first: Boolean, last: Boolean): Float {
-            val outer = cardRadius(ctx)
-            val inner = innerCardRadius(ctx)
+        private fun surfaceRadius(ctx: Context, first: Boolean, last: Boolean): Float =
+            surfaceRadius(first, last, unit(ctx))
+
+        private fun surfaceRadius(first: Boolean, last: Boolean, d: Float): Float {
+            val outer = R_CARD * d
+            val inner = R_INNER * d
             val a = if (first) outer else inner
             val b = if (last) outer else inner
             if (a == b) return a
@@ -206,7 +210,21 @@ class Ui private constructor() {
         /** Connected settings/list surface. Caller chooses the fill color. */
         @JvmStatic
         fun drawSurface(ctx: Context, canvas: Canvas, r: RectF, paint: Paint, first: Boolean, last: Boolean) {
-            val uniform = surfaceRadius(ctx, first, last)
+            drawSurface(ctx, canvas, r, paint, first, last, unit(ctx))
+        }
+
+        /** 调用方已在入口取好尺寸单位时使用，避免重复查询设置。 */
+        @JvmStatic
+        fun drawSurface(
+            ctx: Context,
+            canvas: Canvas,
+            r: RectF,
+            paint: Paint,
+            first: Boolean,
+            last: Boolean,
+            d: Float,
+        ) {
+            val uniform = surfaceRadius(first, last, d)
             if (uniform >= 0f) {
                 canvas.drawRoundRect(r, uniform, uniform, paint)
                 return
@@ -217,8 +235,8 @@ class Ui private constructor() {
         }
 
         /**
-         * 卡片极细内描边：与 [drawSurface] 共用同一路径，clip 后用两倍线宽描边，
-         * 只让内侧一半落在卡片里，不额外分配 Path/Paint/RectF。
+         * 卡片极细内描边：把描边路径内缩半个线宽后直接描边，
+         * 不再 save/clipPath/restore。统一圆角走 drawRoundRect，仅异形圆角用 Path。
          */
         @JvmStatic
         fun drawSurfaceStroke(
@@ -230,21 +248,40 @@ class Ui private constructor() {
             last: Boolean,
             alpha: Int = OUTLINE_CARD,
         ) {
-            val uniform = surfaceRadius(ctx, first, last)
-            surfacePath.reset()
-            if (uniform >= 0f) {
-                surfacePath.addRoundRect(r, uniform, uniform, Path.Direction.CW)
-            } else {
-                surfacePath.addRoundRect(r, surfaceRadii, Path.Direction.CW)
-            }
+            drawSurfaceStroke(ctx, canvas, r, color, first, last, unit(ctx), alpha)
+        }
+
+        @JvmStatic
+        fun drawSurfaceStroke(
+            ctx: Context,
+            canvas: Canvas,
+            r: RectF,
+            color: Int,
+            first: Boolean,
+            last: Boolean,
+            d: Float,
+            alpha: Int = OUTLINE_CARD,
+        ) {
+            val strokeWidth = maxOf(1f, 0.7f * d)
+            val half = strokeWidth / 2f
+            strokeRect.set(r.left + half, r.top + half, r.right - half, r.bottom - half)
+            if (strokeRect.right <= strokeRect.left || strokeRect.bottom <= strokeRect.top) return
             val p = surfaceStrokePaint
             p.style = Paint.Style.STROKE
             p.color = withAlpha(color, alpha)
-            p.strokeWidth = maxOf(1f, 0.7f * unit(ctx)) * 2f
-            canvas.save()
-            canvas.clipPath(surfacePath)
+            p.strokeWidth = strokeWidth
+            val uniform = surfaceRadius(first, last, d)
+            if (uniform >= 0f) {
+                val radius = maxOf(0f, uniform - half)
+                canvas.drawRoundRect(strokeRect, radius, radius, p)
+                return
+            }
+            for (index in surfaceRadii.indices) {
+                surfaceRadii[index] = maxOf(0f, surfaceRadii[index] - half)
+            }
+            surfacePath.reset()
+            surfacePath.addRoundRect(strokeRect, surfaceRadii, Path.Direction.CW)
             canvas.drawPath(surfacePath, p)
-            canvas.restore()
         }
 
         /**
@@ -279,21 +316,40 @@ class Ui private constructor() {
             bottomRadius: Float,
             alpha: Int = OUTLINE_CARD,
         ) {
-            val uniform = morphSurfaceRadius(topRadius, bottomRadius)
-            surfacePath.reset()
-            if (uniform >= 0f) {
-                surfacePath.addRoundRect(r, uniform, uniform, Path.Direction.CW)
-            } else {
-                surfacePath.addRoundRect(r, surfaceRadii, Path.Direction.CW)
-            }
+            drawSurfaceStrokeMorph(ctx, canvas, r, color, topRadius, bottomRadius, unit(ctx), alpha)
+        }
+
+        @JvmStatic
+        fun drawSurfaceStrokeMorph(
+            ctx: Context,
+            canvas: Canvas,
+            r: RectF,
+            color: Int,
+            topRadius: Float,
+            bottomRadius: Float,
+            d: Float,
+            alpha: Int = OUTLINE_CARD,
+        ) {
+            val strokeWidth = maxOf(1f, 0.7f * d)
+            val half = strokeWidth / 2f
+            strokeRect.set(r.left + half, r.top + half, r.right - half, r.bottom - half)
+            if (strokeRect.right <= strokeRect.left || strokeRect.bottom <= strokeRect.top) return
             val p = surfaceStrokePaint
             p.style = Paint.Style.STROKE
             p.color = withAlpha(color, alpha)
-            p.strokeWidth = maxOf(1f, 0.7f * unit(ctx)) * 2f
-            canvas.save()
-            canvas.clipPath(surfacePath)
+            p.strokeWidth = strokeWidth
+            val uniform = morphSurfaceRadius(topRadius, bottomRadius)
+            if (uniform >= 0f) {
+                val radius = maxOf(0f, uniform - half)
+                canvas.drawRoundRect(strokeRect, radius, radius, p)
+                return
+            }
+            for (index in surfaceRadii.indices) {
+                surfaceRadii[index] = maxOf(0f, surfaceRadii[index] - half)
+            }
+            surfacePath.reset()
+            surfacePath.addRoundRect(strokeRect, surfaceRadii, Path.Direction.CW)
             canvas.drawPath(surfacePath, p)
-            canvas.restore()
         }
 
         @JvmStatic
@@ -658,10 +714,22 @@ class Ui private constructor() {
             if (s.isEmpty() || maxWidth <= 0) return ""
             if (p!!.measureText(s) <= maxWidth) return s
             val e = "…"
-            if (p.measureText(e) > maxWidth) return ""
-            var n = s.length
-            while (n > 0 && p.measureText(s.substring(0, n) + e) > maxWidth) {
-                n = Character.offsetByCodePoints(s, n, -1)
+            val ellipsisWidth = p.measureText(e)
+            if (ellipsisWidth > maxWidth) return ""
+            val available = maxWidth - ellipsisWidth
+            // 二分查找可容纳的最大字符下标；循环内不截子串、不拼字符串。
+            var low = 0
+            var high = s.length
+            while (low < high) {
+                val mid = (low + high + 1) ushr 1
+                if (p.measureText(s, 0, mid) <= available) low = mid else high = mid - 1
+            }
+            var n = low
+            // 不把代理对从中间截断，否则会出现乱码/替代字符。
+            if (n in 1 until s.length &&
+                Character.isLowSurrogate(s[n]) && Character.isHighSurrogate(s[n - 1])
+            ) {
+                n--
             }
             return if (n <= 0) e else s.substring(0, n) + e
         }

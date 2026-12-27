@@ -477,7 +477,7 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
             interpolator = M3eMotion.EMPHASIZED_INTERPOLATOR
             addUpdateListener {
                 expandProgress = it.animatedValue as Float
-                invalidate()
+                postInvalidateOnAnimation()
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
