@@ -46,6 +46,15 @@ internal object UiCard {
             innerRadius = Ui.R_INNER,
             groupGap = 6f,
         ),
+        /** 阅读记录等「左侧信息 + 右侧进度环」横排主卡，不套用统计页大仪表盘高度。 */
+        COMPACT_HERO(
+            minHeight = 96f,
+            padH = 13f,
+            padV = 8f,
+            outerRadius = Ui.R_MEDIUM,
+            innerRadius = Ui.R_INNER,
+            groupGap = 6f,
+        ),
     }
 
     /** 统一绘制卡片填充与极细内描边；first/last 决定外/内圆角，expandT 驱动态底部圆角。 */
@@ -116,4 +125,10 @@ internal object UiCard {
     /** 统一守住最小高度底线，返回像素高度。 */
     fun cardHeight(desiredHeightDp: Float, d: Float, style: Style = Style.REGULAR): Float =
         maxOf(desiredHeightDp, style.minHeight) * d
+
+    /**
+     * 页面卡片的统一横向外边距。不要用它代替按单行 Y 区间计算的圆屏弦长内缩；
+     * 尤其不能把整屏 viewport 范围传给圆屏的 bandInset。
+     */
+    fun screenSideInset(d: Float): Float = Style.REGULAR.padH * d
 }

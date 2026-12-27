@@ -119,12 +119,7 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
                 namePaint,
             )
         } else {
-            val inset = maxOf(
-                13 * unit,
-                LibraryGeometry.bandInset(
-                    width, height, listTop, listBottom, listTop, listBottom, unit,
-                ),
-            )
+            val inset = UiCard.screenSideInset(unit)
             rows.forEachIndexed { index, device ->
                 val top = listTop + index * rowHeight - scroll
                 if (top > listBottom || top + rowHeight < listTop) return@forEachIndexed

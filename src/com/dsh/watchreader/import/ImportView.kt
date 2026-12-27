@@ -7,7 +7,6 @@ import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.ui.Haptics
-import com.dsh.watchreader.ui.library.LibraryGeometry
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
@@ -134,13 +133,7 @@ internal class ImportView(host: ScreenHost, private val back: Screen?) : Screen(
         folderRect.set(pad, 58 * unit, w - pad, 92 * unit)
         fileRect.set(pad, 98 * unit, w - pad, 132 * unit)
         otherRect.set(pad, 138 * unit, w - pad, 172 * unit)
-        val statusInset = maxOf(
-            pad,
-            LibraryGeometry.bandInset(
-                w.toInt(), h.toInt(), 178 * unit, 210 * unit,
-                178 * unit, 210 * unit, unit,
-            ),
-        )
+        val statusInset = maxOf(pad, UiCard.screenSideInset(unit))
         statusRect.set(
             statusInset, 178 * unit, w - statusInset,
             178 * unit + UiCard.Style.REGULAR.minHeight * unit,

@@ -7,7 +7,6 @@ import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.ui.Haptics
-import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.ui.reader.ReaderView
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -205,12 +204,7 @@ internal class UploadView(host: ScreenHost, private val back: Screen?) : Screen(
 
         val infoTop = cardRect.bottom + 8 * unit
         val infoBottom = infoTop + UiCard.Style.REGULAR.minHeight * unit
-        val band = maxOf(
-            cardRect.left + 10 * unit,
-            LibraryGeometry.bandInset(
-                width, height, infoTop, infoBottom, infoTop, infoBottom, unit,
-            ),
-        )
+        val band = maxOf(cardRect.left + 10 * unit, UiCard.screenSideInset(unit))
         val infoLeft = band
         val infoRight = width - band
         val infoWidth = infoRight - infoLeft - 12 * unit

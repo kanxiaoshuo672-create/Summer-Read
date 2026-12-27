@@ -24,7 +24,6 @@ import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.imports.TransferHubView
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.ui.UiCard
-import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -116,9 +115,7 @@ internal class BtTransferView(host: ScreenHost) : Screen(host) {
         unit = minOf(Ui.unit(context), h / 250f)
         val pad = maxOf(
             24 * unit,
-            LibraryGeometry.bandInset(
-                w.toInt(), h.toInt(), 30 * unit, 66 * unit, 30 * unit, 66 * unit, unit,
-            ),
+            UiCard.screenSideInset(unit),
         )
         cardRect.set(pad, 30 * unit, w - pad, 30 * unit + UiCard.Style.REGULAR.minHeight * unit)
         connectRect.set(pad, 82 * unit, w / 2f - 3 * unit, 110 * unit)

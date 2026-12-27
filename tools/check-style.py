@@ -27,6 +27,12 @@ DUPLICATE_MIN_LINES = 20
 DUPLICATE_MIN_COMPLEXITY = 8
 # 卡片底层原语只能由 Ui 自身与 UiCard 调用，页面统一走 UiCard。
 SURFACE_CALL = re.compile(r"\bUi\s*\.\s*drawSurface(?:Stroke|Morph|StrokeMorph)?\b")
+# 页面不得把整屏范围同时作为 bandInset 的列表范围与当前行范围，否则卡片会被压窄。
+BAND_INSET_FULL_RANGE = re.compile(
+    r"bandInset\s*\(\s*[^,]+,\s*[^,]+,\s*([A-Za-z_]\w*)\s*,\s*([A-Za-z_]\w*)"
+    r"\s*,\s*\1\s*,\s*\2\b",
+    re.DOTALL,
+)
 SURFACE_ALLOWED = {
     "src/com/dsh/watchreader/Ui.kt",
     "src/com/dsh/watchreader/ui/UiCard.kt",
@@ -213,6 +219,8 @@ def main() -> int:
         clean = strip_noise(text)
         if rel not in SURFACE_ALLOWED and SURFACE_CALL.search(clean):
             violations.append(f"[surface-call] {rel}: 请改用 UiCard，不得直接调用 Ui.drawSurface*")
+        if BAND_INSET_FULL_RANGE.search(clean):
+            violations.append(f"[band-inset] {rel}: 不得把整屏范围同时传为 bandInset 的列表范围和行范围")
         clean_lines = clean.splitlines()
         for name, start, end, length, depth, complexity in function_blocks(path):
             key = f"{rel}::{name}"
@@ -232,8 +240,11 @@ def main() -> int:
             rel = path.relative_to(ROOT).as_posix()
             if rel in SURFACE_ALLOWED:
                 continue
-            if SURFACE_CALL.search(strip_noise(path.read_text(encoding="utf-8", errors="ignore"))):
+            clean = strip_noise(path.read_text(encoding="utf-8", errors="ignore"))
+            if SURFACE_CALL.search(clean):
                 violations.append(f"[surface-call] {rel}: 请改用 UiCard，不得直接调用 Ui.drawSurface*")
+            if BAND_INSET_FULL_RANGE.search(clean):
+                violations.append(f"[band-inset] {rel}: 不得把整屏范围同时传为 bandInset 的列表范围和行范围")
 
     for keys in bodies.values():
         if len(keys) < 2:

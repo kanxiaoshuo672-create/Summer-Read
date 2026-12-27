@@ -106,12 +106,7 @@ internal class BtFilePickerView(host: ScreenHost) : Screen(host) {
             namePaint.color = palette[Ui.C_ON_SURFACE_VARIANT]
             canvas.drawText("书架里没有 TXT / EPUB", (width - namePaint.measureText("书架里没有 TXT / EPUB")) / 2f, listTop + 44 * unit, namePaint)
         }
-        val inset = maxOf(
-            13 * unit,
-            LibraryGeometry.bandInset(
-                width, height, listTop, listBottom, listTop, listBottom, unit,
-            ),
-        )
+        val inset = UiCard.screenSideInset(unit)
         rows.forEachIndexed { index, file ->
             val top = listTop + index * rowHeight - scroll
             if (top > listBottom || top + rowHeight < listTop) return@forEachIndexed

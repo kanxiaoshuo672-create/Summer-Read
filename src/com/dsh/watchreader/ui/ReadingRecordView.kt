@@ -4,7 +4,6 @@ import com.dsh.watchreader.viewmodel.model
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
-import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.data.ReadingDuration
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -100,7 +99,7 @@ internal open class ReadingRecordView(
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
-        viewportTop = 30 * Ui.unit(context)
+        viewportTop = 36 * Ui.unit(context)
         viewportBottom = h - 7 * Ui.unit(context)
         rebuild()
     }
@@ -109,19 +108,16 @@ internal open class ReadingRecordView(
         if (width <= 0) return
         val d = Ui.unit(context)
         val state = model.state.value
-        val left = maxOf(
-            16 * d,
-            LibraryGeometry.bandInset(
-                width, height, viewportTop, viewportBottom, viewportTop, viewportBottom, d,
-            ),
-        )
+        val left = UiCard.screenSideInset(d)
         val right = width - left
-        var y = 0f
-        val heroHeight = UiCard.Style.HERO.minHeight * d
+        // 圆屏顶部标题下方留出呼吸间隙，禁止再对整屏 viewport 求 bandInset。
+        var y = 2 * d
+        val heroHeight = UiCard.Style.COMPACT_HERO.minHeight * d
         hero.set(left, y, right, y + heroHeight)
         y += heroHeight + 8 * d
-        metrics.set(left, y, right, y + 48 * d)
-        y += 56 * d
+        val metricsHeight = UiCard.cardHeight(56f, d, UiCard.Style.REGULAR)
+        metrics.set(left, y, right, y + metricsHeight)
+        y += metricsHeight + 8 * d
 
         section1Y = y + 11 * d
         y += 21 * d
@@ -216,16 +212,17 @@ internal open class ReadingRecordView(
         card.color = colors[Ui.C_PRIMARY_CONTAINER]
         UiCard.draw(
             context, canvas, r, card, colors[Ui.C_OUTLINE], d,
-            style = UiCard.Style.HERO,
+            style = UiCard.Style.COMPACT_HERO,
         )
 
         val ringRadius = 21 * d
         val cx = r.right - 31 * d
-        // 卡高跟随 HERO 最小高度时，内容按原 88dp 构图垂直居中。
+        // 卡高跟随 COMPACT_HERO 最小高度时，内容按原 88dp 构图垂直居中。
         val y0 = r.top + (r.height() - 88 * d) / 2f
         val cy = y0 + 37 * d
         val textLeft = r.left + 14 * d
         val textRight = cx - ringRadius - 6 * d
+        val textSpan = (textRight - textLeft).coerceAtLeast(1f)
 
         heroMeta.color = Ui.withAlpha(colors[Ui.C_ON_PRIMARY_CONTAINER], 200)
         val meta = if (state.group) {
@@ -233,19 +230,27 @@ internal open class ReadingRecordView(
         } else {
             lastReadLabel(state.lastRead)
         }
-        canvas.drawText(Ui.ellipsis(heroMeta, meta, textRight - textLeft), textLeft, y0 + 17 * d, heroMeta)
+        canvas.drawText(Ui.ellipsis(heroMeta, meta, textSpan), textLeft, y0 + 17 * d, heroMeta)
 
         heroTitle.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
         heroTitle.textSize = Ui.sp(context, 16.5f)
         canvas.drawText(
-            Ui.ellipsis(heroTitle, state.title, textRight - textLeft),
+            Ui.ellipsis(heroTitle, state.title, textSpan),
             textLeft, y0 + 35 * d, heroTitle,
         )
 
         heroDuration.color = colors[Ui.C_ON_PRIMARY_CONTAINER]
-        heroDuration.textSize = Ui.sp(context, 21f)
         val duration = ReadingDuration.short(state.totalSeconds)
-        canvas.drawText(duration, textLeft, y0 + 60 * d, heroDuration)
+        var durationSize = 21f
+        heroDuration.textSize = Ui.sp(context, durationSize)
+        while (durationSize > 12f && heroDuration.measureText(duration) > textSpan) {
+            durationSize -= 0.5f
+            heroDuration.textSize = Ui.sp(context, durationSize)
+        }
+        canvas.drawText(
+            Ui.ellipsis(heroDuration, duration, textSpan),
+            textLeft, y0 + 60 * d, heroDuration,
+        )
 
         heroMeta.textSize = Ui.sp(context, 10f)
         heroMeta.color = Ui.withAlpha(colors[Ui.C_ON_PRIMARY_CONTAINER], 210)
@@ -261,7 +266,7 @@ internal open class ReadingRecordView(
             }
         }
         canvas.drawText(
-            Ui.ellipsis(heroMeta, detail, textRight - textLeft),
+            Ui.ellipsis(heroMeta, detail, textSpan),
             textLeft, y0 + 78 * d, heroMeta,
         )
 
@@ -299,29 +304,39 @@ internal open class ReadingRecordView(
             state.speed?.toString() ?: "—",
         )
         val inner = 8 * d
-        val column = (r.width() - inner * 2) / 3f
+        val column = ((r.width() - inner * 2) / 3f).coerceAtLeast(1f)
+        val labelWidth = (column - 4 * d).coerceAtLeast(1f)
+        val valueWidth = (column - 6 * d).coerceAtLeast(1f)
         for (index in labels.indices) {
             val cx = r.left + inner + column * (index + 0.5f)
             metricLabel.color = colors[Ui.C_ON_SURFACE_VARIANT]
             metricLabel.textSize = Ui.sp(context, 10f)
-            canvas.drawText(labels[index], cx - metricLabel.measureText(labels[index]) / 2f, r.top + 15 * d, metricLabel)
+            val labelShown = Ui.ellipsis(metricLabel, labels[index], labelWidth)
+            canvas.drawText(
+                labelShown, cx - metricLabel.measureText(labelShown) / 2f,
+                r.top + 18 * d, metricLabel,
+            )
 
             var size = 15f
             metricValue.textSize = Ui.sp(context, size)
-            while (size > 10f && metricValue.measureText(values[index]) > column - 6 * d) {
+            while (size > 10f && metricValue.measureText(values[index]) > valueWidth) {
                 size -= 0.5f
                 metricValue.textSize = Ui.sp(context, size)
             }
             metricValue.color = if (index == 0) colors[Ui.C_PRIMARY] else colors[Ui.C_ON_SURFACE]
+            val valueShown = Ui.ellipsis(metricValue, values[index], valueWidth)
             canvas.drawText(
-                values[index], cx - metricValue.measureText(values[index]) / 2f,
-                r.top + 34 * d, metricValue,
+                valueShown, cx - metricValue.measureText(valueShown) / 2f,
+                r.top + 37 * d, metricValue,
             )
             if (index == 2) {
                 metricLabel.color = colors[Ui.C_ON_SURFACE_VARIANT]
                 metricLabel.textSize = Ui.sp(context, 10f)
-                val unit = "估算字/分"
-                canvas.drawText(unit, cx - metricLabel.measureText(unit) / 2f, r.top + 44 * d, metricLabel)
+                val unit = Ui.ellipsis(metricLabel, "估算字/分", labelWidth)
+                canvas.drawText(
+                    unit, cx - metricLabel.measureText(unit) / 2f,
+                    r.top + 50 * d, metricLabel,
+                )
             }
             if (index > 0) {
                 divider.color = Ui.withAlpha(colors[Ui.C_OUTLINE], Ui.OUTLINE_DIVIDER)
@@ -337,14 +352,8 @@ internal open class ReadingRecordView(
         section.textSize = Ui.sp(context, 11.5f)
         hint.color = colors[Ui.C_ON_SURFACE_VARIANT]
         hint.textSize = Ui.sp(context, 10f)
-        val band = maxOf(
-            24 * d,
-            LibraryGeometry.bandInset(
-                width, height, viewportTop, viewportBottom, viewportTop, viewportBottom, d,
-            ),
-        )
-        val left = band
-        val right = width - band
+        val left = UiCard.screenSideInset(d)
+        val right = width - left
         val gap = 8 * d
         val span = (right - left).coerceAtLeast(1f)
         val infoShown = Ui.ellipsis(hint, info, (span * .45f).coerceAtLeast(1f))

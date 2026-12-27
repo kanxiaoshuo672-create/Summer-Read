@@ -20,7 +20,6 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.ui.UiCard
-import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
 import kotlin.math.abs
 
@@ -87,9 +86,7 @@ internal class BtTasksView(host: ScreenHost) : Screen(host) {
         val pad = maxOf(
             w * .10f,
             22 * unit,
-            LibraryGeometry.bandInset(
-                w.toInt(), h.toInt(), listTop, listBottom, listTop, listBottom, unit,
-            ),
+            UiCard.screenSideInset(unit),
         )
         cardLeft = pad
         cardRight = w - pad
