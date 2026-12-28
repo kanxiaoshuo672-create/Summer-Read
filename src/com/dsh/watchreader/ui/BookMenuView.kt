@@ -41,6 +41,7 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
     private var titleY = 0f
     private var fileY = 0f
     private var metaY = 0f
+    private var infoTextInset = 0f
     private var scroll = 0f
     private var contentBottom = 0f
     private var downX = 0f
@@ -94,8 +95,14 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         head.textSize = Ui.sp(context, Ui.T_TITLE)
         text.textSize = 13 * d
         small.textSize = 10.5f * d
-        val pad = Math.max(26 * d, Ui.roundScreenInset(width.toFloat(), height.toFloat(), listTop, 4 * d))
-        val textWidth = Math.max(1, (width - 2 * pad - 24 * d).toInt())
+        val side = UiCard.screenSideInset(d)
+        val buttonHeight = UiCard.Style.REGULAR.minHeight * d
+        val buttonStep = buttonHeight + 8 * d
+        infoTextInset = Math.max(
+            side + 12 * d,
+            Ui.roundScreenInset(width.toFloat(), height.toFloat(), listTop, 4 * d),
+        )
+        val textWidth = Math.max(1, (width - 2 * infoTextInset).toInt())
         val title = wrap(fullTitle, text, textWidth)
         titleLayout = title
         val filename = wrap(name, text, textWidth)
@@ -103,17 +110,17 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         titleY = listTop + 32 * d
         fileY = titleY + title.height + 32 * d
         metaY = fileY + filename.height + 24 * d
-        info.set(pad, listTop, width - pad, metaY + 14 * d)
+        info.set(side, listTop, width - side, metaY + 14 * d)
         var y = info.bottom + 10 * d
-        openButton.set(pad, y, width - pad, y + 48 * d)
-        y += 56 * d
-        collectionButton.set(pad, y, width - pad, y + 48 * d)
-        y += 56 * d
-        pinButton.set(pad, y, width - pad, y + 48 * d)
-        y += 56 * d
-        backButton.set(pad, y, width - pad, y + 48 * d)
-        y += 56 * d
-        deleteButton.set(pad, y, width - pad, y + 48 * d)
+        openButton.set(side, y, width - side, y + buttonHeight)
+        y += buttonStep
+        collectionButton.set(side, y, width - side, y + buttonHeight)
+        y += buttonStep
+        pinButton.set(side, y, width - side, y + buttonHeight)
+        y += buttonStep
+        backButton.set(side, y, width - side, y + buttonHeight)
+        y += buttonStep
+        deleteButton.set(side, y, width - side, y + buttonHeight)
         contentBottom = deleteButton.bottom + 8 * d
         scroll = Math.min(scroll, maxScroll())
     }
@@ -146,7 +153,7 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         UiCard.draw(context, c, info, paint, t[Ui.C_OUTLINE], d)
         c.save()
         Ui.clipSurface(context, c, info, first = true, last = true)
-        val x = info.left + 12 * d
+        val x = if (infoTextInset > 0f) infoTextInset else info.left + 12 * d
         c.drawText(titleLabel, x, titleY - 10 * d, small)
         drawLayout(c, title, x, titleY)
         fileLayout?.let { file ->
@@ -165,7 +172,7 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         }
         if (state.seconds > 0) meta.append(" · 已读 ").append(ReadingDuration.duration(state.seconds))
         state.collectionName?.let { meta.append(" · 合集「").append(it).append("」") }
-        c.drawText(Ui.ellipsis(small, meta, info.width() - 24 * d), x, metaY, small)
+        c.drawText(Ui.ellipsis(small, meta, width - 2 * x), x, metaY, small)
         c.restore()
         drawButton(c, openButton, "打开阅读", t[Ui.C_PRIMARY], t[Ui.C_ON_PRIMARY])
         drawButton(

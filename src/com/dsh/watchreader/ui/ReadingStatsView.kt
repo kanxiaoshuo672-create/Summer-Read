@@ -709,8 +709,8 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
     private fun chartRight(w: Float, d: Float): Float = w - cardPad - ReadingStatsGeometry.CHART_PAD * d
 
     /**
-     * 合集头单击立即展开/收起，不再等待双击窗口；单本与分卷单击延后到双击
-     * 窗口结束再执行，第二次点按会改为进入详细记录，不会先开书再进详情。
+     * 书籍卡片（单本、合集头与分卷）统一走双击窗口：单击延后到窗口结束再执行
+     * （合集展开/收起，单本/分卷打开阅读），双击直接进入详细阅读记录。
      */
     private fun handleTap(screenX: Float, screenY: Float) {
         val d = Ui.unit(context)
@@ -726,14 +726,6 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
             return
         }
         val entry = entryAt(screenY) ?: return
-        if (entry.child == null && entry.row.isGroup) {
-            cancelPendingTap()
-            lastTapKey = null
-            lastTapAt = 0L
-            Haptics.tick(context)
-            toggleGroup(entry.row.key)
-            return
-        }
         val key = entryKey(entry)
         val now = SystemClock.uptimeMillis()
         if (key == lastTapKey && now - lastTapAt <= DOUBLE_TAP_MS) {
