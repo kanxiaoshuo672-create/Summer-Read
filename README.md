@@ -8,6 +8,16 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 当前源码版本：手表端 **9.6.7**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
+## Fork 与设备适配
+
+Summer Read 主要以 OPPO Watch X2 作为开发和真机测试基准。
+
+如果你希望将项目适配到其他 Android 手表，可以 Fork 本仓库并根据目标设备自行修改。
+
+不同设备可能存在屏幕、Android 系统、蓝牙协议栈及硬件交互方面的差异。第三方 Fork 的设备适配、测试、发布与后续维护由 Fork 开发者自行负责。
+
+详细说明请参阅：[Fork 开发与设备适配指南](docs/FORK_DEVELOPMENT_GUIDE.md)。
+
 ## 文档导航
 
 | 文档 | 内容 |
@@ -20,6 +30,7 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 | [架构总览](docs/architecture/overview.md) | 运行模块、阅读引擎、持久化和数据流 |
 | [模块依赖](docs/architecture/module-dependencies.md) | Gradle 模块、源码分层和实际依赖约束 |
 | [安全模型](docs/security/security-model.md) | 本地数据、蓝牙身份与加密、HTTPS、备份加密和隐私 |
+| [Fork 与设备适配](docs/FORK_DEVELOPMENT_GUIDE.md) | 开发基准、源码修改入口、屏幕/系统/蓝牙适配和独立发布责任 |
 | [构建指南](docs/development/build-guide.md) | JDK/SDK、Gradle 命令、签名、输出和 Windows 说明 |
 | [测试指南](docs/development/testing-guide.md) | Host、AndroidTest、静态检查和设备验收边界 |
 | [第三方依赖与许可证](docs/third-party-licenses.md) | 运行时、测试和构建依赖及许可证归属 |
