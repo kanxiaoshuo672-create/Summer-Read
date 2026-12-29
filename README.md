@@ -8,16 +8,6 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 当前源码版本：手表端 **9.6.7**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
-## Fork 与设备适配
-
-Summer Read 主要以 OPPO Watch X2 作为开发和真机测试基准。
-
-如果你希望将项目适配到其他 Android 手表，可以 Fork 本仓库并根据目标设备自行修改。
-
-不同设备可能存在屏幕、Android 系统、蓝牙协议栈及硬件交互方面的差异。第三方 Fork 的设备适配、测试、发布与后续维护由 Fork 开发者自行负责。
-
-详细说明请参阅：[Fork 开发与设备适配指南](docs/FORK_DEVELOPMENT_GUIDE.md)。
-
 ## 文档导航
 
 | 文档 | 内容 |
@@ -209,6 +199,16 @@ Summer Link（手机端，phone/） ─┼──> btcore（共享蓝牙库）
 ```
 
 架构、模块依赖、阅读引擎、蓝牙协议和备份机制分别见[架构总览](docs/architecture/overview.md)、[模块依赖](docs/architecture/module-dependencies.md)、[阅读引擎与格式边界](docs/architecture/reading-engine.md)、[安全模型](docs/security/security-model.md)和[备份与恢复指南](docs/user-guide/backup-guide.md)。蓝牙协议帧和消息定义的参考文档保留在 [docs/bt/protocol.md](docs/bt/protocol.md)。
+
+## Fork 与设备适配
+
+Summer Read 主要以 OPPO Watch X2 作为开发和真机测试基准。
+
+如果你希望将项目适配到其他 Android 手表，可以 Fork 本仓库并根据目标设备自行修改。
+
+不同设备可能存在屏幕、Android 系统、蓝牙协议栈及硬件交互方面的差异。第三方 Fork 的设备适配、测试、发布与后续维护由 Fork 开发者自行负责。
+
+详细说明请参阅：[Fork 开发与设备适配指南](docs/FORK_DEVELOPMENT_GUIDE.md)。
 
 ## 构建方法
 
