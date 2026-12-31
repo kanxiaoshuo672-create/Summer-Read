@@ -93,6 +93,7 @@ internal open class TocView(
     private var idleTapPointer = -1
     private var idleTapX = 0f
     private var idleTapY = 0f
+    private var idleTapDownTime = 0L
 
     private val scrubState = ChapterScrubState(entries.size, highlight)
     private val scrubOverlay = ChapterScrubOverlay(context, scrubState)
@@ -286,7 +287,9 @@ internal open class TocView(
                         idleTapPointer = pointer
                         idleTapX = e.x
                         idleTapY = e.y
+                        idleTapDownTime = SystemClock.uptimeMillis()
                     } else {
+                        scrubState.clearCenterTap()
                         val side = ChapterScrubGeometry.sideAt(m, e.x, e.y)
                         if (side != ChapterScrubGeometry.SIDE_NONE) {
                             idleTrack = Press(pointer, side, e.x, e.y)
@@ -329,7 +332,7 @@ internal open class TocView(
                     }
                 }
                 if (idleTapPointer >= 0 &&
-                    dist(e.x - idleTapX, e.y - idleTapY) > Ui.dp(context, 8f)
+                    dist(e.x - idleTapX, e.y - idleTapY) > Ui.dp(context, scrubState.config.tapSlopDp)
                 ) {
                     idleTapPointer = -1
                 }
@@ -376,11 +379,12 @@ internal open class TocView(
         val m = metrics()
         if (scrubState.phase != ChapterScrubPhase.LIST) {
             if (scrubState.phase == ChapterScrubPhase.IDLE) {
-                if (idleTapPointer >= 0 && centerHit(e.x, e.y) &&
-                    dist(e.x - idleTapX, e.y - idleTapY) <= Ui.dp(context, 8f)
+                val tapSlop = Ui.dp(context, scrubState.config.tapSlopDp)
+                if (idleTapPointer == e.getPointerId(0) && centerHit(e.x, e.y) &&
+                    dist(e.x - idleTapX, e.y - idleTapY) <= tapSlop
                 ) {
                     val committed = scrubState.centerTap(
-                        SystemClock.uptimeMillis(), e.x, e.y, Ui.dp(context, 8f),
+                        SystemClock.uptimeMillis(), e.x, e.y, tapSlop, idleTapDownTime,
                     )
                     if (committed) {
                         Haptics.success(context)

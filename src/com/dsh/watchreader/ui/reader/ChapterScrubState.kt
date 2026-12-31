@@ -22,8 +22,8 @@ internal data class ChapterScrubConfig(
     val armEnterRadius: Float = 0.42f,
     val armExitRadius: Float = 0.48f,
     /** IDLE 中心双击窗口与单次点击允许位移（dp）。 */
-    val doubleTapMs: Long = 300L,
-    val tapSlopDp: Float = 8f,
+    val doubleTapMs: Long = 450L,
+    val tapSlopDp: Float = 12f,
     /** 慢/中/快三档的局部角度步进：每移动多少度跨一个目录项。 */
     val slowDegPerItem: Float = 1.0f,
     val mediumDegPerItem: Float = 0.4f,
@@ -223,10 +223,11 @@ internal class ChapterScrubState(
      * IDLE 中心双击。坐标是相对该次按下/抬起的屏幕位置；两次点击位移都必须
      * 不超过 [slop]。返回 true 表示已进入 COMMITTING。
      */
-    fun centerTap(nowMs: Long, x: Float, y: Float, slop: Float): Boolean {
+    fun centerTap(nowMs: Long, x: Float, y: Float, slop: Float, downMs: Long = nowMs): Boolean {
         if (phase != ChapterScrubPhase.IDLE) return false
         if (firstTapTime >= 0L) {
-            val elapsed = nowMs - firstTapTime
+            // 用第二次按下时刻与第一次按下时刻比较；第二次抬手慢一点不会白白超时。
+            val elapsed = downMs - firstTapTime
             if (elapsed in 0..config.doubleTapMs &&
                 abs(x - firstTapX) <= slop && abs(y - firstTapY) <= slop
             ) {
@@ -235,10 +236,15 @@ internal class ChapterScrubState(
                 return true
             }
         }
-        firstTapTime = nowMs
+        firstTapTime = downMs
         firstTapX = x
         firstTapY = y
         return false
+    }
+
+    /** 中心区外开始的新手势应让上一颗未完成的第一击失效。 */
+    fun clearCenterTap() {
+        firstTapTime = -1L
     }
 
     /**

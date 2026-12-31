@@ -40,6 +40,8 @@ internal class ReadingViewModel(
     private val session: ReaderSessionCoordinator,
     /** 书签预览：不写阅读位置，也不更新最近阅读记录。 */
     private val readOnlyProgress: Boolean = false,
+    /** 可注入的时间源，便于验证 Origin 的无操作过期边界。 */
+    private val nowMs: () -> Long = { System.currentTimeMillis() },
 ) : ViewModel(), ReadingSessionCheckpoint, BookSearchSource {
     data class State(val chapter: Int, val offset: Int, val auto: Boolean = false)
 
@@ -57,6 +59,7 @@ internal class ReadingViewModel(
     val preferences get() = settings.current
     private var search: SearchHighlight? = null
     private var origin = if (initialChapter >= 0) savedDisplay else null
+    private var originAtMs = if (initialChapter >= 0) nowMs() else 0L
     private var jumpPending = initialChapter >= 0
 
     fun onLayoutPositioned(offset: Int) {
@@ -355,10 +358,25 @@ internal class ReadingViewModel(
     }
 
     fun bookmarkCount() = bookmarks.bookmarks(name).size
-    fun hasOrigin() = origin != null
+    fun hasOrigin(): Boolean {
+        pruneExpiredOrigin()
+        return origin != null
+    }
+
+    private fun pruneExpiredOrigin() {
+        if (origin == null) return
+        if (nowMs() - originAtMs >= ORIGIN_TTL_MS) {
+            origin = null
+            originAtMs = 0L
+        }
+    }
 
     private fun rememberOrigin() {
-        if (origin == null) origin = current.chapter to current.offset
+        pruneExpiredOrigin()
+        if (origin == null) {
+            origin = current.chapter to current.offset
+            originAtMs = nowMs()
+        }
     }
 
     /**
@@ -384,6 +402,7 @@ internal class ReadingViewModel(
     fun remapForLimit(offset: Int, oldLimit: Int, newLimit: Int): Int {
         val stored = book.toCanonicalPosition(current.chapter, offset, oldLimit)
         val target = book.toDisplayPosition(stored.first, stored.second, newLimit)
+        pruneExpiredOrigin()
         origin?.let { (chapter, currentOffset) ->
             val canonical = book.toCanonicalPosition(chapter, currentOffset, oldLimit)
             origin = book.toDisplayPosition(canonical.first, canonical.second, newLimit)
@@ -400,10 +419,12 @@ internal class ReadingViewModel(
     }
 
     fun restoreOrigin(): Int {
-        val (chapter, offset) = checkNotNull(origin)
+        pruneExpiredOrigin()
+        val entry = origin ?: return current.offset
         origin = null
-        selectChapter(chapter)
-        return offset
+        originAtMs = 0L
+        selectChapter(entry.first)
+        return entry.second
     }
 
     fun highlightSearch(chapter: Int, offset: Int, length: Int) {
@@ -448,5 +469,7 @@ internal class ReadingViewModel(
         const val TAG = "Reading"
         // 会话中途只需防丢，30 秒一次 commit 对表盘闪存和电量都太密；退出时仍会同步结算。
         const val SESSION_CHECKPOINT_MS = 60_000L
+        /** 返回原位只保留两分钟；期间没有返回就让它自然失效。 */
+        const val ORIGIN_TTL_MS = 2 * 60 * 1000L
     }
 }

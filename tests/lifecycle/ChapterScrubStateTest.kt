@@ -114,8 +114,18 @@ class ChapterScrubStateTest {
         slow.beginScrub(0f, ChapterScrubGeometry.SIDE_RIGHT, 1_000L)
         slow.release()
         assertFalse(slow.centerTap(6_000L, 50f, 50f, 16f))
-        assertFalse(slow.centerTap(6_301L, 50f, 50f, 16f))
+        assertFalse(slow.centerTap(6_451L, 50f, 50f, 16f))
         assertEquals(ChapterScrubPhase.IDLE, slow.phase)
+    }
+
+    @Test
+    fun idleCenterDoubleTapUsesSecondPressDownTime() {
+        val state = state()
+        state.beginScrub(0f, ChapterScrubGeometry.SIDE_RIGHT, 1_000L)
+        state.release()
+        assertFalse(state.centerTap(5_000L, 100f, 100f, 16f, 5_000L))
+        assertTrue(state.centerTap(5_600L, 100f, 100f, 16f, 5_300L))
+        assertEquals(ChapterScrubPhase.COMMITTING, state.phase)
     }
 
     @Test
