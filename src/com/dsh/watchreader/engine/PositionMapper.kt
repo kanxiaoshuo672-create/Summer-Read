@@ -10,7 +10,9 @@ package com.dsh.watchreader.engine
  * - 偏移只统计“可见正文”：TXT 为去掉行首行尾空白后的 Block 文本长度，
  *   EPUB 为 Block 文本（含空白折叠后的空白）长度；图片、分隔线、导航块不占偏移。
  * - 章内进度是 [0,1] 的比例，整书进度按章权重累计；读者持久化仍然只保存
- *   (chapter, offset, percent)，不新增字段，旧数据可直接读取。
+ *   (chapter, offset, percent)，旧数据可直接读取。
+ * - 统一定位信息是可选的额外位置描述。它恢复成功后仍必须落到上面的
+ *   canonical (chapter, offset)，不改变 UTF-16 或“只计可见正文”的约定。
  *
  * 这里集中处理 clamp、零章节和 Long 溢出，避免 TxtBook/EpubBook 各写一份
  * 略有差异的百分比公式。
