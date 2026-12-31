@@ -28,9 +28,8 @@ final class ReaderChromeRenderer {
     private final PathMeasure arcMeasure = new PathMeasure();
     private final TextPaint arcPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
     private final RectF pillRect = new RectF();
-    /** 目录快滑撤销胶囊：与自动滚屏胶囊、合集「下一本」按钮各自独立。 */
+    /** 目录快滑撤销胶囊：原位复用自动滚屏胶囊槽位，并与合集「下一本」按钮避让。 */
     private final RectF originRect = new RectF();
-    private final RectF originCandidate = new RectF();
     private final Paint originBg = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint originOutline = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint originText = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -70,7 +69,9 @@ final class ReaderChromeRenderer {
     private int originHeightPx;
     private int originPadBottom;
     private float originUnit = -1f;
-    private float originPillTop = -1f;
+    private float originPillCenterY = -1f;
+    private float originPillWidth = -1f;
+    private float originPillHeight = -1f;
     private float originNextTop = -1f;
     private float originNextBottom = -1f;
     private boolean originNextShown;
@@ -181,14 +182,20 @@ final class ReaderChromeRenderer {
         small.setTextSize(10.5f * unit);
     }
 
-    void drawPill(Canvas canvas, int[] colors, float unit, boolean auto, int speed,
-                  int width, int height, int padBottom, TextPaint small, Paint panelPaint) {
+    /** 只刷新自动滚屏胶囊几何；返回原位覆盖时用它保持 pillRect 槽位，不画底层像素。 */
+    void layoutPill(boolean auto, int speed, int width, int height, int padBottom,
+                    float unit, TextPaint small) {
         boolean stateChanged = pillBuilt && pillAuto != auto;
         if (!pillBuilt || pillAuto != auto || pillSpeed != speed || pillWidthPx != width
                 || pillHeightPx != height || pillPadBottom != padBottom || pillUnit != unit) {
             buildPill(auto, speed, width, height, padBottom, unit, small);
         }
         if (stateChanged) pillTransitionStart = SystemClock.uptimeMillis();
+    }
+
+    void drawPill(Canvas canvas, int[] colors, float unit, boolean auto, int speed,
+                  int width, int height, int padBottom, TextPaint small, Paint panelPaint) {
+        layoutPill(auto, speed, width, height, padBottom, unit, small);
         if (auto) {
             panelPaint.setColor(colors[Ui.C_PRIMARY_CONTAINER]);
             small.setColor(colors[Ui.C_ON_PRIMARY_CONTAINER]);
@@ -255,16 +262,16 @@ final class ReaderChromeRenderer {
     }
 
     /**
-     * 返回原位胶囊：优先放在自动滚屏胶囊上方，独立矩形与命中区。
+     * 返回原位胶囊：3.5s 内原位覆盖自动滚屏胶囊，共用同一中心与槽位。
      *
-     * 当前尺寸下若会碰到「下一本」按钮或圆屏边界，就不显示视觉胶囊，
-     * 留给阅读菜单的 ORIGIN 兜底；绝不覆盖自动滚屏胶囊或 nextRect。
+     * 宽度至少覆盖自动滚屏胶囊并容纳完整文案，且留在圆屏安全宽度内；只有与
+     * 合集「下一本」按钮相交时才退回空矩形，交给阅读菜单的 ORIGIN 兜底。
      */
     void drawOrigin(Canvas canvas, int[] colors, float unit, int width, int height, int padBottom,
                     RectF nextRect, String label, float alpha) {
         buildOrigin(unit, width, height, padBottom, nextRect, label);
         if (originRect.isEmpty() || alpha <= 0f) return;
-        originBg.setColor(Ui.withAlpha(colors[Ui.C_SURFACE_HIGH], 232));
+        originBg.setColor(Ui.withAlpha(colors[Ui.C_SURFACE_HIGH], 255));
         originOutline.setColor(Ui.withAlpha(colors[Ui.C_PRIMARY], 150));
         originText.setColor(Ui.withAlpha(colors[Ui.C_ON_SURFACE], 235));
         originBg.setAlpha(Math.round(originBg.getAlpha() * alpha));
@@ -288,11 +295,15 @@ final class ReaderChromeRenderer {
         boolean nextShown = nextRect != null && !nextRect.isEmpty();
         float nextTop = nextShown ? nextRect.top : -1f;
         float nextBottom = nextShown ? nextRect.bottom : -1f;
+        float pillCenterYNow = pillRect.centerY();
+        float pillWidthNow = pillRect.width();
+        float pillHeightNow = pillRect.height();
         if (originBuilt && originWidthPx == width && originHeightPx == height
                 && originPadBottom == padBottom && originUnit == unit
-                && originPillTop == pillRect.top && originNextShown == nextShown
-                && originNextTop == nextTop && originNextBottom == nextBottom
-                && originLabel.equals(label)) {
+                && originPillCenterY == pillCenterYNow && originPillWidth == pillWidthNow
+                && originPillHeight == pillHeightNow
+                && originNextShown == nextShown && originNextTop == nextTop
+                && originNextBottom == nextBottom && originLabel.equals(label)) {
             return;
         }
         originBuilt = true;
@@ -300,7 +311,9 @@ final class ReaderChromeRenderer {
         originHeightPx = height;
         originPadBottom = padBottom;
         originUnit = unit;
-        originPillTop = pillRect.top;
+        originPillCenterY = pillCenterYNow;
+        originPillWidth = pillWidthNow;
+        originPillHeight = pillHeightNow;
         originNextShown = nextShown;
         originNextTop = nextTop;
         originNextBottom = nextBottom;
@@ -308,29 +321,31 @@ final class ReaderChromeRenderer {
         originRect.setEmpty();
         if (pillRect.isEmpty() || width <= 0 || height <= 0) return;
 
-        float heightPx = 23f * unit;
-        float gap = 5f * unit;
-        float bottom = pillRect.top - gap;
-        float top = bottom - heightPx;
-        float centerY = (top + bottom) / 2f;
+        float centerX = width / 2f;
+        float centerY = pillRect.centerY();
+        float heightPx = Math.max(pillRect.height(), 23f * unit);
+        float top = centerY - heightPx / 2f;
+        float bottom = centerY + heightPx / 2f;
         float inset = Ui.roundScreenInset(width, height, centerY, 6f * unit);
         float available = width - inset * 2f;
-        if (available < 30f * unit || top < 4f * unit) return;
-        originCandidate.set(inset, top, width - inset, bottom);
-        if (RectF.intersects(originCandidate, pillRect)) return;
-        if (nextShown && RectF.intersects(originCandidate, nextRect)) return;
+        float maxPillWidth = available - 2f * unit;
+        if (maxPillWidth < 30f * unit) return;
 
         originText.setTextSize(10.5f * unit);
         String shown = originLabel;
-        float maxText = Math.max(1f, available - 20f * unit);
+        float maxText = Math.max(1f, maxPillWidth - 20f * unit);
         if (originText.measureText(shown) > maxText) {
             shown = Ui.ellipsis(originText, shown, maxText);
         }
         float textWidth = originText.measureText(shown);
-        float pillWidth = Math.min(textWidth + 20f * unit, available - 2f * unit);
+        float pillWidth = Math.min(
+                Math.max(pillRect.width(), textWidth + 20f * unit), maxPillWidth);
         if (pillWidth <= 0f) return;
-        float centerX = width / 2f;
         originRect.set(centerX - pillWidth / 2f, top, centerX + pillWidth / 2f, bottom);
+        if (nextShown && RectF.intersects(originRect, nextRect)) {
+            originRect.setEmpty();
+            return;
+        }
         originShown = shown;
         originTextSize = 10.5f * unit;
         originRadius = heightPx / 2f;

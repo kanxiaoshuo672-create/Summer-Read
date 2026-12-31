@@ -6,7 +6,7 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 项目面向 **466×466 圆屏、Android 11+** 的 Wear OS / ColorOS 手表，真机测试设备为 OPPO Watch X2。手表端使用 Kotlin/Java 与 M3E 自绘界面，手机端 Summer Link 使用 Jetpack Compose；阅读数据保存在本机，不提供账号、云同步或在线阅读服务，传书只在用户操作时经蓝牙或局域网进行。
 
-当前源码版本：手表端 **9.6.7**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
+版本名 `versionName` 由构建脚本按「当天日期 + 当天编译序号」自动生成，例如 2026-12-31 的第一个包为 **2026123101**，两个应用各自计数；`versionCode` 沿用原来的递增数字（手表端从 115 起、Summer Link 从 6 起，每次构建加一）。正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
 ## 文档导航
 
@@ -20,6 +20,7 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 | [架构总览](docs/architecture/overview.md) | 运行模块、阅读引擎、持久化和数据流 |
 | [模块依赖](docs/architecture/module-dependencies.md) | Gradle 模块、源码分层和实际依赖约束 |
 | [安全模型](docs/security/security-model.md) | 本地数据、蓝牙身份与加密、HTTPS、备份加密和隐私 |
+| [Fork 与设备适配](docs/FORK_DEVELOPMENT_GUIDE.md) | 开发基准、源码修改入口、屏幕/系统/蓝牙适配和独立发布责任 |
 | [构建指南](docs/development/build-guide.md) | JDK/SDK、Gradle 命令、签名、输出和 Windows 说明 |
 | [测试指南](docs/development/testing-guide.md) | Host、AndroidTest、静态检查和设备验收边界 |
 | [第三方依赖与许可证](docs/third-party-licenses.md) | 运行时、测试和构建依赖及许可证归属 |
@@ -199,6 +200,16 @@ Summer Link（手机端，phone/） ─┼──> btcore（共享蓝牙库）
 
 架构、模块依赖、阅读引擎、蓝牙协议和备份机制分别见[架构总览](docs/architecture/overview.md)、[模块依赖](docs/architecture/module-dependencies.md)、[阅读引擎与格式边界](docs/architecture/reading-engine.md)、[安全模型](docs/security/security-model.md)和[备份与恢复指南](docs/user-guide/backup-guide.md)。蓝牙协议帧和消息定义的参考文档保留在 [docs/bt/protocol.md](docs/bt/protocol.md)。
 
+## Fork 与设备适配
+
+Summer Read 主要以 OPPO Watch X2 作为开发和真机测试基准。
+
+如果你希望将项目适配到其他 Android 手表，可以 Fork 本仓库并根据目标设备自行修改。
+
+不同设备可能存在屏幕、Android 系统、蓝牙协议栈及硬件交互方面的差异。第三方 Fork 的设备适配、测试、发布与后续维护由 Fork 开发者自行负责。
+
+详细说明请参阅：[Fork 开发与设备适配指南](docs/FORK_DEVELOPMENT_GUIDE.md)。
+
 ## 构建方法
 
 要求 JDK 17 或更新版本（CI 使用 JDK 17）、Android SDK Platform 37.2、Build-Tools 37.0.0；项目使用 Gradle Wrapper 9.9.4。没有 `local.properties` 时，可通过 `ANDROID_HOME` 或 `ANDROID_SDK_ROOT` 指定 SDK。
@@ -213,7 +224,7 @@ Summer Link（手机端，phone/） ─┼──> btcore（共享蓝牙库）
 ./gradlew :phone:assembleRelease
 ```
 
-`./build.sh` 生成并验证已签名的 `summerread-<版本>.apk`，`./build-phone.sh` 生成并验证 `summerlink-<版本>.apk`；两个脚本都需要本地发布签名密钥，支持 `DSH_KEYSTORE`、`DSH_STOREPASS`、`DSH_KEYPASS`、`DSH_SIGNING_PASS_FILE` 等环境变量。签名文件、密码不入库，丢失私钥后无法以同一包名继续升级。正式手表包必须保持 Release 的 R8 代码/资源裁剪，不要发布未裁剪包。
+`./build.sh` 生成并验证已签名的 `summerread-<版本>.apk`，`./build-phone.sh` 生成并验证 `summerlink-<版本>.apk`，每次构建都会自动分配新的日期版本号；`--print-apk` 只预览下一个文件名，不占用序号。两个脚本都需要本地发布签名密钥，支持 `DSH_KEYSTORE`、`DSH_STOREPASS`、`DSH_KEYPASS`、`DSH_SIGNING_PASS_FILE` 等环境变量。签名文件、密码不入库，丢失私钥后无法以同一包名继续升级。正式手表包必须保持 Release 的 R8 代码/资源裁剪，不要发布未裁剪包。
 
 Windows 上可用 `gradlew.bat` 完成 Gradle 构建；`build.sh` / `build-phone.sh` 是 Bash 脚本，Windows 下尚未验证。完整环境配置、APK 输出路径、签名方式和常见错误见[构建指南](docs/development/build-guide.md)；测试命令和验收边界见[测试指南](docs/development/testing-guide.md)。
 
@@ -249,14 +260,56 @@ Windows 上可用 `gradlew.bat` 完成 Gradle 构建；`build.sh` / `build-phone
 
 ### 功能范围
 
-- 当前不提供 TTS / 听书、封面缩略图、PDF / MOBI / AZW3、账号、云同步或自动更新；封面缩略图和 TTS 不在当前计划内，TXT / EPUB 之外的电子书格式也不在计划内。
+- 当前不提供 TTS / 听书、封面缩略图、PDF / MOBI / AZW3、账号、云同步或自动更新；封面缩略图和 TTS 不在当前计划内，TXT / EPUB 之外的电子书格式也不在计划内（这些功能以后也可能不支持，如希望支持见第三点，对的自行fork修改）。
 - Summer Link 是传书和备份接收辅助端，不是第二套阅读器，也不会替手表持久保存阅读进度。
 
 ## 项目声明与维护
 
 项目在开发和文档整理过程中使用 AI 辅助。维护者负责需求设计、代码整合、测试和发布，但未对全部代码逐行人工审计；测试范围、设备覆盖和未验证项以本文档、[测试指南](docs/development/testing-guide.md)和[设备验证记录](#设备验证记录)为准。使用者应根据自身需求评估风险，并自行做好重要数据备份；对代码审计有要求的用户请自行评估。
 
-这是学生利用课余时间维护的个人项目，功能规划将由维护者结合项目定位、实际需求、实现成本及长期维护能力自主决定，并不承诺实现所有用户提出的功能建议，也没有固定的更新节奏；项目目前以稳定性、问题修复和兼容性维护为主。Issue 的处理范围见[注意事项](#注意事项)。
+关于项目定位与维护方式
+
+先说明一下，Summer Read 本质上是我自己为了在手表上看小说而开发的项目。最初的目的很简单：让我自己能够方便地阅读小说，并随心添加自己需要的功能。
+
+因此，项目目前主要支持 TXT 和 EPUB 格式，也是基于我个人的实际使用需求，而不是打算做一个支持所有电子书格式的综合阅读器。
+
+准确来说，项目目前已有的功能，基本都是我自己实际需要使用的功能。所以如果你长期关注这个仓库，应该也能看出来，Summer Read 是一个带有明显个人使用习惯和开发取向的项目。
+
+关于 Issue
+
+如果你发现了 Bug，或者有功能建议，欢迎提交 Issue。我有空时会看看，但不保证具体的响应时间。
+
+对于功能建议，我会根据自己的实际需求、开发时间、项目方向以及维护难度决定是否采纳。即使建议本身很不错，也不代表一定会加入项目。这一点希望能够理解。
+
+对于 Bug 反馈，如果能够提供清楚的问题描述、复现步骤、设备环境以及必要的日志，我会尽可能进行排查和修复。
+
+反过来说，如果仅凭一句简单的文字描述，既没有复现步骤，也没有环境信息，我很难判断问题出在哪里。对于长期无法补充必要信息、无法继续排查的 Issue，我可能会选择关闭。
+
+关于 Pull Request
+
+目前我个人没有足够的时间审查、测试和合并外部 PR，因此暂时不接受外部 PR。
+
+看一下我的提交历史应该就能发现，我经常在凌晨进行开发和提交。说实话，由于学业和生活方面的原因，平时确实没有太多精力投入到额外的代码审查和协作维护中。
+
+如果你希望添加自己需要的功能，或者对现有实现进行修改，我更建议直接 Fork 本项目，在自己的仓库中创建分支，独立进行开发和维护。
+
+现在 AI 编程工具已经比较方便，完全可以让 AI 协助你分析源码、实现功能和修改代码。不过，AI 生成的代码仍然需要自行检查、测试和维护，否则可能影响项目质量。
+
+最后
+
+Summer Read 仍然是一个以我个人需求为核心、由我个人维护的项目。
+
+这是一个相对封闭的个人维护项目。再次说明，项目并不以成为社区级项目为目标。虽然源码公开，但项目的开发方向、功能取舍和维护决策仍然主要由我个人决定。
+
+未来如果我的个人需求发生变化，例如更换设备或不再使用该项目，我也可能停止维护并将仓库存档。
+
+同时，也希望大家能够理解个人项目在开发时间和维护资源上的局限。对于项目的代码质量、架构设计及可维护性，我已经在个人能力和时间范围内尽可能进行完善（具体可以参考提交历史），但无法保证达到成熟商业软件或大型团队维护项目的标准，还请理解。
+
+我会根据自己的时间和实际需求继续开发，但不会承诺持续接受社区功能需求，也不会承诺及时处理所有反馈。
+
+如果你觉得项目现有功能正好符合你的需求，欢迎使用；如果你有不同的需求，也欢迎 Fork 并发展自己的版本。
+
+感谢理解，也感谢愿意使用和反馈这个项目的人。
 
 正式包使用 `assembleStandardRelease` 的 R8 裁剪构建，并通过项目签名脚本和 CI 检查；Host 测试、裁剪和签名构建不能代替设备测试。真机测试范围和未覆盖场景见[设备验证记录](#设备验证记录)和[测试指南](docs/development/testing-guide.md)。
 

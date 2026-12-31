@@ -591,15 +591,12 @@ internal class ReaderView(
             chrome.drawChapterTitle(canvas, colors, d, book.chapterTitle(chapterIndex()))
             chrome.drawSide(canvas, colors, d, width, height, percent(), small)
         }
-        chrome.drawPill(
-            canvas, colors, d, model.current.auto,
-            model.autoSpeed(), width, height, padBottom, small, panelPaint,
-        )
+        val originAlpha = originHint.alpha()
+        if (originAlpha > 0.005f) chrome.layoutPill(model.current.auto, model.autoSpeed(), width, height, padBottom, d, small)
+        else chrome.drawPill(canvas, colors, d, model.current.auto, model.autoSpeed(), width, height, padBottom, small, panelPaint)
         updateNextButton()
-        chrome.drawOrigin(
-            canvas, colors, d, width, height, padBottom, nextRect,
-            context.getString(R.string.return_origin_capsule), originHint.alpha(),
-        )
+        chrome.drawOrigin(canvas, colors, d, width, height, padBottom, nextRect,
+            context.getString(R.string.return_origin_capsule), originAlpha)
         chrome.drawNext(canvas, colors, nextRect, nextText.orEmpty(), nextDown, nextTextPx, d)
         if (originHint.needsFrame()) postInvalidateOnAnimation()
     }

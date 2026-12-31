@@ -90,10 +90,10 @@ class ChapterScrubGeometryTest {
     fun guidePointsInsideTopCardAreRejectedWhileAboveListIsUsable() {
         val m = metrics()
         val radius = ChapterScrubGeometry.trackRadius(m)
-        val insideCard = ChapterScrubGeometry.pointAt(
-            m, ChapterScrubGeometry.SIDE_RIGHT, -25f, radius,
-        )
-        assertEquals(ChapterScrubGeometry.SIDE_NONE, ChapterScrubGeometry.sideAt(m, insideCard.x, insideCard.y))
+        val card = ChapterScrubGeometry.cardBounds(m, 0)
+        val insideCardX = card.right - 4f
+        val insideCardY = maxOf(card.top, listTop) + 4f
+        assertEquals(ChapterScrubGeometry.SIDE_NONE, ChapterScrubGeometry.sideAt(m, insideCardX, insideCardY))
         val aboveList = ChapterScrubGeometry.pointAt(
             m, ChapterScrubGeometry.SIDE_RIGHT, -65f, radius,
         )
@@ -111,9 +111,8 @@ class ChapterScrubGeometryTest {
         val row = ChapterScrubGeometry.rowAtY(atBottom, 150f)!!
         val card = ChapterScrubGeometry.cardBounds(atBottom, row)
         assertTrue(card.top < listBottom && card.bottom > listTop)
-        assertFalse(
-            ChapterScrubGeometry.isTrackStart(atBottom, card.right - 2f, (card.top + card.bottom) / 2f),
-        )
+        val cardY = (maxOf(card.top, listTop) + card.bottom) / 2f
+        assertFalse(ChapterScrubGeometry.isTrackStart(atBottom, card.right - 2f, cardY))
         val radius = ChapterScrubGeometry.trackRadius(atBottom)
         val point = ChapterScrubGeometry.pointAt(atBottom, ChapterScrubGeometry.SIDE_RIGHT, 10f, radius)
         assertEquals(ChapterScrubGeometry.SIDE_RIGHT, ChapterScrubGeometry.sideAt(atBottom, point.x, point.y))

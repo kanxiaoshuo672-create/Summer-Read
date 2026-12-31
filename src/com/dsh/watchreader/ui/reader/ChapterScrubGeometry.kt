@@ -84,7 +84,7 @@ internal object ChapterScrubGeometry {
      * 与 TocView 绘制完全一致的卡片矩形。
      *
      * 卡片纵向位置随 [Metrics.scroll] 变化；左右边界继续使用 LibraryGeometry 的
-     * 圆屏带内缩规则，并保留原有的 13dp 下限与 8dp 回收。
+     * 圆屏带内缩规则，并保留 13dp 下限与 8dp 回收，恢复更宽的阅读区域。
      */
     fun cardBounds(m: Metrics, row: Int): CardBounds {
         val y = m.listTop - m.scroll + row * m.rowH

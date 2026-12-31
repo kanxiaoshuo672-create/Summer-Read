@@ -21,14 +21,45 @@ QUICK=${1:-}
 
 echo "== version check =="
 python3 - <<'PY'
-import sys, xml.etree.ElementTree as ET
+import datetime
+import re
+import sys
+import xml.etree.ElementTree as ET
+
 ns = '{http://schemas.android.com/apk/res/android}'
 root = ET.parse('AndroidManifest.xml').getroot()
-code = int(root.attrib[ns + 'versionCode'])
-name = root.attrib[ns + 'versionName']
-if code < 106 or not name.startswith('9.'):
-    sys.exit(f'unexpected version {name} ({code}); expected 9.x/106+')
-print(f'version {name} code={code}')
+watch_code = int(root.attrib[ns + 'versionCode'])
+watch_name = root.attrib[ns + 'versionName']
+
+phone_text = open('phone/build.gradle.kts', encoding='utf-8').read()
+phone_code = int(re.search(r'versionCode\s*=\s*(\d+)', phone_text).group(1))
+phone_name = re.search(r'versionName\s*=\s*"([^"]*)"', phone_text).group(1)
+
+
+def is_date_name(name):
+    if not re.fullmatch(r'\d{8}\d{2,}', name):
+        return False
+    try:
+        datetime.date(int(name[:4]), int(name[4:6]), int(name[6:8]))
+    except ValueError:
+        return False
+    return True
+
+
+def check(label, code, name, legacy_ok, min_code):
+    if is_date_name(name):
+        if code < min_code:
+            sys.exit(f'{label}: versionCode {code} is too low for {name}')
+        return
+    if legacy_ok:
+        return
+    sys.exit(f'{label}: unexpected version {name} ({code}); '
+             'expected 9.x/106+ (watch), 1.x/6+ (phone), or YYYYMMDDNN')
+
+
+check('watch', watch_code, watch_name, watch_code >= 106 and watch_name.startswith('9.'), 106)
+check('phone', phone_code, phone_name, phone_code >= 6 and phone_name.startswith('1.'), 6)
+print(f'watch {watch_name} code={watch_code}; phone {phone_name} code={phone_code}')
 PY
 
 echo "== legacy facade check =="

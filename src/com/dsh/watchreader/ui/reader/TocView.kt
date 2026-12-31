@@ -7,7 +7,6 @@ import com.dsh.watchreader.Ui
 import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.epub.EpubBook
 import com.dsh.watchreader.ui.Haptics
-import com.dsh.watchreader.ui.library.LibraryGeometry
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Handler
@@ -171,9 +170,6 @@ internal open class TocView(
             if (y + rowH >= listTop - rowH && y <= listBottom + rowH) {
                 val selected = row == highlight
                 val bounds = ChapterScrubGeometry.cardBounds(m, row)
-                val band = LibraryGeometry.bandInset(
-                    width, height, listTop, listBottom, bounds.top, bounds.bottom, d,
-                )
                 card.color = if (selected) t[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, t)
                 cardRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
                 UiCard.draw(context, c, cardRect, card, t[Ui.C_OUTLINE], d)
@@ -184,8 +180,8 @@ internal open class TocView(
                 c.save()
                 Ui.clipSurface(context, c, cardRect, first = true, last = true)
                 item.color = if (selected) t[Ui.C_ON_PRIMARY_CONTAINER] else t[Ui.C_ON_SURFACE]
-                val textLeft = maxOf(band, 13 * d) + 12 * d
-                val textRight = width - maxOf(band, 13 * d) - 12 * d
+                val textLeft = bounds.left + 12 * d
+                val textRight = bounds.right - 12 * d
                 val label = Ui.ellipsis(item, entries[row].title, (textRight - textLeft).coerceAtLeast(1f))
                 c.drawText(
                     label, textLeft,
