@@ -2,7 +2,7 @@
  "files": {
   "src/com/dsh/watchreader/epub/EpubContentParser.kt": 1281,
   "src/com/dsh/watchreader/epub/EpubSvgRenderer.kt": 938,
-  "src/com/dsh/watchreader/ui/reader/ReaderView.kt": 1036
+  "src/com/dsh/watchreader/ui/reader/ReaderView.kt": 1071
  },
  "functions": {
   "src/com/dsh/watchreader/epub/EpubContentParser.kt::render": {

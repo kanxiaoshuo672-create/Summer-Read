@@ -6,15 +6,20 @@ import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.epub.EpubBook
+import com.dsh.watchreader.ui.Haptics
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import android.graphics.Canvas
 import android.graphics.Paint
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.text.TextPaint
 import android.view.KeyEvent
 import android.view.MotionEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.sqrt
 
 /** One TOC row; EPUB anchor rows carry a fragment but never a new progress coordinate. */
 internal data class TocDisplayItem(
@@ -38,17 +43,26 @@ internal object TocItems {
     }
 }
 
-/** 目录：滚动列表，点章节或 EPUB 锚点跳转。 */
+/** 目录：滚动列表，点章节或 EPUB 锚点跳转，并支持双侧长按快滑。 */
 internal open class TocView(
     host: ScreenHost,
     private val book: Book?,
     private val current: Int,
     private val cb: Callback?,
-    private val back: Screen
+    private val back: Screen,
+    /** 快滑确认使用独立的 Origin 回调；普通目录点按仍只走 [cb]。 */
+    private val scrubCb: Callback? = null,
 ) : Screen(host) {
     fun interface Callback {
         fun onPick(chapter: Int, offset: Int)
     }
+
+    private data class Press(
+        val pointerId: Int,
+        val side: Int,
+        val downX: Float,
+        val downY: Float,
+    )
 
     private val entries = TocItems.from(book)
     private val anchored = (book as? EpubBook)?.tocItems()?.isNotEmpty() == true
@@ -70,6 +84,23 @@ internal open class TocView(
     private var downY = 0f
     private var dragged = false
     private var pressedRow = -1
+    private var downRow = -1
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var candidate: Press? = null
+    private var candidateX = 0f
+    private var candidateY = 0f
+    private var idleTrack: Press? = null
+    private var idleTapPointer = -1
+    private var idleTapX = 0f
+    private var idleTapY = 0f
+
+    private val scrubState = ChapterScrubState(entries.size, highlight)
+    private val scrubOverlay = ChapterScrubOverlay(context, scrubState)
+    private var labelIndex = -1
+    private var labelText = ""
+    private var percentIndex = -1
+    private var percentValue = 0
 
     init {
         val d = Ui.unit(context)
@@ -84,9 +115,21 @@ internal open class TocView(
         scroll = Math.max(0f, (highlight - 2) * rowH).toInt()
     }
 
+    private val longPress = Runnable { triggerLongPress() }
+
+    private fun metrics() = ChapterScrubGeometry.metrics(
+        width, height, listTop, listBottom, scroll, rowH, Ui.unit(context), entries.size,
+    )
+
+    private fun dist(dx: Float, dy: Float): Float = sqrt(dx * dx + dy * dy)
+
+    private fun maxScroll(): Int =
+        Math.max(0, (entries.size * rowH - (listBottom - listTop)).toInt())
+
     protected override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
         super.onSizeChanged(w, h, ow, oh)
         listBottom = h - Ui.dp(context, 30f)
+        if (scrubState.active) cancelScrubForLifecycle()
     }
 
     protected override fun onDraw(c: Canvas) {
@@ -119,6 +162,7 @@ internal open class TocView(
             Ui.baseline(small.ascent(), small.descent(), cy), small,
         )
 
+        val m = metrics()
         c.save()
         c.clipRect(0f, listTop, w, listBottom)
         var y = listTop - scroll
@@ -126,14 +170,12 @@ internal open class TocView(
         while (row < entries.size) {
             if (y + rowH >= listTop - rowH && y <= listBottom + rowH) {
                 val selected = row == highlight
-                val cardBottom = y + rowH - 6 * d
+                val bounds = ChapterScrubGeometry.cardBounds(m, row)
                 val band = LibraryGeometry.bandInset(
-                    width, height, listTop, listBottom, y + 2 * d, cardBottom, d,
+                    width, height, listTop, listBottom, bounds.top, bounds.bottom, d,
                 )
-                val left = maxOf(13 * d, band - 8 * d)
-                val right = width - left
                 card.color = if (selected) t[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, t)
-                cardRect.set(left, y + 2 * d, right, cardBottom)
+                cardRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
                 UiCard.draw(context, c, cardRect, card, t[Ui.C_OUTLINE], d)
                 if (row == pressedRow) {
                     pressPaint.color = Ui.withAlpha(t[Ui.C_PRIMARY], 28)
@@ -147,7 +189,7 @@ internal open class TocView(
                 val label = Ui.ellipsis(item, entries[row].title, (textRight - textLeft).coerceAtLeast(1f))
                 c.drawText(
                     label, textLeft,
-                    Ui.baseline(item.ascent(), item.descent(), (y + 2 * d + cardBottom) / 2f), item,
+                    Ui.baseline(item.ascent(), item.descent(), (bounds.top + bounds.bottom) / 2f), item,
                 )
                 c.restore()
             }
@@ -159,60 +201,334 @@ internal open class TocView(
             c, 0f, listTop, w, listBottom, t[Ui.C_BG],
             scroll.toFloat(), maxScroll().toFloat(), Ui.scrollBlurEdge(context)
         )
+        if (entries.size > 1 && ChapterScrubGeometry.valid(m)) {
+            val needFrame = scrubOverlay.draw(c, m, scrubLabel(), scrubPercent())
+            if (scrubState.phase == ChapterScrubPhase.CLOSING && scrubOverlay.closeFinished()) {
+                scrubState.finishClose()
+                invalidate()
+            }
+            if (needFrame) postInvalidateOnAnimation()
+        }
     }
 
-    private fun maxScroll(): Int =
-        Math.max(0, (entries.size * rowH - (listBottom - listTop)).toInt())
+    private fun scrubLabel(): String {
+        if (entries.isEmpty()) return ""
+        val index = scrubState.previewIndex.coerceIn(0, entries.lastIndex)
+        if (index != labelIndex) {
+            labelIndex = index
+            val entry = entries[index]
+            val title = entry.title.trim()
+            val fallback = book?.chapterTitle(entry.chapter).orEmpty().trim()
+            labelText = when {
+                title.isNotEmpty() -> title
+                fallback.isNotEmpty() -> fallback
+                else -> "第 ${entry.chapter + 1} 章"
+            }
+        }
+        return labelText
+    }
+
+    private fun scrubPercent(): Int {
+        if (entries.isEmpty()) return 0
+        val index = scrubState.previewIndex.coerceIn(0, entries.lastIndex)
+        if (index != percentIndex) {
+            percentIndex = index
+            percentValue = book?.percent(entries[index].chapter, 0, 0)?.coerceIn(0, 100) ?: 0
+        }
+        return percentValue
+    }
+
+    override fun allowsEdgeBackStart(x: Float, y: Float): Boolean {
+        if (entries.size <= 1) return true
+        if (scrubState.active) return false
+        val m = metrics()
+        return !ChapterScrubGeometry.isTrackStart(m, x, y)
+    }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
-        when (e.action) {
-            MotionEvent.ACTION_DOWN -> {
-                downY = e.y
-                dragged = false
-                pressedRow = if (e.y >= listTop && e.y <= listBottom) {
-                    ((e.y - listTop + scroll) / rowH).toInt().takeIf { it in entries.indices } ?: -1
-                } else {
-                    -1
-                }
-                invalidate()
+        val action = e.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) {
+            return handleDown(e)
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            if (candidate != null || idleTrack != null || idleTapPointer >= 0 || scrubState.active) {
+                cancelScrubForLifecycle()
             }
-            MotionEvent.ACTION_MOVE -> {
-                val dy = e.y - downY
-                if (abs(dy) > Ui.dp(context, 8f)) {
-                    dragged = true
-                    pressedRow = -1
-                }
-                if (dragged) {
-                    scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - dy * host.settings.current.touchGain)).toInt()
-                    downY = e.y
+            return true
+        }
+        return when (action) {
+            MotionEvent.ACTION_MOVE -> handleMove(e)
+            MotionEvent.ACTION_UP -> handleUp(e)
+            MotionEvent.ACTION_CANCEL -> {
+                cancelCandidate()
+                idleTrack = null
+                idleTapPointer = -1
+                if (scrubState.active) {
+                    if (scrubState.phase == ChapterScrubPhase.SCRUBBING ||
+                        scrubState.phase == ChapterScrubPhase.ARMED_CENTER ||
+                        scrubState.phase == ChapterScrubPhase.IDLE
+                    ) {
+                        scrubState.cancel()
+                    }
                     invalidate()
                 }
-            }
-            MotionEvent.ACTION_UP -> {
-                if (!dragged && e.y > listTop && e.y < listBottom) {
-                    val row = ((e.y - listTop + scroll) / rowH).toInt()
-                    if (row in entries.indices) pick(row)
-                }
                 pressedRow = -1
-                invalidate()
-            }
-            MotionEvent.ACTION_CANCEL -> {
                 dragged = false
-                pressedRow = -1
-                invalidate()
+                true
             }
+            else -> true
+        }
+    }
+
+    private fun handleDown(e: MotionEvent): Boolean {
+        val m = metrics()
+        if (scrubState.phase != ChapterScrubPhase.LIST) {
+            when (scrubState.phase) {
+                ChapterScrubPhase.IDLE -> {
+                    val pointer = e.getPointerId(0)
+                    if (centerHit(e.x, e.y)) {
+                        idleTapPointer = pointer
+                        idleTapX = e.x
+                        idleTapY = e.y
+                    } else {
+                        val side = ChapterScrubGeometry.sideAt(m, e.x, e.y)
+                        if (side != ChapterScrubGeometry.SIDE_NONE) {
+                            idleTrack = Press(pointer, side, e.x, e.y)
+                        }
+                    }
+                }
+                else -> Unit
+            }
+            return true
+        }
+        downY = e.y
+        dragged = false
+        val side = if (entries.size > 1) ChapterScrubGeometry.sideAt(m, e.x, e.y) else ChapterScrubGeometry.SIDE_NONE
+        if (side != ChapterScrubGeometry.SIDE_NONE) {
+            candidate = Press(e.getPointerId(0), side, e.x, e.y)
+            candidateX = e.x
+            candidateY = e.y
+            downRow = -1
+            pressedRow = -1
+            handler.removeCallbacks(longPress)
+            handler.postDelayed(longPress, LONG_PRESS_MS)
+        } else {
+            candidate = null
+            downRow = ChapterScrubGeometry.cardAt(m, e.x, e.y) ?: -1
+            pressedRow = downRow
+        }
+        invalidate()
+        return true
+    }
+
+    private fun handleMove(e: MotionEvent): Boolean {
+        val m = metrics()
+        if (scrubState.phase != ChapterScrubPhase.LIST) {
+            if (scrubState.phase == ChapterScrubPhase.IDLE) {
+                idleTrack?.let { press ->
+                    if (dist(e.x - press.downX, e.y - press.downY) > Ui.dp(context, 8f)) {
+                        idleTrack = null
+                        idleTapPointer = -1
+                        beginScrubAt(e.x, e.y, press.side, m)
+                    }
+                }
+                if (idleTapPointer >= 0 &&
+                    dist(e.x - idleTapX, e.y - idleTapY) > Ui.dp(context, 8f)
+                ) {
+                    idleTapPointer = -1
+                }
+            }
+            if (scrubState.phase == ChapterScrubPhase.SCRUBBING ||
+                scrubState.phase == ChapterScrubPhase.ARMED_CENTER
+            ) {
+                moveScrub(e.x, e.y, m)
+            }
+            return true
+        }
+
+        val press = candidate
+        if (press != null) {
+            val moved = dist(e.x - press.downX, e.y - press.downY)
+            if (moved > Ui.dp(context, 8f)) {
+                cancelCandidate()
+                dragged = true
+                downRow = -1
+                pressedRow = -1
+            } else {
+                candidateX = e.x
+                candidateY = e.y
+                return true
+            }
+        }
+        val dy = e.y - downY
+        if (abs(dy) > Ui.dp(context, 8f)) {
+            dragged = true
+            pressedRow = -1
+        }
+        if (dragged) {
+            scroll = Math.max(
+                0f,
+                Math.min(maxScroll().toFloat(), scroll - dy * host.settings.current.touchGain),
+            ).toInt()
+            downY = e.y
+            invalidate()
         }
         return true
     }
 
+    private fun handleUp(e: MotionEvent): Boolean {
+        val m = metrics()
+        if (scrubState.phase != ChapterScrubPhase.LIST) {
+            if (scrubState.phase == ChapterScrubPhase.IDLE) {
+                if (idleTapPointer >= 0 && centerHit(e.x, e.y) &&
+                    dist(e.x - idleTapX, e.y - idleTapY) <= Ui.dp(context, 8f)
+                ) {
+                    val committed = scrubState.centerTap(
+                        SystemClock.uptimeMillis(), e.x, e.y, Ui.dp(context, 8f),
+                    )
+                    if (committed) {
+                        Haptics.success(context)
+                        confirmPreview()
+                    }
+                }
+                idleTapPointer = -1
+                idleTrack = null
+                invalidate()
+                return true
+            }
+            if (scrubState.phase == ChapterScrubPhase.SCRUBBING ||
+                scrubState.phase == ChapterScrubPhase.ARMED_CENTER
+            ) {
+                val committed = scrubState.release()
+                if (committed) {
+                    Haptics.success(context)
+                    confirmPreview()
+                } else {
+                    Haptics.tick(context)
+                }
+                invalidate()
+                return true
+            }
+            return true
+        }
+
+        val press = candidate
+        if (press != null) {
+            cancelCandidate()
+            pressedRow = -1
+            downRow = -1
+            invalidate()
+            return true
+        }
+        if (!dragged && downRow >= 0) {
+            val row = ChapterScrubGeometry.cardAt(m, e.x, e.y)
+            if (row == downRow) pick(row)
+        }
+        pressedRow = -1
+        downRow = -1
+        dragged = false
+        invalidate()
+        return true
+    }
+
+    private fun triggerLongPress() {
+        val press = candidate ?: return
+        if (!isAttachedToWindow || !host.isCurrent(this)) return
+        if (scrubState.phase != ChapterScrubPhase.LIST) return
+        val m = metrics()
+        if (ChapterScrubGeometry.sideAt(m, candidateX, candidateY) != press.side) {
+            cancelCandidate()
+            return
+        }
+        val angle = ChapterScrubGeometry.sideAngle(m, candidateX, candidateY)
+        if (scrubState.beginScrub(angle, press.side, SystemClock.uptimeMillis())) {
+            candidate = null
+            downRow = -1
+            pressedRow = -1
+            dragged = false
+            handler.removeCallbacks(longPress)
+            requestDisallowInterceptTouchEvent(true)
+            Haptics.click(context)
+            invalidate()
+        }
+    }
+
+    private fun beginScrubAt(x: Float, y: Float, side: Int, m: ChapterScrubGeometry.Metrics): Boolean {
+        if (!isAttachedToWindow || !host.isCurrent(this)) return false
+        val angle = ChapterScrubGeometry.sideAngle(m, x, y)
+        if (!scrubState.beginScrub(angle, side, SystemClock.uptimeMillis())) return false
+        requestDisallowInterceptTouchEvent(true)
+        Haptics.click(context)
+        invalidate()
+        return true
+    }
+
+    private fun moveScrub(x: Float, y: Float, m: ChapterScrubGeometry.Metrics) {
+        val angle = ChapterScrubGeometry.sideAngle(m, x, y)
+        val distance = dist(x - m.width / 2f, y - m.height / 2f)
+        val radius = ChapterScrubGeometry.radius(m).coerceAtLeast(1f)
+        val outcome = scrubState.move(
+            angle, distance / radius, SystemClock.uptimeMillis(),
+        )
+        if (outcome.enteredCenter) Haptics.click(context)
+        if (outcome.previewChanged) Haptics.tick(context)
+        if (outcome.previewChanged || outcome.enteredCenter || outcome.leftCenter) invalidate()
+    }
+
+    private fun centerHit(x: Float, y: Float): Boolean {
+        val m = metrics()
+        if (!ChapterScrubGeometry.valid(m)) return false
+        val r = ChapterScrubGeometry.radius(m)
+        if (r <= 0f) return false
+        val distance = dist(x - m.width / 2f, y - m.height / 2f)
+        return distance <= r * scrubState.config.armEnterRadius
+    }
+
+    private fun confirmPreview() {
+        val row = scrubState.previewIndex
+        if (row !in entries.indices) {
+            if (scrubState.phase == ChapterScrubPhase.COMMITTING) {
+                // 没有可提交项时回到 IDLE 的等价安全态，避免卡在 COMMITTING。
+                scrubState.reset()
+                invalidate()
+            }
+            return
+        }
+        resolveAndDispatch(row, scrubCb ?: cb)
+    }
+
+    private fun cancelCandidate() {
+        handler.removeCallbacks(longPress)
+        candidate = null
+    }
+
+    private fun cancelScrubForLifecycle() {
+        cancelCandidate()
+        idleTrack = null
+        idleTapPointer = -1
+        if (scrubState.active) scrubState.reset()
+        pressedRow = -1
+        downRow = -1
+        dragged = false
+        invalidate()
+    }
+
     private fun pick(row: Int) {
+        resolveAndDispatch(row, cb)
+    }
+
+    /**
+     * 共用目录项解析：普通点按与快滑确认只在回调来源上区分，
+     * fragment 的 IO 解析、错误回退与 token 校验完全复用。
+     */
+    private fun resolveAndDispatch(row: Int, callback: Callback?) {
         val entry = entries[row]
         if (entry.fragment.isNullOrEmpty()) {
-            cb?.onPick(entry.chapter, entry.offset)
+            callback?.onPick(entry.chapter, entry.offset)
             return
         }
         val epub = book as? EpubBook ?: run {
-            cb?.onPick(entry.chapter, 0)
+            callback?.onPick(entry.chapter, 0)
             return
         }
         val token = ++pickToken
@@ -227,7 +543,9 @@ internal open class TocView(
                 }
             }
             post {
-                if (token == pickToken && host.isCurrent(this@TocView)) cb?.onPick(entry.chapter, offset)
+                if (token == pickToken && host.isCurrent(this@TocView)) {
+                    callback?.onPick(entry.chapter, offset)
+                }
             }
         }
     }
@@ -237,13 +555,31 @@ internal open class TocView(
         var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        val step = Ui.dp(context, host.settings.current.crownScrollDp(delta))
-        scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - step)).toInt()
-        invalidate()
+        if (scrubState.phase == ChapterScrubPhase.LIST) {
+            if (candidate != null) return true
+            val step = Ui.dp(context, host.settings.current.crownScrollDp(delta))
+            scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - step)).toInt()
+            invalidate()
+            return true
+        }
+        if (scrubState.phase == ChapterScrubPhase.ARMED_CENTER) return true
+        if (scrubState.phase == ChapterScrubPhase.SCRUBBING ||
+            scrubState.phase == ChapterScrubPhase.IDLE
+        ) {
+            if (scrubState.onCrown(delta, e.eventTime) >= 0) Haptics.tick(context)
+            invalidate()
+        }
         return true
     }
 
     override fun handleKey(code: Int): Boolean {
+        if (scrubState.phase != ChapterScrubPhase.LIST) {
+            // 只吞掉列表导航键；返回键必须继续走 onBack，否则无法收起覆盖层。
+            return code == KeyEvent.KEYCODE_NAVIGATE_NEXT ||
+                code == KeyEvent.KEYCODE_DPAD_DOWN ||
+                code == KeyEvent.KEYCODE_NAVIGATE_PREVIOUS ||
+                code == KeyEvent.KEYCODE_DPAD_UP
+        }
         scroll = when (code) {
             KeyEvent.KEYCODE_NAVIGATE_NEXT, KeyEvent.KEYCODE_DPAD_DOWN -> Math.min(maxScroll(), scroll + rowH.toInt())
             KeyEvent.KEYCODE_NAVIGATE_PREVIOUS, KeyEvent.KEYCODE_DPAD_UP -> Math.max(0, scroll - rowH.toInt())
@@ -254,7 +590,43 @@ internal open class TocView(
     }
 
     override fun onBack(): Boolean {
+        if (scrubState.active) {
+            if (scrubState.phase == ChapterScrubPhase.SCRUBBING ||
+                scrubState.phase == ChapterScrubPhase.ARMED_CENTER ||
+                scrubState.phase == ChapterScrubPhase.IDLE
+            ) {
+                cancelCandidate()
+                idleTrack = null
+                idleTapPointer = -1
+                scrubState.cancel()
+                invalidate()
+            }
+            return true
+        }
         host.setScreen(back)
         return true
+    }
+
+    override fun onWindowFocusChanged(has: Boolean) {
+        super.onWindowFocusChanged(has)
+        if (!has) cancelScrubForLifecycle()
+    }
+
+    override fun onPause() {
+        cancelScrubForLifecycle()
+        super.onPause()
+    }
+
+    protected override fun onDetachedFromWindow() {
+        handler.removeCallbacksAndMessages(null)
+        candidate = null
+        idleTrack = null
+        idleTapPointer = -1
+        scrubState.reset()
+        super.onDetachedFromWindow()
+    }
+
+    private companion object {
+        const val LONG_PRESS_MS = 360L
     }
 }

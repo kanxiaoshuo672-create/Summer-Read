@@ -66,6 +66,7 @@ internal class AppNavigator(
         container.invalidate()
         next.onShown()
         next.requestFocus()
+        activity.applyPageKeepScreen()
     }
 
     fun showLibrary() {
@@ -256,10 +257,18 @@ internal class AppNavigator(
             "readerMenu" -> ReaderMenuView(activity, checkNotNull(reader), checkNotNull(book), snapshot.auto)
             "toc" -> {
                 checkNotNull(reader)
-                TocView(activity, book, reader.chapterIndex(), TocView.Callback { chapter, offset ->
-                    reader.openChapter(chapter, offset)
-                    setScreen(reader)
-                }, reader)
+                TocView(
+                    activity, book, reader.chapterIndex(),
+                    TocView.Callback { chapter, offset ->
+                        reader.openChapter(chapter, offset)
+                        setScreen(reader)
+                    },
+                    reader,
+                    TocView.Callback { chapter, offset ->
+                        reader.openChapterWithOrigin(chapter, offset)
+                        setScreen(reader)
+                    },
+                )
             }
             "bookmarks" -> BookmarkView(activity, checkNotNull(reader), checkNotNull(book), back)
             "allBookmarks" -> AllBookmarksView(activity)

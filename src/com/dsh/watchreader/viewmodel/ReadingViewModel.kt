@@ -393,6 +393,12 @@ internal class ReadingViewModel(
         return target.second
     }
 
+    /** 目录快滑确认：先保护初始 origin，再选择目标章节。 */
+    fun visitChapter(chapter: Int) {
+        rememberOrigin()
+        selectChapter(chapter)
+    }
+
     fun restoreOrigin(): Int {
         val (chapter, offset) = checkNotNull(origin)
         origin = null
