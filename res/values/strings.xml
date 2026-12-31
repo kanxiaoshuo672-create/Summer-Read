@@ -65,5 +65,6 @@
     <string name="haptic_feedback">震动反馈</string>
     <string name="guide">使用引导</string>
     <string name="return_bookmark_origin">返回跳转前位置</string>
+    <string name="return_origin_capsule">↶ 返回原位</string>
     <string name="touch_sensitivity">触摸滑动灵敏度</string>
 </resources>

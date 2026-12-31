@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.widget.OverScroller
 import android.widget.Toast
 import com.dsh.watchreader.Block
+import github.summer_moon.dsh.R
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
@@ -99,6 +100,12 @@ internal class ReaderView(
     private var crownBoundaryRemainder = 0f
     private var lastCrownSpeedAdjust = 0L
     private var lastRotarySave = 0L
+    private val originHint = ReaderOriginHint(
+        uiHandler,
+        { invalidate() },
+        { x, y -> chrome.inOrigin(x, y, Ui.dp(context, 8f)) },
+        { Haptics.click(context); returnToBookmarkOrigin() },
+    )
     private var nextShown: Boolean = false
     /** 「下一本」按钮的绘制/点击区域；空矩形表示当前不显示。 */
     private val nextRect = RectF()
@@ -265,6 +272,9 @@ internal class ReaderView(
 
     protected override fun swipeBackEnabled(): Boolean = false
 
+    /** 阅读页继续遵循原有习惯保持亮屏；普通页面由系统屏幕超时控制。 */
+    override fun keepScreenOn(): Boolean = true
+
     fun chapterIndex(): Int = model.current.chapter
 
     /** 同包 UI（搜索、菜单字数）通过该访问器复用阅读页的 BookLease。 */
@@ -296,6 +306,7 @@ internal class ReaderView(
 
     fun returnToBookmarkOrigin() {
         if (!hasBookmarkOrigin()) return
+        originHint.hide()
         val originOffset = model.restoreOrigin()
         stopAuto()
         autoOnReturn = false
@@ -356,7 +367,20 @@ internal class ReaderView(
         goToChapter(chapter, offset)
     }
 
+    /**
+     * 目录快滑确认：先保存真实阅读位置，再保护初始 origin 并跳转。
+     * 自动滚屏返回规则保持不变，普通目录点按仍走 [openChapter]。
+     */
+    fun openChapterWithOrigin(chapter: Int, offset: Int = 0) {
+        originHint.hide()
+        saveNow()
+        model.visitChapter(chapter)
+        jumpAfterLayout(offset)
+        originHint.show()
+    }
+
     private fun goToChapter(chapter: Int, offset: Int) {
+        originHint.hide()
         saveNow()
         model.selectChapter(chapter)
         jumpAfterLayout(offset)
@@ -567,12 +591,14 @@ internal class ReaderView(
             chrome.drawChapterTitle(canvas, colors, d, book.chapterTitle(chapterIndex()))
             chrome.drawSide(canvas, colors, d, width, height, percent(), small)
         }
-        chrome.drawPill(
-            canvas, colors, d, model.current.auto,
-            model.autoSpeed(), width, height, padBottom, small, panelPaint,
-        )
+        val originAlpha = originHint.alpha()
+        if (originAlpha > 0.005f) chrome.layoutPill(model.current.auto, model.autoSpeed(), width, height, padBottom, d, small)
+        else chrome.drawPill(canvas, colors, d, model.current.auto, model.autoSpeed(), width, height, padBottom, small, panelPaint)
         updateNextButton()
+        chrome.drawOrigin(canvas, colors, d, width, height, padBottom, nextRect,
+            context.getString(R.string.return_origin_capsule), originAlpha)
         chrome.drawNext(canvas, colors, nextRect, nextText.orEmpty(), nextDown, nextTextPx, d)
+        if (originHint.needsFrame()) postInvalidateOnAnimation()
     }
 
     private fun scrollTo(y: Float) {
@@ -581,6 +607,7 @@ internal class ReaderView(
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val action = event.actionMasked
+        if (originHint.onTouch(event)) return true
         val onButton = nextShown && nextRect.contains(event.x, event.y)
         if (action == MotionEvent.ACTION_DOWN && onButton) {
             nextDown = true
@@ -626,6 +653,7 @@ internal class ReaderView(
     fun inputDragStarted() {
         removeLongPress()
         nextPrompt.cancel()
+        originHint.hide()
         if (model.current.auto) stopAuto()
     }
 
@@ -869,6 +897,7 @@ internal class ReaderView(
 
     private fun pageStep(y: Float) {
         val layout = chapterLayout ?: return
+        originHint.hide()
         stopAuto()
         scroller.forceFinished(true)
         val forward = y > height / 2f
@@ -929,6 +958,7 @@ internal class ReaderView(
         }
         scroller.forceFinished(true)
         if (chapterLayout == null) return true
+        originHint.hide()
         val step = Ui.dp(context, model.preferences.crownScrollDp(rawDelta))
         val atEnd = v > 0 && state.scrollY() >= state.maxScroll()
         val atStart = v < 0 && state.scrollY() <= 0
@@ -997,6 +1027,7 @@ internal class ReaderView(
     }
 
     override fun onPause() {
+        originHint.hide()
         nextPrompt.cancel()
         cancelInput()
         stopAuto()
@@ -1013,6 +1044,7 @@ internal class ReaderView(
     }
 
     protected override fun onDetachedFromWindow() {
+        originHint.hide()
         nextPrompt.cancel()
         cancelInput()
         stopAuto()

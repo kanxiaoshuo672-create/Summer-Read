@@ -112,6 +112,21 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
     /** 是否允许左右边缘滑动返回；阅读页覆写为 false。 */
     protected open fun swipeBackEnabled(): Boolean = true
 
+    /**
+     * 当前页面是否要求保持亮屏。
+     *
+     * 默认普通页面不常亮，由 Android 系统屏幕超时决定；阅读页按现有阅读习惯
+     * 覆写为 true，离开阅读页时由导航统一撤销 Window flag。
+     */
+    internal open fun keepScreenOn(): Boolean = false
+
+    /**
+     * 当前触摸起点是否还允许触发应用内边缘返回。
+     *
+     * 目录页在真实快滑轨道起点会让渡这个竞争；其他位置默认保持不变。
+     */
+    internal open fun allowsEdgeBackStart(x: Float, y: Float): Boolean = true
+
     override fun dispatchTouchEvent(e: MotionEvent): Boolean {
         if (!swipeBackEnabled()) return super.dispatchTouchEvent(e)
         when (e.actionMasked) {
@@ -119,8 +134,9 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
                 swipeDownX = e.x
                 swipeDownY = e.y
                 val w = width.toFloat()
-                edgeLeft = swipeDownX < w * 0.09f
-                edge = edgeLeft || swipeDownX > w * 0.91f
+                val edgeStart = allowsEdgeBackStart(e.x, e.y)
+                edgeLeft = edgeStart && swipeDownX < w * 0.09f
+                edge = edgeStart && (edgeLeft || swipeDownX > w * 0.91f)
                 swiping = false
                 animate().cancel()
                 translationX = 0f

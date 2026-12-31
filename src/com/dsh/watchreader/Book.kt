@@ -1,6 +1,8 @@
 package com.dsh.watchreader
 
 import android.graphics.Bitmap
+import com.dsh.watchreader.locator.LocatorResolution
+import com.dsh.watchreader.locator.ReadingLocator
 import java.io.File
 import java.io.IOException
 
@@ -57,4 +59,19 @@ interface Book {
     fun charCount(): Long
 
     fun close()
+}
+
+/**
+ * 可选的定位能力；不实现本接口的 [Book] 仍然只使用 canonical chapter + offset。
+ *
+ * 实现方可以执行章节读取等 I/O，调用方必须放在 IO 路径；生成或恢复失败时返回
+ * null / [LocatorResolution.Failed]，绝不能抛出异常导致原有进度保存或打开失败。
+ * 恢复结果始终是规范章节与 UTF-16 可见正文偏移，再交给 Book 的现有展示段换算。
+ */
+interface BookLocator {
+    /** 生成当前章节位置的定位信息；该章节或该格式不支持时返回 null。 */
+    fun createLocator(chapter: Int, offset: Int): ReadingLocator?
+
+    /** 恢复定位；数据失效、格式不支持或目标不存在时返回失败而不是猜测。 */
+    fun resolveLocator(locator: ReadingLocator): LocatorResolution
 }

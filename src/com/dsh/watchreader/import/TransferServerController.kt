@@ -1,10 +1,12 @@
 package com.dsh.watchreader.imports
 
 import com.dsh.watchreader.MainActivity
+import android.annotation.SuppressLint
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
+import android.os.PowerManager
 import com.dsh.watchreader.backup.ReadingBackupStore
 import com.dsh.watchreader.repository.TransferBookStore
 import com.dsh.watchreader.backup.ReadingRestoreResult
@@ -25,15 +27,22 @@ internal class TransferServerController(
 ) {
     private var server: TransferServer? = null
     private var wifiLock: WifiManager.WifiLock? = null
+    private var cpuLock: PowerManager.WakeLock? = null
 
     /** 需要时启动传书服务；返回 null 表示端口被占用。 */
     fun ensure(): TransferServer? {
         val existing = server
-        if (existing?.isRunning == true) return existing
+        if (existing?.isRunning == true) {
+            // 已有服务也要保证任务锁仍在；CPU 锁用于等待手机发起上传。
+            holdWifi()
+            holdCpu()
+            return existing
+        }
         existing?.stop()
         server = null
-        // A failed/restarted server must not leave the previous Wi-Fi lock held.
+        // A failed/restarted server must not leave the previous task locks held.
         releaseWifi()
+        releaseCpu()
         val transfer = TransferServer(books.booksDirectory(), books.transferPage(), listener)
         server = transfer
         transfer.setAddressProvider { wifiAddress() }
@@ -49,14 +58,18 @@ internal class TransferServerController(
             AppLog.w("Activity", "transfer server failed to start")
             server = null
             releaseWifi()
+            releaseCpu()
             return null
         }
         holdWifi()
+        // 传书页是任务页：等待手机连接期间也保持 CPU 可运行，离开页面由 stop() 释放。
+        holdCpu()
         return transfer
     }
 
     fun stop() {
         releaseWifi()
+        releaseCpu()
         val stopped = server
         server = null
         stopped?.stop()
@@ -72,6 +85,47 @@ internal class TransferServerController(
             }
         }
         wifiLock = null
+    }
+
+    /** 真实上传开始/进行时的幂等确认；锁已由 ensure() 持有到 stop()。 */
+    fun onTransferStarted() {
+        if (server?.isRunning == true) holdCpu()
+    }
+
+    fun onTransferProgress() {
+        if (server?.isRunning == true) holdCpu()
+    }
+
+    private fun releaseCpu() {
+        cpuLock?.let {
+            try {
+                if (it.isHeld) it.release()
+            } catch (error: Exception) {
+                AppLog.w("Activity", "transfer wake lock release failed ${AppLog.errorClass(error)}")
+            }
+        }
+        cpuLock = null
+    }
+
+    /** 屏幕熄灭时仍要让局域网接收线程继续运行；与 WifiLock 分开持有和释放。 */
+    @SuppressLint("WakelockTimeout")
+    private fun holdCpu() {
+        if (cpuLock?.isHeld == true) return
+        val power = activity.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        var lock: PowerManager.WakeLock? = null
+        try {
+            lock = power.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SummerRead:transfer")
+            lock.setReferenceCounted(false)
+            lock.acquire()
+            cpuLock = lock
+        } catch (error: Exception) {
+            try {
+                lock?.release()
+            } catch (_: Exception) {
+            }
+            cpuLock = null
+            AppLog.w("Activity", "transfer wake lock unavailable ${AppLog.errorClass(error)}")
+        }
     }
 
     @Suppress("DEPRECATION")

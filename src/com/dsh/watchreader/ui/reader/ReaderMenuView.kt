@@ -489,7 +489,13 @@ internal open class ReaderMenuView(
                     reader.openChapter(chapter, offset)
                     host.setScreen(reader)
                 }
-                host.setScreen(TocView(host, book, reader.chapterIndex(), callback, reader))
+                val scrubCallback = TocView.Callback { chapter, offset ->
+                    reader.openChapterWithOrigin(chapter, offset)
+                    host.setScreen(reader)
+                }
+                host.setScreen(
+                    TocView(host, book, reader.chapterIndex(), callback, reader, scrubCallback),
+                )
             }
             SETTINGS, FONT_SIZE -> leave {
                 host.setScreen(SettingsView(host, Runnable { host.setScreen(reader) }))

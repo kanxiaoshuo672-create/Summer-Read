@@ -6,7 +6,7 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 项目面向 **466×466 圆屏、Android 11+** 的 Wear OS / ColorOS 手表，真机测试设备为 OPPO Watch X2。手表端使用 Kotlin/Java 与 M3E 自绘界面，手机端 Summer Link 使用 Jetpack Compose；阅读数据保存在本机，不提供账号、云同步或在线阅读服务，传书只在用户操作时经蓝牙或局域网进行。
 
-当前源码版本：手表端 **9.6.7**，Summer Link **1.5**；正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
+版本名 `versionName` 由构建脚本按「当天日期 + 当天编译序号」自动生成，例如 2026-12-31 的第一个包为 **2026123101**，两个应用各自计数；`versionCode` 沿用原来的递增数字（手表端从 115 起、Summer Link 从 6 起，每次构建加一）。正式 APK 以 [GitHub Releases](https://github.com/kanxiaoshuo672-create/Summer-Read/releases) 为准，版本号也可在 `AndroidManifest.xml` / `phone/build.gradle.kts` 中核对。
 
 ## 文档导航
 
@@ -224,7 +224,7 @@ Summer Read 主要以 OPPO Watch X2 作为开发和真机测试基准。
 ./gradlew :phone:assembleRelease
 ```
 
-`./build.sh` 生成并验证已签名的 `summerread-<版本>.apk`，`./build-phone.sh` 生成并验证 `summerlink-<版本>.apk`；两个脚本都需要本地发布签名密钥，支持 `DSH_KEYSTORE`、`DSH_STOREPASS`、`DSH_KEYPASS`、`DSH_SIGNING_PASS_FILE` 等环境变量。签名文件、密码不入库，丢失私钥后无法以同一包名继续升级。正式手表包必须保持 Release 的 R8 代码/资源裁剪，不要发布未裁剪包。
+`./build.sh` 生成并验证已签名的 `summerread-<版本>.apk`，`./build-phone.sh` 生成并验证 `summerlink-<版本>.apk`，每次构建都会自动分配新的日期版本号；`--print-apk` 只预览下一个文件名，不占用序号。两个脚本都需要本地发布签名密钥，支持 `DSH_KEYSTORE`、`DSH_STOREPASS`、`DSH_KEYPASS`、`DSH_SIGNING_PASS_FILE` 等环境变量。签名文件、密码不入库，丢失私钥后无法以同一包名继续升级。正式手表包必须保持 Release 的 R8 代码/资源裁剪，不要发布未裁剪包。
 
 Windows 上可用 `gradlew.bat` 完成 Gradle 构建；`build.sh` / `build-phone.sh` 是 Bash 脚本，Windows 下尚未验证。完整环境配置、APK 输出路径、签名方式和常见错误见[构建指南](docs/development/build-guide.md)；测试命令和验收边界见[测试指南](docs/development/testing-guide.md)。
 

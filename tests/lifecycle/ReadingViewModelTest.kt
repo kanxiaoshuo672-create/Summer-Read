@@ -192,6 +192,33 @@ class ReadingViewModelTest {
     }
 
     @Test
+    fun visitChapterKeepsFirstOriginAndRestoreClearsIt() {
+        val localBook = FakeBook()
+        val localReading = FakeReading(ReadingProgress(0, 42, 0, "", 0L))
+        val localOwner = ReaderModelStore()
+        val local = localOwner.model {
+            ReadingViewModel(
+                localReading, FakeBookmarks(), settings, localBook,
+                -1, 0, newSession("a.txt"),
+            )
+        }
+        try {
+            assertEquals(42, local.current.offset)
+            local.visitChapter(1)
+            assertEquals(1, local.current.chapter)
+            local.visitChapter(0)
+            assertTrue(local.hasOrigin())
+            assertEquals(0, local.current.chapter)
+            assertEquals(42, local.restoreOrigin())
+            assertEquals(0, local.current.chapter)
+            assertFalse(local.hasOrigin())
+        } finally {
+            localOwner.clear()
+            runBlocking { local.releaseBook().join() }
+        }
+    }
+
+    @Test
     fun oldProgressIsReanchoredByChapterTitleAfterRuleChanges() {
         val oldBook = FakeBook()
         oldBook.titles = listOf("第 1 章", "第 2 章", "第 3 章")

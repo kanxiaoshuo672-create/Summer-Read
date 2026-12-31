@@ -63,7 +63,7 @@ github.summer_moon.link       # Summer Link
 github.summer_moon.dsh.test   # 设备冒烟测试 APK
 ```
 
-版本以 `AndroidManifest.xml`（手表）和 `phone/build.gradle.kts`（手机）为准；文件名由 `build.sh` / `build-phone.sh` 按当前 versionName 生成。
+版本以 `AndroidManifest.xml`（手表）和 `phone/build.gradle.kts`（手机）为准。`build.sh` / `build-phone.sh` 每次真正构建前会调用 `tools/next-version.py`：`versionName` 按「当天日期 + 当天编译序号」生成，例如 2026-12-31 的第一个包是 `2026123101`，两个应用各自计数，同一天连续构建依次为 `…01`、`…02`；`versionCode` 沿用原来的递增数字，每次构建加一（手表端从 115 起、Summer Link 从 6 起）。`--print-apk` 只预览下一个文件名，不占用序号；构建或签名失败时会恢复版本文件，下次构建仍使用同一序号。
 
 ## 正式签名
 

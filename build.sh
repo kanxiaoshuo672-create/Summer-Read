@@ -2,12 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-version=$(python3 - <<'PY'
-import xml.etree.ElementTree as ET
-manifest = ET.parse('AndroidManifest.xml').getroot()
-print(manifest.attrib['{http://schemas.android.com/apk/res/android}versionName'])
-PY
-)
 flavor=standard
 print_apk=false
 for arg in "$@"; do
@@ -16,11 +10,24 @@ for arg in "$@"; do
     *) echo "未知参数: $arg（仅支持 --print-apk）" >&2; exit 2 ;;
   esac
 done
-apk="summerread-$version.apk"
 if $print_apk; then
-  printf '%s\n' "$apk"
+  # 只预览下一个版本号，不占用序号、不改文件。
+  version=$(python3 tools/next-version.py watch --peek)
+  printf 'summerread-%s.apk\n' "$version"
   exit 0
 fi
+
+# 每次真正构建分配一个新版本号；失败时恢复清单，下次仍用同一个序号。
+version_backup=$(mktemp)
+cp AndroidManifest.xml "$version_backup"
+restore_version() {
+  cp "$version_backup" AndroidManifest.xml
+  rm -f "$version_backup"
+}
+trap restore_version ERR
+trap 'restore_version; exit 130' INT
+version=$(python3 tools/next-version.py watch)
+apk="summerread-$version.apk"
 
 sdk=${DSH_SDK:-${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}}
 if [[ -n $sdk ]]; then export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"; fi
@@ -70,4 +77,7 @@ fi
   --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true \
   --out "$apk" "${unsigned[0]}"
 "$signer" verify --verbose "$apk"
+# 构建和签名都成功，保留新版本号。
+trap - ERR INT
+rm -f "$version_backup"
 printf 'APK: %s\n' "$apk"

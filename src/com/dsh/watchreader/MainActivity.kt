@@ -1,6 +1,7 @@
 package com.dsh.watchreader
 
 import com.dsh.watchreader.repository.ReaderSettings
+import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.net.Uri
@@ -22,6 +23,7 @@ import android.app.Dialog
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.PowerManager
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.Toast
@@ -136,6 +138,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     }
     private var bookSearchDialog: Dialog? = null
     private var renderOpening: Job? = null
+    private var taskWakeLock: PowerManager.WakeLock? = null
     override var libraryScroll: Int = 0
     override var libraryAnchor: String? = null
     override var libraryAnchorFraction: Float = 0f
@@ -147,11 +150,17 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
 
     private val transferListener = object : TransferServer.Listener {
         override fun onUploadStarted(name: String?, totalBytes: Long) {
-            runOnUiThread { (screen as? UploadView)?.onTransferStarted(name, totalBytes) }
+            runOnUiThread {
+                transferController?.onTransferStarted()
+                (screen as? UploadView)?.onTransferStarted(name, totalBytes)
+            }
         }
 
         override fun onUploadProgress(name: String?, progress: Float, bytesRead: Long, totalBytes: Long) {
-            runOnUiThread { (screen as? UploadView)?.onTransferProgress(name, progress, bytesRead, totalBytes) }
+            runOnUiThread {
+                transferController?.onTransferProgress()
+                (screen as? UploadView)?.onTransferProgress(name, progress, bytesRead, totalBytes)
+            }
         }
 
         override fun onUploadSaved(name: String?) {
@@ -176,7 +185,8 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
             Toast.makeText(this, recovery.message, Toast.LENGTH_LONG).show()
         }
         bluetooth.initialize()
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        // 备份/恢复可能跨越屏幕超时；按 BackupViewModel 的 busy 生命周期持有任务级 WakeLock。
+        viewScope.launch { backupModel.state.collect { applyTaskWake(it.busy) } }
         val container = FrameLayout(this)
         root = container
         setContentView(container)
@@ -220,6 +230,8 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
         bluetooth.stop()
         renderOpening?.cancel()
         renderOpening = null
+        // 页面短暂离开时撤销常亮，避免阅读页的 Window flag 泄漏到后台。
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         super.onStop()
     }
 
@@ -277,6 +289,54 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     internal fun dismissBookSearch() {
         bookSearchDialog?.dismiss()
         bookSearchDialog = null
+    }
+
+    /**
+     * 页面级亮屏策略：普通页面不持有 FLAG_KEEP_SCREEN_ON，只有阅读页按现有
+     * 阅读习惯常亮；切换页面时立即同步，防止旧页面的 flag 泄漏到新页面。
+     */
+    /** 任务级保活只跟随备份/恢复的 busy 状态，不用于普通页面常亮。 */
+    @SuppressLint("WakelockTimeout")
+    private fun applyTaskWake(busy: Boolean) {
+        if (busy) {
+            if (taskWakeLock?.isHeld == true) return
+            try {
+                val power = getSystemService(PowerManager::class.java) ?: return
+                val lock = power.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK, "SummerRead:backup",
+                )
+                lock.setReferenceCounted(false)
+                lock.acquire()
+                taskWakeLock = lock
+            } catch (error: Exception) {
+                AppLog.d("Activity", "backup wake lock failed ${AppLog.errorClass(error)}")
+            }
+        } else {
+            releaseTaskWake()
+        }
+    }
+
+    private fun releaseTaskWake() {
+        taskWakeLock?.let {
+            try {
+                if (it.isHeld) it.release()
+            } catch (error: Exception) {
+                AppLog.d("Activity", "backup wake lock release failed ${AppLog.errorClass(error)}")
+            }
+        }
+        taskWakeLock = null
+    }
+
+    internal fun applyPageKeepScreen() {
+        try {
+            if (screen?.keepScreenOn() == true) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        } catch (error: Exception) {
+            AppLog.d("Activity", "apply keep-screen failed ${AppLog.errorClass(error)}")
+        }
     }
 
     override fun applyBrightness() {
@@ -393,6 +453,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
         val changing = isChangingConfigurations
         bluetooth.stop()
         viewScope.cancel()
+        releaseTaskWake()
         dismissBookSearch()
         stopServer()
         navigator.releaseViews()
@@ -413,6 +474,7 @@ internal open class MainActivity : ComponentActivity(), ScreenHost {
     override fun onResume() {
         super.onResume()
         applyBrightness()
+        applyPageKeepScreen()
         screen?.onResume()
     }
 
