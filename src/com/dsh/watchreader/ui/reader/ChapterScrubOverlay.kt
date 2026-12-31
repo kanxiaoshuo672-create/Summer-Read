@@ -408,7 +408,7 @@ internal class ChapterScrubOverlay(
      */
     private fun drawGuide(canvas: Canvas, m: ChapterScrubGeometry.Metrics, now: Long) {
         val colors = Ui.palette(context)
-        val radius = ChapterScrubGeometry.radius(m) - 3.2f * m.unit
+        val radius = ChapterScrubGeometry.radius(m) - ChapterScrubGeometry.GUIDE_INSET_DP * m.unit
         if (radius <= 0f) return
         val shader = ensureGuideShader(m, colors)
         val t = if (M3eMotion.enabled()) now else 0L

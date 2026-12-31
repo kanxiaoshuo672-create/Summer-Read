@@ -19,6 +19,8 @@ import kotlin.math.sqrt
 internal object ChapterScrubGeometry {
     const val ARC_HALF_DEG = 65f
     const val ARC_SPAN_DEG = ARC_HALF_DEG * 2f
+    /** LIST 态引导流光的半径内缩；触摸安全圆必须能覆盖它。 */
+    const val GUIDE_INSET_DP = 3.2f
     const val SIDE_NONE = 0
     const val SIDE_LEFT = -1
     const val SIDE_RIGHT = 1
@@ -28,7 +30,8 @@ internal object ChapterScrubGeometry {
      * 10.2dp 参考值：那会让弧轨在章节卡片上缘切进卡片内部。
      */
     private const val TRACK_INSET_DP = 5f
-    private const val SAFE_INSET_DP = 4f
+    /** 3.2dp 的 LIST 引导弧必须落在触摸安全圆内。 */
+    private const val SAFE_INSET_DP = 2.5f
     private const val CARD_GAP_DP = 1.5f
     /** 热区向弧轨内侧最多扩 12dp；行间空隙再宽也不能一路扩到列表中间。 */
     private const val HOT_BAND_DP = 12f
@@ -76,7 +79,7 @@ internal object ChapterScrubGeometry {
     fun trackRadius(m: Metrics): Float =
         if (m.unit <= 0f) 0f else (radius(m) - TRACK_INSET_DP * m.unit).coerceAtLeast(0f)
 
-    /** 触摸允许到达的圆内安全半径，比物理边缘再缩进 4dp。 */
+    /** 触摸允许到达的圆内安全半径，比物理边缘再缩进 2.5dp；覆盖外沿引导流光。 */
     fun safeRadius(m: Metrics): Float =
         if (m.unit <= 0f) 0f else (radius(m) - SAFE_INSET_DP * m.unit).coerceAtLeast(0f)
 

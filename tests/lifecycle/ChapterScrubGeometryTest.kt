@@ -119,6 +119,17 @@ class ChapterScrubGeometryTest {
     }
 
     @Test
+    fun listGuideRadiusStaysInsideTouchSafeCircle() {
+        val m = metrics()
+        val guideRadius = ChapterScrubGeometry.radius(m) -
+            ChapterScrubGeometry.GUIDE_INSET_DP * m.unit
+        val point = ChapterScrubGeometry.pointAt(
+            m, ChapterScrubGeometry.SIDE_RIGHT, 0f, guideRadius,
+        )
+        assertEquals(ChapterScrubGeometry.SIDE_RIGHT, ChapterScrubGeometry.sideAt(m, point.x, point.y))
+    }
+
+    @Test
     fun invalidSizesAndSingleEntryDisableTheTrack() {
         assertEquals(ChapterScrubGeometry.SIDE_NONE, ChapterScrubGeometry.sideAt(metrics(w = 0), 0f, 0f))
         assertEquals(
