@@ -3,6 +3,8 @@ package com.dsh.srbt
 import com.dsh.srbt.link.BtProtocolException
 import com.dsh.srbt.link.ConnectionPhase
 import com.dsh.srbt.link.Frame
+import com.dsh.srbt.link.LinkCloseCategory
+import com.dsh.srbt.link.LinkCloseInfo
 import com.dsh.srbt.link.LinkManager
 import com.dsh.srbt.link.PeerConnection
 import com.dsh.srbt.model.BtConstants
@@ -21,6 +23,7 @@ import com.dsh.srbt.model.TransferAcceptPolicy
 import com.dsh.srbt.model.TransferTask
 import com.dsh.srbt.transfer.FileTransferManager
 import com.dsh.srbt.transfer.TaskStore
+import com.dsh.srbt.transfer.TransferDiagnosticEvent
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
@@ -73,6 +76,9 @@ class BtEngine private constructor(context: Context) {
         fun onTextMessage(message: TextMessage, from: BtPeer?) {}
         fun onOffer(task: TransferTask) {}
         fun onNotice(message: String) {}
+
+        /** 传输诊断事件；默认空实现，现有 Listener 无需改动。 */
+        fun onTransferEvent(event: TransferDiagnosticEvent) {}
     }
 
     data class EngineState(
@@ -213,6 +219,16 @@ class BtEngine private constructor(context: Context) {
     fun snapshot(): EngineState = state
 
     fun tasks(): List<TransferTask> = store.all()
+
+    /**
+     * FSC 测试开始前调用，建立独立 runId 事件边界；同一 runId 的事件不会混入历史任务。
+     * 返回 runId，测试结束后可调用 [endTransferDiagnosticRun]。
+     */
+    fun beginTransferDiagnosticRun(): String = fileManager.beginDiagnosticRun()
+
+    fun endTransferDiagnosticRun() = fileManager.endDiagnosticRun()
+
+    fun transferDiagnosticEvents(): List<TransferDiagnosticEvent> = fileManager.diagnosticEvents()
 
     fun recentMessages(): List<TextMessage> = synchronized(lastMessages) { lastMessages.toList() }
 
@@ -597,6 +613,10 @@ class BtEngine private constructor(context: Context) {
             notifyListeners { it.onNotice(message) }
         }
 
+        override fun onTransferEvent(event: TransferDiagnosticEvent) {
+            notifyListeners { it.onTransferEvent(event) }
+        }
+
         override fun publish(task: TransferTask, temp: File): FileTransferManager.PublishResult =
             publishCallback?.invoke(task, temp) ?: FileTransferManager.PublishResult(false, reason = "未配置保存位置")
         }
@@ -618,6 +638,8 @@ class BtEngine private constructor(context: Context) {
         }
 
         override fun onFrame(connection: PeerConnection, frame: Frame) {
+            // 旧连接/旧代数上的帧不得进入业务层：既不修改任务状态，也不触发 ACK/CANCEL/PAUSE。
+            if (connections.current !== connection) return
             when (frame.type) {
                 MessageType.TEXT -> {
                     val text = try {
@@ -675,8 +697,19 @@ class BtEngine private constructor(context: Context) {
         }
 
         override fun onDisconnected(reason: String) {
+            onDisconnected(
+                reason,
+                LinkCloseInfo(
+                    category = LinkCloseCategory.UNKNOWN,
+                    message = reason,
+                ),
+            )
+        }
+
+        override fun onDisconnected(reason: String, info: LinkCloseInfo) {
             pendingOffers.clear()
-            fileManager.unbind()
+            // 断连只把进行中的任务置为 INTERRUPTED，保留接收端确认偏移；不要取消/重建任务。
+            fileManager.unbind(info)
             updateState {
                 it.copy(
                     phase = if (connections.isListening) ConnectionPhase.LISTENING else ConnectionPhase.IDLE,

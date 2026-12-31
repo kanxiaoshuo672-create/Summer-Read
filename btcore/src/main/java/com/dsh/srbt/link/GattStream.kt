@@ -93,6 +93,7 @@ internal class GattStream(
         while (System.currentTimeMillis() < deadline) {
             if (done.get()) return false
             if (sender(packet)) return true
+            if (done.get()) return false
             try {
                 Thread.sleep(15L)
             } catch (_: InterruptedException) {
@@ -107,11 +108,11 @@ internal class GattStream(
         if (done.get()) return
         val decoded = GattPacket.decode(packet)
         if (decoded == null) {
-            fail("GATT 数据校验失败")
+            fail("GATT 数据校验失败（CRC/格式错误）")
             return
         }
         if (decoded.seq != expected) {
-            fail("GATT 丢包（期望 ${expected}，收到 ${decoded.seq}）")
+            fail("GATT 丢包或序号错误（期望 ${expected}，收到 ${decoded.seq}）")
             return
         }
         expected = if (decoded.seq == Int.MAX_VALUE) 0 else decoded.seq + 1
@@ -120,7 +121,7 @@ internal class GattStream(
         }
     }
 
-    private fun fail(reason: String) {
+    internal fun fail(reason: String) {
         if (done.compareAndSet(false, true)) {
             failure = IOException(reason)
             Log.w("SummerGatt", "$reason ($remoteAddress)")

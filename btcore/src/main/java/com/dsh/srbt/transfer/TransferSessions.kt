@@ -33,5 +33,8 @@ internal class ReceiveSession(
     var offset: Long,
     var expectedSeq: Int,
 ) {
+    /** 保护写入/关闭/删除临时文件不互相覆盖。 */
+    val lock = java.lang.Object()
+
     @Volatile var closed = false
 }

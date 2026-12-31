@@ -81,14 +81,63 @@ class TaskStore(context: Context) {
         true
     }
 
-    fun update(id: String, block: (TransferTask) -> TransferTask): TransferTask? {
-        synchronized(lock) {
-            val old = tasks[id] ?: return null
-            val next = block(old).copy(updatedAt = System.currentTimeMillis())
-            tasks[id] = next
-            saveLocked()
-            return next
-        }
+    internal data class TaskUpdate(val previous: TransferTask, val current: TransferTask)
+
+    fun update(id: String, block: (TransferTask) -> TransferTask): TransferTask? =
+        updateTracked(id, TaskStateRules.Evidence.NONE, block)?.current
+
+    /**
+     * 条件更新：只有当前状态仍在 [expected] 中才执行。检查和写入在同一把锁内完成，
+     * 用于 PREPARING 期间取消、迟到回调等竞态场景。
+     */
+    fun updateIfState(
+        id: String,
+        expected: Set<TaskState>,
+        block: (TransferTask) -> TransferTask,
+    ): TransferTask? = updateIfStateTracked(id, expected, TaskStateRules.Evidence.NONE, block)?.current
+
+    internal fun updateIfState(
+        id: String,
+        expected: TaskState,
+        block: (TransferTask) -> TransferTask,
+    ): TransferTask? = updateIfStateTracked(id, setOf(expected), TaskStateRules.Evidence.NONE, block)?.current
+
+    internal fun updateIfStateTracked(
+        id: String,
+        expected: Set<TaskState>,
+        evidence: TaskStateRules.Evidence,
+        block: (TransferTask) -> TransferTask,
+    ): TaskUpdate? = synchronized(lock) {
+        val old = tasks[id] ?: return null
+        if (old.state !in expected) return null
+        applyUpdateLocked(old, evidence, block)
+    }
+
+    internal fun updateTracked(
+        id: String,
+        evidence: TaskStateRules.Evidence,
+        block: (TransferTask) -> TransferTask,
+    ): TaskUpdate? = synchronized(lock) {
+        val old = tasks[id] ?: return null
+        applyUpdateLocked(old, evidence, block)
+    }
+
+    /**
+     * 应用一次更新并统一校验状态迁移。等价于拒绝非法转换：状态被规则否决时整条
+     * 更新都不落盘，避免迟到回调只改掉 error/finishedAt 等字段。
+     */
+    private fun applyUpdateLocked(
+        old: TransferTask,
+        evidence: TaskStateRules.Evidence,
+        block: (TransferTask) -> TransferTask,
+    ): TaskUpdate? {
+        val requested = block(old)
+        val resolved = TaskStateRules.resolve(old.state, requested.state, evidence)
+        if (requested.state != old.state && resolved != requested.state) return null
+        val next = requested.copy(state = resolved, updatedAt = System.currentTimeMillis())
+        tasks[old.id] = next
+        saveLocked()
+        return TaskUpdate(old, next)
     }
 
     fun remove(id: String) {
@@ -208,6 +257,10 @@ class TaskStore(context: Context) {
         .put("startedAt", task.startedAt)
         .put("createdAt", task.createdAt)
         .put("updatedAt", task.updatedAt)
+        .put("finishedAt", task.finishedAt)
+        .put("reasonCode", task.reasonCode ?: JSONObject.NULL)
+        .put("lastAttemptDurationMs", task.lastAttemptDurationMs ?: JSONObject.NULL)
+        .put("totalDurationMs", task.totalDurationMs ?: JSONObject.NULL)
 
     private fun nullable(json: JSONObject, name: String): String? =
         if (!json.has(name) || json.isNull(name)) null
@@ -241,6 +294,13 @@ class TaskStore(context: Context) {
             startedAt = json.optLong("startedAt", 0L),
             createdAt = json.optLong("createdAt", System.currentTimeMillis()),
             updatedAt = json.optLong("updatedAt", System.currentTimeMillis()),
+            finishedAt = json.optLong("finishedAt", 0L),
+            reasonCode = nullable(json, "reasonCode"),
+            lastAttemptDurationMs = nullableLong(json, "lastAttemptDurationMs"),
+            totalDurationMs = nullableLong(json, "totalDurationMs"),
         )
     }
+
+    private fun nullableLong(json: JSONObject, name: String): Long? =
+        if (!json.has(name) || json.isNull(name)) null else json.optLong(name, 0L)
 }

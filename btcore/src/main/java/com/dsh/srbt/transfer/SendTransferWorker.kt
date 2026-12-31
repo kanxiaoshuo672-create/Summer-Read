@@ -59,7 +59,9 @@ internal class SendTransferWorker(private val host: TransferHost) {
             val task = host.store.get(id) ?: continue
             if (task.state != TaskState.QUEUED && task.state != TaskState.INTERRUPTED) continue
             val conn = host.connection() ?: run {
-                host.updateTask(id) { it.copy(state = TaskState.INTERRUPTED) }
+                host.updateTask(id, reason = TransferReasonCode.LINK_DISCONNECTED) {
+                    it.copy(state = TaskState.INTERRUPTED, error = "连接已断开")
+                }
                 continue
             }
             try {
@@ -69,9 +71,16 @@ internal class SendTransferWorker(private val host: TransferHost) {
             } catch (_: TaskPaused) {
                 host.updateTask(id) { it.copy(state = TaskState.PAUSED) }
             } catch (error: TaskRejected) {
-                host.updateTask(id) { it.copy(state = TaskState.FAILED, error = error.message) }
+                host.updateTask(id, reason = TransferReasonCode.PEER_REJECTED) {
+                    it.copy(state = TaskState.FAILED, error = error.message)
+                }
             } catch (error: Exception) {
-                host.updateTask(id) {
+                val reason = (error as? TransferFailure)?.reasonCode ?: failureCode(error)
+                host.updateTask(
+                    id,
+                    reason = reason,
+                    exceptionCategory = error.javaClass.simpleName,
+                ) {
                     it.copy(
                         state = TaskState.INTERRUPTED,
                         error = error.message ?: "传输中断",
@@ -81,26 +90,44 @@ internal class SendTransferWorker(private val host: TransferHost) {
         }
     }
 
+    private fun failureCode(error: Exception): TransferReasonCode = when {
+        error is java.io.EOFException -> TransferReasonCode.LINK_DISCONNECTED
+        error is IOException && error.message?.contains("连接") == true -> TransferReasonCode.LINK_DISCONNECTED
+        error is IOException -> TransferReasonCode.STORAGE_IO_ERROR
+        else -> TransferReasonCode.UNKNOWN
+    }
+
     private fun sendOne(task: TransferTask, conn: PeerConnection) {
         val source = task.localPath?.let(::File)
         if (source == null || !source.isFile) {
-            host.updateTask(task.id) { it.copy(state = TaskState.FAILED, error = "源文件已不可用") }
+            host.updateTask(task.id, reason = TransferReasonCode.SOURCE_UNAVAILABLE) {
+                it.copy(state = TaskState.FAILED, error = "源文件已不可用")
+            }
             return
         }
         if (task.sha256.length != 64 || task.size < 0) {
-            host.updateTask(task.id) { it.copy(state = TaskState.FAILED, error = "文件准备不完整") }
+            host.updateTask(task.id, reason = TransferReasonCode.PREPARE_FAILED) {
+                it.copy(state = TaskState.FAILED, error = "文件准备不完整")
+            }
             return
         }
         val session = SendSession(task.id, task.size, task.chunkSize)
         host.sessions.putSend(session)
         host.acquireWakeLock()
         try {
-            host.updateTask(task.id) {
+            // 取消与 worker 启动存在窗口：确认任务仍允许发送，取消中的任务绝不能发 OFFER。
+            val latest = host.store.get(task.id)
+            if (latest?.state == TaskState.CANCELLED) throw TaskCancelled()
+            if (latest == null || (latest.state != TaskState.QUEUED && latest.state != TaskState.INTERRUPTED)) {
+                return
+            }
+            host.updateTask(task.id, expected = setOf(TaskState.QUEUED, TaskState.INTERRUPTED)) {
                 it.copy(
                     state = TaskState.WAITING_ACCEPT,
                     peerId = conn.peer.deviceId,
                     peerName = conn.peer.name,
                     error = null,
+                    reasonCode = null,
                 )
             }
             val offered = conn.send(
@@ -109,7 +136,7 @@ internal class SendTransferWorker(private val host: TransferHost) {
                     FileOffer(task.id, task.fileName, task.size, task.sha256, task.chunkSize, task.mime),
                 ),
             )
-            if (!offered) throw IOException("连接已断开")
+            if (!offered) throw TransferFailure(TransferReasonCode.LINK_DISCONNECTED, "连接已断开")
             val accept = awaitAccept(session, conn)
             session.verified?.let { verified ->
                 finishSend(task, verified)
@@ -133,27 +160,23 @@ internal class SendTransferWorker(private val host: TransferHost) {
             streamFile(task, source, conn, session, offset)
             awaitAllAcked(session, conn)
             if (!conn.send(MessageType.DONE, Messages.encodeDone(task.id, task.sha256))) {
-                throw IOException("连接已断开")
+                throw TransferFailure(TransferReasonCode.LINK_DISCONNECTED, "连接已断开")
             }
             val verified = awaitVerified(session, conn)
             if (verified?.ok == true) {
-                host.updateTask(task.id) {
-                    it.copy(
-                        state = TaskState.COMPLETED,
-                        confirmedOffset = task.size,
-                        savedName = verified.savedName,
-                    )
-                }
-                host.store.get(task.id)?.let { host.listener.onTransferCompleted(it) }
-                host.deleteSendCache(task)
+                completeSend(task, verified)
             } else {
-                host.updateTask(task.id) {
+                host.updateTask(task.id, reason = TransferReasonCode.VERIFY_FAILED) {
                     it.copy(state = TaskState.FAILED, error = verified?.reason ?: "文件校验失败")
                 }
             }
         } finally {
             host.sessions.removeSend(task.id)
             host.releaseWakeIfIdle()
+            val latest = host.store.get(task.id)
+            if (latest != null && (latest.state == TaskState.CANCELLED || latest.state == TaskState.COMPLETED)) {
+                host.deleteSendCache(latest)
+            }
         }
     }
 
@@ -179,7 +202,7 @@ internal class SendTransferWorker(private val host: TransferHost) {
                     MessageType.CHUNK,
                     Messages.encodeChunk(task.id, seq, session.nextOffset, data),
                 )
-                if (!sent) throw IOException("连接已断开")
+                if (!sent) throw TransferFailure(TransferReasonCode.LINK_DISCONNECTED, "连接已断开")
                 session.nextOffset += count
                 seq++
             }
@@ -190,7 +213,7 @@ internal class SendTransferWorker(private val host: TransferHost) {
         var retries = 0
         while (true) {
             checkAbort(session)
-            if (!conn.isOpen) throw IOException("连接已断开")
+            if (!conn.isOpen) throw TransferFailure(TransferReasonCode.LINK_DISCONNECTED, "连接已断开")
             if (host.ack.canSend(session)) return
             val timedOut = synchronized(session.lock) {
                 if (host.ack.timedOut(session)) {
@@ -203,7 +226,9 @@ internal class SendTransferWorker(private val host: TransferHost) {
             checkAbort(session)
             if (timedOut) {
                 retries++
-                if (retries > BtConstants.SEND_RETRIES) throw IOException("等待接收确认超时")
+                if (retries > BtConstants.SEND_RETRIES) {
+                    throw TransferFailure(TransferReasonCode.ACK_TIMEOUT, "等待接收确认超时")
+                }
                 resendUnacked(session, conn)
                 host.ack.markAckDeadline(session)
             }
@@ -214,7 +239,7 @@ internal class SendTransferWorker(private val host: TransferHost) {
         var retries = 0
         while (session.ackedOffset < session.size) {
             checkAbort(session)
-            if (!conn.isOpen) throw IOException("连接已断开")
+            if (!conn.isOpen) throw TransferFailure(TransferReasonCode.LINK_DISCONNECTED, "连接已断开")
             val timedOut = synchronized(session.lock) {
                 if (host.ack.timedOut(session)) {
                     true
@@ -226,7 +251,9 @@ internal class SendTransferWorker(private val host: TransferHost) {
             checkAbort(session)
             if (timedOut) {
                 retries++
-                if (retries > BtConstants.SEND_RETRIES) throw IOException("传输确认超时")
+                if (retries > BtConstants.SEND_RETRIES) {
+                    throw TransferFailure(TransferReasonCode.ACK_TIMEOUT, "传输确认超时")
+                }
                 resendUnacked(session, conn)
                 host.ack.markAckDeadline(session)
             }
@@ -259,8 +286,8 @@ internal class SendTransferWorker(private val host: TransferHost) {
             while (session.accept == null && session.rejected == null && session.verified == null) {
                 checkAbort(session)
                 val remaining = deadline - System.currentTimeMillis()
-                if (remaining <= 0) throw IOException("对方未确认接收")
-                if (!conn.isOpen) throw IOException("连接已断开")
+                if (remaining <= 0) throw TransferFailure(TransferReasonCode.OFFER_TIMEOUT, "对方未确认接收")
+                if (!conn.isOpen) throw TransferFailure(TransferReasonCode.LINK_DISCONNECTED, "连接已断开")
                 session.lock.wait(minOf(remaining, 500L))
             }
             session.rejected?.let { throw TaskRejected(it) }
@@ -269,22 +296,39 @@ internal class SendTransferWorker(private val host: TransferHost) {
                 // was lost). Treat the offer as acknowledged instead of waiting for a new ACCEPT.
                 return FileAccept(session.taskId, session.size, session.chunkSize, 1)
             }
-            return session.accept ?: throw IOException("对方未确认接收")
+            return session.accept
+                ?: throw TransferFailure(TransferReasonCode.OFFER_TIMEOUT, "对方未确认接收")
         }
     }
 
     private fun finishSend(task: TransferTask, verified: VerifiedMessage) {
         if (verified.ok) {
-            host.updateTask(task.id) {
-                it.copy(state = TaskState.COMPLETED, confirmedOffset = task.size, savedName = verified.savedName)
-            }
-            host.store.get(task.id)?.let { host.listener.onTransferCompleted(it) }
-            host.deleteSendCache(task)
+            completeSend(task, verified)
         } else {
-            host.updateTask(task.id) {
+            host.updateTask(task.id, reason = TransferReasonCode.VERIFY_FAILED) {
                 it.copy(state = TaskState.FAILED, error = verified.reason ?: "文件校验失败")
             }
         }
+    }
+
+    private fun completeSend(task: TransferTask, verified: VerifiedMessage) {
+        val before = host.store.get(task.id)?.state
+        host.updateTask(
+            task.id,
+            evidence = TaskStateRules.Evidence.VERIFIED_SUCCESS,
+        ) {
+            it.copy(
+                state = TaskState.COMPLETED,
+                confirmedOffset = task.size,
+                savedName = verified.savedName,
+                error = null,
+                reasonCode = null,
+            )
+        }
+        if (before != TaskState.COMPLETED) {
+            host.store.get(task.id)?.let { host.listener.onTransferCompleted(it) }
+        }
+        host.deleteSendCache(task)
     }
 
     private fun awaitVerified(session: SendSession, conn: PeerConnection): VerifiedMessage? {
@@ -293,8 +337,10 @@ internal class SendTransferWorker(private val host: TransferHost) {
             while (session.verified == null) {
                 checkAbort(session)
                 val remaining = deadline - System.currentTimeMillis()
-                if (remaining <= 0) throw IOException("等待文件校验收超时")
-                if (!conn.isOpen) throw IOException("连接已断开")
+                if (remaining <= 0) {
+                    throw TransferFailure(TransferReasonCode.VERIFY_TIMEOUT, "等待文件校验收超时")
+                }
+                if (!conn.isOpen) throw TransferFailure(TransferReasonCode.LINK_DISCONNECTED, "连接已断开")
                 session.lock.wait(minOf(remaining, 500L))
             }
             return session.verified

@@ -32,6 +32,7 @@ internal class GattServerChannel(
     @Volatile private var device: BluetoothDevice? = null
     @Volatile private var stream: GattStream? = null
     @Volatile private var notifyPending = false
+    @Volatile private var notifyStatus: Int = BluetoothGatt.GATT_FAILURE
 
     fun start(): Boolean {
         val manager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return false
@@ -94,6 +95,7 @@ internal class GattServerChannel(
         val characteristic = tx ?: return false
         synchronized(notifyLock) {
             notifyPending = true
+            notifyStatus = BluetoothGatt.GATT_FAILURE
             val accepted: Boolean = try {
                 if (Build.VERSION.SDK_INT >= 33) {
                     // The API 33 overload reports a BluetoothStatusCodes value, 0 == SUCCESS.
@@ -120,8 +122,21 @@ internal class GattServerChannel(
                     break
                 }
             }
+            val completed = !notifyPending
             notifyPending = false
-            return true
+            // A timeout or a non-success onNotificationSent status is a real failure; never
+            // report the notification as sent.
+            val ok = completed && notifyStatus == BluetoothGatt.GATT_SUCCESS
+            if (!ok) {
+                val reason = if (completed) {
+                    "GATT 通知发送失败（status=$notifyStatus）"
+                } else {
+                    "GATT 通知超时"
+                }
+                Log.w(tag, reason)
+                stream?.fail(reason)
+            }
+            return ok
         }
     }
 
@@ -218,8 +233,12 @@ internal class GattServerChannel(
 
         override fun onNotificationSent(device: BluetoothDevice, status: Int) {
             synchronized(notifyLock) {
+                notifyStatus = status
                 notifyPending = false
                 notifyLock.notifyAll()
+            }
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                stream?.fail("GATT 通知发送失败（status=$status）")
             }
         }
     }

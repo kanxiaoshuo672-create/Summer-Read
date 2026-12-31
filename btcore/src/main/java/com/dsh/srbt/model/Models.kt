@@ -116,6 +116,14 @@ data class TransferTask(
     val startedAt: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
+    /** 终态完成时间；0 表示尚未完成。 */
+    val finishedAt: Long = 0L,
+    /** 本地原因代码（[com.dsh.srbt.transfer.TransferReasonCode] 名称）；旧版记录为 null。 */
+    val reasonCode: String? = null,
+    /** 最近一次实际传输尝试的单调耗时；未测量为 null，不能用 0 代替。 */
+    val lastAttemptDurationMs: Long? = null,
+    /** 跨续传尝试累计的实际传输耗时；未测量为 null。 */
+    val totalDurationMs: Long? = null,
 ) {
     val progress: Float
         get() = if (size <= 0L) 0f else (confirmedOffset.toDouble() / size).coerceIn(0.0, 1.0).toFloat()

@@ -60,6 +60,11 @@ class LinkManager(
         fun onFrame(connection: PeerConnection, frame: Frame)
         fun onConnected(connection: PeerConnection)
         fun onDisconnected(reason: String)
+
+        /** 默认实现保持旧宿主兼容；新宿主可读取真实关闭原因。 */
+        fun onDisconnected(reason: String, info: LinkCloseInfo) {
+            onDisconnected(reason)
+        }
         fun onError(message: String)
         fun onProgress(message: String)
         fun canReplaceActive(): Boolean

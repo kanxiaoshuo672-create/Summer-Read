@@ -88,6 +88,7 @@ internal class ConnectionCoordinator(
                 val current = activeConnection
                 if (current == null) {
                     activeConnection = pick
+                    pick.markGeneration(generation.get())
                     winner = pick
                     losers += rest
                     settled = true
@@ -96,8 +97,9 @@ internal class ConnectionCoordinator(
                     losers += pick
                 } else {
                     activeConnection = null
-                    current.close()
+                    current.closeLocally()
                     activeConnection = pick
+                    pick.markGeneration(generation.get())
                     winner = pick
                     losers += rest
                     settled = true
@@ -144,7 +146,8 @@ internal class ConnectionCoordinator(
                     else -> host.onFrame(connection, frame)
                 }
             },
-            { _ ->
+            { error ->
+                val detail = connection.closeInfo(error)
                 val wasActive = synchronized(lock) {
                     if (activeConnection === connection) {
                         activeConnection = null
@@ -157,7 +160,7 @@ internal class ConnectionCoordinator(
                 }
                 if (wasActive) {
                     publishPhase(force = true)
-                    host.onDisconnected("${connection.channel.label} 连接已断开")
+                    host.onDisconnected(describeClose(detail), detail)
                 }
             },
         )
@@ -177,13 +180,13 @@ internal class ConnectionCoordinator(
             machine.moveTo(LinkState.CLOSING)
             machine.moveTo(LinkState.DISCONNECTED)
         }
-        old?.close()
+        old?.closeLocally()
         oldPending.forEach {
             it.sendBusy("连接已断开")
             it.close()
         }
         publishPhase(force = true)
-        if (old != null) host.onDisconnected(reason)
+        if (old != null) host.onDisconnected(reason, LinkCloseInfo.local(reason, old))
         return old != null
     }
 
@@ -265,6 +268,20 @@ internal class ConnectionCoordinator(
         // 这些状态不改变用户可见的连接阶段：监听时仍显示监听，空闲时仍显示空闲。
         LinkState.DISCONNECTED, LinkState.SCANNING, LinkState.RECONNECTING, LinkState.CLOSING, LinkState.FAILED ->
             if (listening()) ConnectionPhase.LISTENING else ConnectionPhase.IDLE
+    }
+
+    /** 把真实关闭原因转成用户可读文本，同时保留结构化 [LinkCloseInfo] 给上层诊断。 */
+    private fun describeClose(info: LinkCloseInfo): String {
+        val channel = info.channel ?: "连接"
+        val detail = info.message?.takeIf { it.isNotBlank() }?.let { "（$it）" }.orEmpty()
+        return when (info.category) {
+            LinkCloseCategory.LOCAL_DISCONNECT -> info.message ?: "已断开连接"
+            LinkCloseCategory.PEER_CLOSED -> "$channel：对端已关闭或连接丢失"
+            LinkCloseCategory.SOCKET_IO -> "$channel：Socket IO 异常$detail"
+            LinkCloseCategory.READ_ERROR -> "$channel：读取异常$detail"
+            LinkCloseCategory.SEND_ERROR -> "$channel：发送异常$detail"
+            LinkCloseCategory.UNKNOWN -> "$channel：未知连接异常$detail"
+        }
     }
 
     private fun publishPhase(force: Boolean = false) {

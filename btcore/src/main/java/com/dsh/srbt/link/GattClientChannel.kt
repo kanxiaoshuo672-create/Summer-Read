@@ -99,7 +99,7 @@ internal class GattClientChannel(
             negotiationDone = true
             problem = reason
             ready.countDown()
-            stream?.close()
+            stream?.fail(reason)
             closeGatt()
         }
         onLog(reason)
@@ -155,17 +155,11 @@ internal class GattClientChannel(
 
     private fun send(packet: ByteArray): Boolean {
         if (closed) return false
-        val windowed = acquireSlot()
-        if (!windowed) {
-            // Some vendor stacks never deliver onCharacteristicWrite for write-without-response.
-            // Sending without a credit keeps the stream alive; GattPacket sequence checks turn
-            // any resulting loss into a clean reconnect instead of a silent stall.
-            Log.w(tag, "GATT write window stalled, sending without credit")
-        }
+        if (!acquireSlot()) return false
         val connection = gatt
         val characteristic = rx
         if (connection == null || characteristic == null) {
-            if (windowed) releaseSlot()
+            releaseSlot()
             return false
         }
         val accepted: Boolean = try {
@@ -173,11 +167,11 @@ internal class GattClientChannel(
                 connection.writeCharacteristic(
                     characteristic,
                     packet,
-                    BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE,
+                    BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT,
                 ) == 0
             } else {
                 @Suppress("DEPRECATION")
-                characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+                characteristic.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
                 @Suppress("DEPRECATION")
                 characteristic.value = packet
                 @Suppress("DEPRECATION")
@@ -187,7 +181,7 @@ internal class GattClientChannel(
             Log.w(tag, "write failed", error)
             false
         }
-        if (!accepted && windowed) releaseSlot()
+        if (!accepted) releaseSlot()
         return accepted
     }
 
@@ -283,6 +277,10 @@ internal class GattClientChannel(
             status: Int,
         ) {
             releaseSlot()
+            if (characteristic.uuid != BtConstants.GATT_RX_UUID) return
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                fail("GATT 写入失败（status=$status）")
+            }
         }
 
         override fun onCharacteristicChanged(
