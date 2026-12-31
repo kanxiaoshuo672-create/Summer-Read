@@ -6,7 +6,9 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import com.dsh.srbt.model.BtUtil
+import com.dsh.srbt.model.TaskDirection
 import com.dsh.srbt.model.TaskState
 import com.dsh.srbt.model.TextMessage
 import com.dsh.srbt.model.TransferTask
@@ -18,6 +20,9 @@ internal object LinkNotifications {
     const val ONGOING_ID = 7201
     const val OFFER_ID = 7202
     const val MESSAGE_ID = 7203
+
+    /** 进度条颜色，避免依赖 Compose 主题实现通知样式。 */
+    private const val PROGRESS_COLOR = 0xFF2E9E7E.toInt()
 
     fun ensureChannels(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -37,15 +42,27 @@ internal object LinkNotifications {
         )
     }
 
-    fun ongoing(context: Context, title: String, text: String): Notification {
+    /**
+     * 前台服务常驻通知。Android 16+ 且存在进行中的任务时会请求提升为实时活动，
+     * ColorOS 16+ 将其显示为流体云；没有提升权限或旧系统会自动降级为普通进度通知。
+     */
+    fun ongoing(
+        context: Context,
+        title: String,
+        text: String,
+        tasks: List<TransferTask> = emptyList(),
+    ): Notification {
         ensureChannels(context)
-        return Notification.Builder(context, CHANNEL_SERVICE)
+        val live = liveTask(tasks)
+        val percent = live?.let(::progressPercent) ?: 0
+        val builder = Notification.Builder(context, CHANNEL_SERVICE)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
             .setContentText(text)
             .setContentIntent(openApp(context))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
+            .setShowWhen(false)
             .addAction(
                 Notification.Action.Builder(
                     null,
@@ -58,7 +75,45 @@ internal object LinkNotifications {
                     ),
                 ).build(),
             )
-            .build()
+        if (Build.VERSION.SDK_INT >= 36) {
+            if (live != null) {
+                builder.setStyle(
+                    Notification.ProgressStyle()
+                        .setStyledByProgress(false)
+                        .setProgress(percent)
+                        .setProgressSegments(
+                            listOf(
+                                Notification.ProgressStyle.Segment(100).setColor(PROGRESS_COLOR),
+                            ),
+                        ),
+                )
+                builder.setShortCriticalText(shortText(live, percent))
+                builder.setCategory(Notification.CATEGORY_PROGRESS)
+                // 没有系统提升权限时仍保留普通进度通知，不强行请求提升。
+                builder.setRequestPromotedOngoing(LinkLiveUpdates.canPromote(context))
+            } else {
+                // 没有活动任务时主动退出提升态，避免流体云残留旧进度。
+                builder.setRequestPromotedOngoing(false)
+            }
+        } else if (live != null) {
+            builder.setProgress(100, percent, false)
+        }
+        return builder.build()
+    }
+
+    private fun liveTask(tasks: List<TransferTask>): TransferTask? =
+        tasks.firstOrNull { it.state == TaskState.TRANSFERRING }
+            ?: tasks.firstOrNull { it.state == TaskState.WAITING_ACCEPT }
+            ?: tasks.firstOrNull { it.state == TaskState.PAUSED }
+
+    private fun progressPercent(task: TransferTask): Int =
+        if (task.size <= 0L) 0 else ((task.confirmedOffset * 100L) / task.size).toInt().coerceIn(0, 100)
+
+    private fun shortText(task: TransferTask, percent: Int): String = when (task.state) {
+        TaskState.WAITING_ACCEPT -> "等待确认"
+        TaskState.PAUSED -> "已暂停"
+        TaskState.TRANSFERRING -> "$percent%"
+        else -> "传输中"
     }
 
     fun offer(context: Context, task: TransferTask): Notification {
@@ -116,12 +171,16 @@ internal object LinkNotifications {
     }
 
     fun activeSummary(tasks: List<TransferTask>): String {
-        val active = tasks.firstOrNull {
-            it.state == TaskState.TRANSFERRING || it.state == TaskState.WAITING_ACCEPT
-        } ?: return ""
-        val percent = (active.progress * 100).toInt()
-        return "正在${if (active.peerName.isBlank()) "传输" else "与 ${active.peerName} 传输"}：" +
-            "${active.fileName} $percent%"
+        val active = liveTask(tasks) ?: return ""
+        val percent = progressPercent(active)
+        val verb = when (active.state) {
+            TaskState.TRANSFERRING ->
+                if (active.direction == TaskDirection.SEND) "正在发送" else "正在接收"
+            TaskState.WAITING_ACCEPT -> "等待确认"
+            TaskState.PAUSED -> "已暂停"
+            else -> "准备中"
+        }
+        return "$verb：${active.fileName} $percent%"
     }
 
     private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity(

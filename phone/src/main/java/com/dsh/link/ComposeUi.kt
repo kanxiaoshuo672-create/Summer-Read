@@ -695,6 +695,34 @@ private fun SettingsPage(activity: MainActivity) {
             }
         }
         item {
+            val liveSupported = remember(permissionsTick) { LinkLiveUpdates.isSupported() }
+            val liveAllowed = remember(permissionsTick) { LinkLiveUpdates.canPromote(activity) }
+            SettingsCard("流体云 / 实时传输状态") {
+                Text(
+                    when {
+                        !liveSupported -> "当前系统不支持实时活动通知，只能使用普通常驻通知。"
+                        liveAllowed -> "已允许在流体云 / 锁屏实时显示传输进度。"
+                        else -> "尚未允许在流体云 / 锁屏显示传输进度。"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (liveSupported && liveAllowed) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (liveSupported) {
+                    Spacer(Modifier.height(8.dp))
+                    FilledTonalButton(onClick = { LinkLiveUpdates.openPromotionSettings(activity) }) {
+                        Text(if (liveAllowed) "管理流体云权限" else "去开启流体云")
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "开启后，正在发送或接收的文件进度会显示在顶部胶囊和锁屏实时卡片中；直接关闭实时通知不会影响传输。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        item {
             SettingsCard("维护") {
                 OutlinedButton(onClick = activity::clearHistory) { Text("清理已完成记录") }
                 Spacer(Modifier.height(8.dp))

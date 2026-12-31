@@ -13,8 +13,8 @@ android {
         applicationId = "github.summer_moon.link"
         minSdk = 29
         targetSdk = 34
-        versionCode = 6
-        versionName = "1.5"
+        versionCode = 9
+        versionName = "2027010103"
     }
 
     compileOptions {

@@ -129,6 +129,12 @@ class MainActivity : ComponentActivity() {
         handleShareIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // 从系统流体云 / 通知设置返回后刷新授权状态。
+        permissionsTick++
+    }
+
     override fun onDestroy() {
         engine.removeListener(listener)
         handler.removeCallbacks(taskRender)

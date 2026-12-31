@@ -3,6 +3,9 @@
 
     <uses-feature android:name="android.hardware.bluetooth" android:required="true" />
 
+    <!-- Android 16.1+ 实时活动 / ColorOS 流体云：普通通知之外还需要该权限，由系统设置控制。 -->
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+
     <application
         android:name=".LinkApplication"
         android:allowBackup="false"

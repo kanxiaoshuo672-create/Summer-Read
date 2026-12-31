@@ -76,7 +76,8 @@ class LinkService : Service() {
     private fun startForegroundSafely() {
         if (started) return
         try {
-            val notification = LinkNotifications.ongoing(this, "Summer Link", statusText(engine.tasks()))
+            val tasks = engine.tasks()
+            val notification = LinkNotifications.ongoing(this, "Summer Link", statusText(tasks), tasks)
             if (Build.VERSION.SDK_INT >= 34) {
                 startForeground(
                     LinkNotifications.ONGOING_ID,
@@ -98,7 +99,7 @@ class LinkService : Service() {
         runCatching {
             getSystemService(NotificationManager::class.java)?.notify(
                 LinkNotifications.ONGOING_ID,
-                LinkNotifications.ongoing(this, "Summer Link", statusText(tasks)),
+                LinkNotifications.ongoing(this, "Summer Link", statusText(tasks), tasks),
             )
         }
     }
