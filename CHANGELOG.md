@@ -1,5 +1,34 @@
 # Changelog
 
+## 2027010103 — 2027-01-01
+
+### 蓝牙传输稳定性
+
+- 蓝牙传书任务状态改由独立规则校验：CANCELLED 不再回到 QUEUED，COMPLETED 不再被迟到的 REJECT 或断连回调覆盖；只有最终 VERIFIED 成功证据可以把取消竞态收敛为完成。
+- 修复 PREPARING 期间取消与 SHA-256 计算 / URI 复制竞态：准备线程完成后再次确认任务仍处于 PREPARING，取消中的任务不会重新入队；准备缓存与发送缓存只在准备线程和发送线程都结束后清理。
+- 断连时进行中的任务统一进入 INTERRUPTED 并保留接收端确认偏移；关闭接收端 FileChannel、唤醒发送 worker、清理旧会话；重新连接后只恢复符合条件的任务，不重建任务。
+- 新增旧连接帧过滤；`PeerConnection.send()` 保留异常类型、消息、通道、消息类型、对端标识和关闭状态；连接协调器区分本地断开、对端关闭、Socket IO、读取异常、发送异常和未知异常。
+- 新增条件任务更新、状态转换、取消/暂停资源释放、单调耗时和结构化诊断事件；事件不含文件正文、完整路径、密钥或认证 Token，不在每个分块上同步写盘。
+- GATT 通知/写入检查 status，通知超时不误报成功，写入窗口正确释放，丢包、CRC 或序号错误形成明确异常。协议版本、UUID、CHUNK_SIZE、WINDOW_CHUNKS、ACK_EVERY_CHUNKS、ACK 前落盘和 SHA-256 校验均未改变。
+
+### 手机端流体云 / 实时传输状态
+
+- Summer Link 适配 Android 16+ 实时活动 / ColorOS 流体云：传输中显示发送/接收方向、文件名、进度和简短状态；使用系统公开的 ProgressStyle 与 promoted ongoing notification 接口，不依赖 OPPO 私有 SDK。
+- 新增 `POST_PROMOTED_NOTIFICATIONS` 权限与设置页「流体云 / 实时传输状态」授权入口；未授权、旧系统或系统不支持时自动降级为普通常驻进度通知；接收确认通知保持独立高优先级。
+- 已在 OnePlus PJZ110（Android 17）验证流体云显示；其他系统版本、其他 ColorOS/OxygenOS 机型和厂商 ROM 的适配性不保证。
+
+### 验收与文档
+
+- README 将蓝牙从「未验收」改为「已基础验收」，覆盖双向传输、旧版互通、实际加密传输、断线续传和后台续传；同时明确蓝牙仍是不稳定功能，速度不如本地导入和手机网页传书，推荐优先使用本地导入（文件夹/文件选择器）或手机网页传书。
+- 新增交付报告 `docs/9.6.8-ble-stability-report.md`，记录修改文件、竞态修复、自动化测试、构建结果和未解决问题。
+
+### 版本与构建
+
+- 手表端 `2027010103`（versionCode 124），Summer Link `2027010103`（versionCode 9）。
+- APK：`summerread-2027010103.apk`（SHA-256 `56d6eaf818aa075d409b36c186bf3e4ed882cb21db8a45bc35567765ae9779bf`）、`summerlink-2027010103.apk`（SHA-256 `0d89e5026c6c657a565c1aab7e3b3e6aa7ce4ee9a1a5c79b113142ab6808d0c8`）。
+- Host 测试：主模块 **740/740**、btcore **126/126**、phone **9/9**；架构与样式检查通过；Release/R8 构建通过。
+- GitHub Releases：`2027010103`、`summerlink-2027010103`。
+
 ## 9.6.7 — 2026-12-26
 
 ### EPUB 中文排版共享化与表格补齐
