@@ -12,6 +12,7 @@ Summer Read 是一个面向 Android 智能手表的本地离线阅读器，内�
 
 | 文档 | 内容 |
 | --- | --- |
+| [实机截图](docs/device-screenshots.md) | 手表端主要界面与功能的实机截图 |
 | [安装指南](docs/user-guide/installation.md) | APK 获取、手表与手机安装、首次启动、导入、删除与卸载 |
 | [阅读指南](docs/user-guide/reading-guide.md) | 手势、目录、搜索、排版、统计、合集和本地设置 |
 | [备份与恢复指南](docs/user-guide/backup-guide.md) | 五类数据、ZIP 格式、恢复事务、冲突和兼容性 |
