@@ -88,6 +88,9 @@ final class ReaderChromeRenderer {
     // 侧边时间缓存：按分钟更新，不再每帧走一遍 SimpleDateFormat。
     private long clockMinute = -1L;
     private String clockText = "";
+    // 百分比文案按整数百分比缓存，滚动时同一百分比内的帧不再重复分配字符串。
+    private int percentValue = -1;
+    private String percentText = "0%";
 
     ReaderChromeRenderer(Context act) {
         this.act = act;
@@ -140,16 +143,14 @@ final class ReaderChromeRenderer {
         // 弧边辅助信息再加宽 1.4 unit；低 DPI 下也不贴物理圆边，同时把字号降到 10。
         float radius = Math.min(width, height) / 2f - 10.2f * unit;
         small.setTextSize(10f * unit);
-        try {
-            small.setFontFeatureSettings("tnum");
-        } catch (Exception ignored) {
-            // 旧设备不支持字体特性；时间/百分比仍按默认字形绘制。
-        }
         small.getFontMetrics(fontMetrics);
         float center = ((fontMetrics.descent - fontMetrics.ascent) / 2f) - fontMetrics.descent;
         float step = (10f * unit * 1.05f) / radius;
 
-        String percentText = percent + "%";
+        if (percent != percentValue) {
+            percentValue = percent;
+            percentText = percent + "%";
+        }
         small.setTextAlign(Paint.Align.CENTER);
         small.setColor(Ui.withAlpha(colors[Ui.C_ON_SURFACE_VARIANT], Ui.TEXT_SECONDARY_ALPHA));
         int percentLength = percentText.length();

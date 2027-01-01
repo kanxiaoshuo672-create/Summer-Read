@@ -100,13 +100,28 @@ class Ui private constructor() {
         const val TEXT_SECONDARY_ALPHA = ThemePalette.TEXT_SECONDARY_ALPHA
 
         /** 尺寸单位：以 233dp 宽（466px 圆屏）为基准，按屏幕实际宽度归一。 */
+        @Volatile private var unitCacheWidth = -1
+        @Volatile private var unitCacheHeight = -1
+        @Volatile private var unitCacheDpi = -1
+        @Volatile private var unitCacheValue = 0f
+
         @JvmStatic
         fun unit(c: Context): Float {
             val m = c.resources.displayMetrics
             val width = Math.min(m.widthPixels, m.heightPixels)
+            val height = Math.max(m.widthPixels, m.heightPixels)
+            val dpi = SettingsRepository.get(c).current.dpi
+            if (width == unitCacheWidth && height == unitCacheHeight && dpi == unitCacheDpi) {
+                return unitCacheValue
+            }
             val base = (if (width <= 0) FALLBACK_DIAMETER_PX else width) / DESIGN_WIDTH
-            val scale = SettingsRepository.get(c).current.dpi / SettingsDataStore.DPI_BASE.toFloat()
-            return Math.max(1.2f, Math.min(4.5f, base * scale))
+            val scale = dpi / SettingsDataStore.DPI_BASE.toFloat()
+            val value = Math.max(1.2f, Math.min(4.5f, base * scale))
+            unitCacheWidth = width
+            unitCacheHeight = height
+            unitCacheDpi = dpi
+            unitCacheValue = value
+            return value
         }
 
         @JvmStatic

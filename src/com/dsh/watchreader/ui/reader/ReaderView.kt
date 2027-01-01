@@ -21,17 +21,10 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.engine.ReaderChapterLayout
-import com.dsh.watchreader.epub.EpubBook
-import com.dsh.watchreader.epub.EpubFootnote
-import com.dsh.watchreader.epub.EpubLinkKind
-import com.dsh.watchreader.epub.EpubLinkSpan
 import com.dsh.watchreader.ui.Haptics
 import com.dsh.watchreader.viewmodel.NextBookState
 import com.dsh.watchreader.viewmodel.ReadingViewModel
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.sign
 /**
@@ -40,12 +33,13 @@ import kotlin.math.sign
  * 排版请求的异步协调、跳章缓冲在 [ReaderLayoutCoordinator]，进度换算在
  * [ReaderProgressState]。绘制仍在 [ReaderCanvasRenderer]/[ReaderChromeRenderer]，
  * 手势语义在 [ReaderGestureHandler]，指针追踪在 [ReaderInputController]，
- * 自动滚动时钟在 [ReaderAutoScroll]；这里只做调度与状态持有。
+ * 点击命中/翻页/链接跳转在 [ReaderInteractionController]，自动滚动时钟在
+ * [ReaderAutoScroll]；这里只做调度与状态持有。
  */
 internal class ReaderView(
     screenHost: ScreenHost,
-    private val book: Book,
-    private val model: ReadingViewModel,
+    internal val book: Book,
+    internal val model: ReadingViewModel,
     private val nextStates: StateFlow<NextBookState>,
     autoStart: Boolean, val readOnlyProgress: Boolean = false,
 ) : Screen(screenHost) {
@@ -57,42 +51,43 @@ internal class ReaderView(
 
     // ------------------------------------------------------------------ 绘制资源
     private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val small = TextPaint(Paint.ANTI_ALIAS_FLAG)
-    private val label = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    internal val small = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    internal val label = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val heads: Array<TextPaint> = Array(7) { TextPaint(Paint.ANTI_ALIAS_FLAG) }
-    private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    internal val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     // ------------------------------------------------------------------ 视口与设置缓存
-    private var padX = 0
-    private var padTop = 0
+    internal var padX = 0
+    internal var padTop = 0
     private var padBottom = 0
-    private var contentW = 0
-    private var contentH = 0
-    private var chapterLayout: ReaderChapterLayout? = null
+    internal var contentW = 0
+    internal var contentH = 0
+    internal var chapterLayout: ReaderChapterLayout? = null
+    private var prefetchedLayout: ReaderChapterLayout? = null
     private var fontSize = 0
     private var linePct = 0
-    private var themeIndex = 0
+    internal var themeIndex = 0
     private var uiDpi = 0
     private var fontFace = 0
     private var cleanText = false
     private var pureReading = false
     private var txtChapterLimit = 0
     /** 当前缩放下 1dp 的像素数；绘制路径每帧都用，不能每次都查设置。 */
-    private var unit = 1f
+    internal var unit = 1f
 
     // ------------------------------------------------------------------ 协作对象
-    private val state = ReaderViewState()
+    internal val state = ReaderViewState()
     private val layoutCoordinator = ReaderLayoutCoordinator()
     private val progress = ReaderProgressState()
     private val chrome = ReaderChromeRenderer(context)
-    private val scroller = OverScroller(context)
+    internal val scroller = OverScroller(context)
     private val inputController = ReaderInputController(this, scroller)
-    private val renderer = ReaderCanvasRenderer()
+    private val interaction = ReaderInteractionController(this)
+    internal val renderer = ReaderCanvasRenderer()
+    private val bodyCache = ReaderBodyBitmapCache()
     private var autoAtDown = false
     private var pillDown = false
     private val uiHandler = Handler(Looper.getMainLooper())
     private var longPress: Runnable? = null
-    private var linkToken = 0
-    private var footnoteToken = 0
 
     // ------------------------------------------------------------------ 自动滚动与合集续读
     private var autoOnReturn = false
@@ -100,19 +95,18 @@ internal class ReaderView(
     private var crownBoundaryRemainder = 0f
     private var lastCrownSpeedAdjust = 0L
     private var lastRotarySave = 0L
-    private val originHint = ReaderOriginHint(
-        uiHandler,
-        { invalidate() },
+    internal val originHint = ReaderOriginHint(
+        uiHandler, { invalidate() },
         { x, y -> chrome.inOrigin(x, y, Ui.dp(context, 8f)) },
         { Haptics.click(context); returnToBookmarkOrigin() },
     )
+    private val originCapsuleText = context.getString(R.string.return_origin_capsule)
     private var nextShown: Boolean = false
     /** 「下一本」按钮的绘制/点击区域；空矩形表示当前不显示。 */
     private val nextRect = RectF()
     private var nextText: String? = null
     private var nextDown = false
     private var nextTextPx = 0f
-
     /** 合集续读：按钮文案、3 秒倒计时和末尾等下一卷的短暂等待都在这里。 */
     private val nextPrompt = ReaderNextPrompt.using(uiHandler, object : ReaderNextPrompt.Host {
         override fun hasNext(): Boolean = nextBook != null
@@ -280,6 +274,9 @@ internal class ReaderView(
     /** 同包 UI（搜索、菜单字数）通过该访问器复用阅读页的 BookLease。 */
     internal fun readingModel(): ReadingViewModel = model
 
+    /** 让协程控制器复用当前页面的附着作用域。 */
+    internal fun launchReaderTask(action: suspend () -> Unit) = launchWhileAttached(action)
+
     /** 阅读菜单用：跳到上一章/下一章并留在阅读页。 */
     fun menuPrevChapter() {
         prevChapter()
@@ -379,7 +376,7 @@ internal class ReaderView(
         originHint.show()
     }
 
-    private fun goToChapter(chapter: Int, offset: Int) {
+    internal fun goToChapter(chapter: Int, offset: Int) {
         originHint.hide()
         saveNow()
         model.selectChapter(chapter)
@@ -403,6 +400,11 @@ internal class ReaderView(
         tp.isSubpixelText = true
         small.color = colors[Ui.C_ON_SURFACE_VARIANT]
         small.textSize = Ui.sp(context, 10.5f)
+        try {
+            small.fontFeatureSettings = "tnum"
+        } catch (_: Exception) {
+            // 旧设备不支持字体特性；时间/百分比仍按默认字形绘制。
+        }
         label.color = colors[Ui.C_ON_SURFACE]
         label.textSize = Ui.sp(context, 12.5f)
         for (i in 1 until heads.size) {
@@ -414,7 +416,7 @@ internal class ReaderView(
         }
     }
 
-    private fun requestChapter() {
+    internal fun requestChapter() {
         if (!isAttachedToWindow || host.currentScreen !== this || contentW <= 0) return
         val token = layoutCoordinator.beginRequest()
         state.beginLayoutRequest()
@@ -440,6 +442,7 @@ internal class ReaderView(
         }
         val offset = layoutCoordinator.consumeJumpOffset(model.current.offset)
         chapterLayout = layout
+        prefetchedLayout = null
         state.applyLayout(layout.maxScroll, progress.targetScroll(layout, offset))
         model.onLayoutPositioned(progressOffset())
         if (state.consumeFadeOnLayout()) fadeIn()
@@ -447,7 +450,7 @@ internal class ReaderView(
         invalidate()
     }
 
-    private fun charOffset(): Int {
+    internal fun charOffset(): Int {
         val layout = chapterLayout
         return if (layout == null) model.current.offset else layout.charOffsetAt(state.scrollY())
     }
@@ -468,14 +471,14 @@ internal class ReaderView(
     }
 
     /** 滚动等高频路径：异步 apply，主线程不等磁盘。 */
-    private fun save() {
+    internal fun save() {
         val layout = chapterLayout ?: return
         val atEnd = atBookEnd()
         model.save(progress.progressOffset(layout, state.scrollY(), model.current.offset, atEnd), atEnd)
     }
 
     /** 生命周期/切章/退书：同步 commit，保证随后离开也不丢进度。 */
-    private fun saveNow() {
+    internal fun saveNow() {
         val layout = chapterLayout ?: return
         val atEnd = atBookEnd()
         model.saveDurable(progress.progressOffset(layout, state.scrollY(), model.current.offset, atEnd), atEnd)
@@ -501,12 +504,12 @@ internal class ReaderView(
         autoScroll.schedule()
     }
 
-    private fun stopAuto() {
+    internal fun stopAuto() {
         autoScroll.stop()
         model.flushAutoSpeed()
     }
 
-    private fun nextChapter() {
+    internal fun nextChapter() {
         if (chapterIndex() + 1 < book.chapterCount()) {
             goToChapter(chapterIndex() + 1, 0)
         } else {
@@ -562,7 +565,7 @@ internal class ReaderView(
         nextText = nextLabel()
     }
 
-    private fun prevChapter() {
+    internal fun prevChapter() {
         if (chapterIndex() > 0) {
             goToChapter(chapterIndex() - 1, Int.MAX_VALUE)
         } else {
@@ -577,10 +580,12 @@ internal class ReaderView(
 
         val layout = chapterLayout
         if (layout != null) {
-            renderer.drawBody(
-                this, canvas, colors, d, padX, padTop, padBottom, contentW, contentH,
-                state.scrollY(), state.maxScroll(), state.fadeAlpha(), layout, small, label, panelPaint,
-            )
+            if (!bodyCache.draw(this, canvas, colors)) {
+                renderer.drawBody(
+                    this, canvas, colors, d, padX, padTop, padBottom, contentW, contentH,
+                    state.scrollY(), state.maxScroll(), state.fadeAlpha(), layout, small, label, panelPaint,
+                )
+            }
         } else if (state.layoutPending() || state.layoutFailed()) {
             chrome.drawStatus(canvas, colors, width, height, state.layoutFailed(), small)
         }
@@ -594,11 +599,21 @@ internal class ReaderView(
         val originAlpha = originHint.alpha()
         if (originAlpha > 0.005f) chrome.layoutPill(model.current.auto, model.autoSpeed(), width, height, padBottom, d, small)
         else chrome.drawPill(canvas, colors, d, model.current.auto, model.autoSpeed(), width, height, padBottom, small, panelPaint)
-        updateNextButton()
-        chrome.drawOrigin(canvas, colors, d, width, height, padBottom, nextRect,
-            context.getString(R.string.return_origin_capsule), originAlpha)
+        if (nextBook != null || nextShown) updateNextButton()
+        chrome.drawOrigin(canvas, colors, d, width, height, padBottom, nextRect, originCapsuleText, originAlpha)
         chrome.drawNext(canvas, colors, nextRect, nextText.orEmpty(), nextDown, nextTextPx, d)
+        maybePrefetchNextChapter()
         if (originHint.needsFrame()) postInvalidateOnAnimation()
+    }
+
+    private fun maybePrefetchNextChapter() {
+        val layout = chapterLayout ?: return
+        if (prefetchedLayout === layout) return
+        if (state.maxScroll() - state.scrollY() > contentH) return
+        val next = chapterIndex() + 1
+        if (next >= book.chapterCount()) return
+        prefetchedLayout = layout
+        model.prefetchChapter(next)
     }
 
     private fun scrollTo(y: Float) {
@@ -685,7 +700,7 @@ internal class ReaderView(
         } else if (wasAuto) {
             if (model.current.auto) stopAuto()
         } else {
-            tap(event.x, event.y)
+            interaction.onTap(event.x, event.y)
         }
     }
 
@@ -715,213 +730,6 @@ internal class ReaderView(
 
     /** 自动滚屏胶囊的点击判定，额外留 8dp 容差。 */
     private fun inPill(x: Float, y: Float): Boolean = chrome.inPill(x, y, Ui.dp(context, 8f))
-
-    private fun navTargetAt(x: Float, y: Float): ReaderGestureHandler.NavTarget {
-        val layout = chapterLayout ?: return ReaderGestureHandler.NavTarget.NONE
-        if (x < padX || x > padX + contentW) return ReaderGestureHandler.NavTarget.NONE
-        val contentY = y - padTop + state.scrollY()
-        val index = layout.findFirst(contentY)
-        if (index < 0 || index >= layout.blocks.size) return ReaderGestureHandler.NavTarget.NONE
-        val block = layout.blocks[index]
-        val blockTop = layout.top(index).toFloat()
-        if (contentY < blockTop || contentY > blockTop + block.height) {
-            return ReaderGestureHandler.NavTarget.NONE
-        }
-        return when (block.type) {
-            Block.NAV_PREV -> ReaderGestureHandler.NavTarget.PREV
-            Block.NAV_NEXT -> ReaderGestureHandler.NavTarget.NEXT
-            else -> ReaderGestureHandler.NavTarget.NONE
-        }
-    }
-
-    private fun blockedNavOrEndAt(y: Float): Boolean {
-        val layout = chapterLayout ?: return false
-        val contentY = y - padTop + state.scrollY()
-        val index = layout.findFirst(contentY)
-        if (index < 0 || index >= layout.blocks.size) return false
-        val type = layout.blocks[index].type
-        return ReaderGestureHandler.blocksPageTap(type)
-    }
-
-    private fun tap(x: Float, y: Float) {
-        // Link hit-testing must happen before page/nav gestures so a small hyperlink
-        // does not also turn the page. Coordinates here are relative to the content.
-        val link = chapterLayout?.linkAt(x - padX, y - padTop + state.scrollY())
-        if (link != null) {
-            handleLink(link)
-            return
-        }
-        val nav = navTargetAt(x, y)
-        val action = ReaderGestureHandler.tap(
-            state.layoutFailed(), chapterLayout != null, nav,
-            model.preferences.tapToPage, blockedNavOrEndAt(y),
-            y > height / 2f,
-        )
-        when (action) {
-            ReaderGestureHandler.TapAction.RETRY -> requestChapter()
-            ReaderGestureHandler.TapAction.PREV_CHAPTER -> {
-                stopAuto()
-                Haptics.click(context)
-                prevChapter()
-            }
-            ReaderGestureHandler.TapAction.NEXT_CHAPTER -> {
-                stopAuto()
-                Haptics.click(context)
-                nextChapter()
-            }
-            ReaderGestureHandler.TapAction.PAGE_FORWARD -> pageStep(height - 1f)
-            ReaderGestureHandler.TapAction.PAGE_BACK -> pageStep(0f)
-            else -> Unit
-        }
-    }
-
-    private fun handleLink(link: EpubLinkSpan) {
-        when (link.kind) {
-            EpubLinkKind.EXTERNAL -> {
-                val href = link.href.trim()
-                val lower = href.lowercase(java.util.Locale.US)
-                if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
-                    host.showMessage("暂不支持此链接")
-                    return
-                }
-                stopAuto()
-                Haptics.click(context)
-                saveNow()
-                host.openUrl(href)
-            }
-            EpubLinkKind.FOOTNOTE -> openFootnote(link)
-            EpubLinkKind.SAME_CHAPTER, EpubLinkKind.INTERNAL -> openInternalLink(link)
-            else -> host.showMessage("暂不支持此链接")
-        }
-    }
-
-    private fun openInternalLink(link: EpubLinkSpan) {
-        val target = link.targetChapter
-        if (target !in 0 until book.chapterCount()) {
-            host.showMessage("链接目标不可用")
-            return
-        }
-        val fragment = link.targetFragment
-        if (target == chapterIndex() && fragment.isNullOrEmpty()) return
-        if (fragment.isNullOrEmpty()) {
-            stopAuto()
-            Haptics.click(context)
-            goToChapter(target, 0)
-            return
-        }
-        val epub = book as? EpubBook
-        if (epub == null) {
-            stopAuto()
-            Haptics.click(context)
-            goToChapter(target, 0)
-            return
-        }
-        stopAuto()
-        Haptics.click(context)
-        val returnChapter = chapterIndex()
-        val returnOffset = charOffset()
-        saveNow()
-        val token = ++linkToken
-        launchWhileAttached {
-            val resolved: Pair<Int, EpubFootnote?> = withContext(Dispatchers.IO) {
-                try {
-                    val chapter = epub.chapter(target)
-                    val note = chapter.footnotes[fragment]
-                    val offset = chapter.anchors[fragment] ?: 0
-                    Pair(offset, note)
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    Pair(0, null)
-                } catch (_: OutOfMemoryError) {
-                    Pair(0, null)
-                }
-            }
-            post {
-                if (token != linkToken || !host.isCurrent(this@ReaderView)) return@post
-                val note = resolved.second
-                if (note != null) {
-                    showFootnote(note, returnChapter, returnOffset)
-                } else {
-                    goToChapter(target, resolved.first)
-                }
-            }
-        }
-    }
-
-    private fun openFootnote(link: EpubLinkSpan) {
-        val target = link.targetChapter
-        val id = link.footnoteTarget
-        val epub = book as? EpubBook
-        if (epub == null || target !in 0 until book.chapterCount() || id.isNullOrEmpty()) {
-            host.showMessage("脚注内容不可用")
-            return
-        }
-        stopAuto()
-        Haptics.click(context)
-        val returnChapter = chapterIndex()
-        val returnOffset = charOffset()
-        saveNow()
-        val token = ++footnoteToken
-        launchWhileAttached {
-            val note = withContext(Dispatchers.IO) {
-                try {
-                    epub.chapter(target).footnotes[id]
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    null
-                } catch (_: OutOfMemoryError) {
-                    null
-                }
-            }
-            post {
-                if (token != footnoteToken || !host.isCurrent(this@ReaderView)) return@post
-                if (note == null) {
-                    host.showMessage("脚注内容不可用")
-                } else {
-                    showFootnote(note, returnChapter, returnOffset)
-                }
-            }
-        }
-    }
-
-    private fun showFootnote(note: EpubFootnote, returnChapter: Int, returnOffset: Int) {
-        host.setScreen(
-            ReaderFootnoteView(
-                host, this@ReaderView,
-                note.copy(returnChapter = returnChapter, returnOffset = returnOffset),
-            ),
-        )
-    }
-
-    private fun pageStep(y: Float) {
-        val layout = chapterLayout ?: return
-        originHint.hide()
-        stopAuto()
-        scroller.forceFinished(true)
-        val forward = y > height / 2f
-        val scrollY = state.scrollY()
-        val maxScroll = state.maxScroll()
-        val distance = layout.pageDistance(scrollY, forward)
-        if (forward) {
-            if (scrollY >= maxScroll) {
-                nextChapter()
-            } else {
-                scroller.startScroll(0, scrollY.toInt(), 0, distance, 220)
-                invalidate()
-            }
-        } else {
-            if (scrollY <= 0) {
-                prevChapter()
-            } else {
-                scroller.startScroll(0, scrollY.toInt(), 0, distance, 220)
-                invalidate()
-            }
-        }
-        Haptics.tick(context)
-        save()
-    }
 
     override fun computeScroll() {
         if (scroller.computeScrollOffset()) {
@@ -990,7 +798,7 @@ internal class ReaderView(
             KeyEvent.KEYCODE_DPAD_RIGHT,
             KeyEvent.KEYCODE_VOLUME_DOWN,
             KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                pageStep(height - 1f)
+                interaction.pageStep(height - 1f)
                 return true
             }
             KeyEvent.KEYCODE_NAVIGATE_PREVIOUS,
@@ -999,7 +807,7 @@ internal class ReaderView(
             KeyEvent.KEYCODE_DPAD_LEFT,
             KeyEvent.KEYCODE_VOLUME_UP,
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                pageStep(0f)
+                interaction.pageStep(0f)
                 return true
             }
         }
@@ -1044,6 +852,7 @@ internal class ReaderView(
     }
 
     protected override fun onDetachedFromWindow() {
+        bodyCache.clear()
         originHint.hide()
         nextPrompt.cancel()
         cancelInput()

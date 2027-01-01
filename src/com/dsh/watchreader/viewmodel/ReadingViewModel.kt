@@ -72,7 +72,11 @@ internal class ReadingViewModel(
     }
     private val lease = BookLease(book)
     private var layoutJob: Job? = null
-    private var cachedLayout: CachedLayout? = null
+    private var prefetchJob: Job? = null
+    private var prefetchKey: LayoutKey? = null
+    private var lastLayoutRequest: LayoutRequest? = null
+    private val cachedLayouts = LinkedHashMap<LayoutKey, ReaderChapterLayout>(4, 0.75f, true)
+    private var cachedLayoutChars = 0
     private var measuredChapter = -1
     private var measuredChars = 0
 
@@ -82,7 +86,23 @@ internal class ReadingViewModel(
         val lineSpacing: Int, val clean: Boolean, val search: SearchHighlight?, val txtChapterLimit: Int,
     )
 
-    private data class CachedLayout(val key: LayoutKey, val layout: ReaderChapterLayout)
+    private data class LayoutRequest(
+        val width: Int,
+        val height: Int,
+        val unit: Float,
+        val highlight: Int,
+        val body: TextPaint,
+        val headings: Array<TextPaint>,
+        val lineSpacing: Int,
+        val clean: Boolean,
+        val txtChapterLimit: Int,
+    ) {
+        fun key(chapter: Int, search: SearchHighlight?): LayoutKey =
+            LayoutKey(
+                chapter, width, height, unit, body.color, highlight, body.textSize, body.typeface,
+                lineSpacing, clean, search?.takeIf { it.chapter == chapter }, txtChapterLimit,
+            )
+    }
 
     private var checkpointJob: Job? = null
 
@@ -181,26 +201,33 @@ internal class ReadingViewModel(
         cancelLayout()
         val index = current.chapter
         val hit = search?.takeIf { it.chapter == index }
-        val key = LayoutKey(index, width, height, unit, body.color, highlight, body.textSize, body.typeface,
-            lineSpacing, clean, hit, preferences.txtChapterLimit)
-        cachedLayout?.takeIf { it.key == key }?.let {
-            publishLayout(key, it.layout, callback)
-            return
-        }
-        cachedLayout = null
         val bodySnapshot = TextPaint(body).also { it.set(body) }
         val headingSnapshots = Array(headings.size) { i -> TextPaint(headings[i]).also { it.set(headings[i]) } }
+        val request = LayoutRequest(
+            width, height, unit, highlight, bodySnapshot, headingSnapshots,
+            lineSpacing, clean, preferences.txtChapterLimit,
+        )
+        lastLayoutRequest = request
+        val key = request.key(index, search)
+        val prefetch = prefetchKey
+        if (prefetch != null && prefetch != key) cancelPrefetch()
+        cachedLayouts[key]?.let {
+            publishLayout(key, it, callback)
+            return
+        }
         layoutJob = viewModelScope.launch {
             val result = try {
                 // Reading and closing share the lease lock: close waits for an in-flight
                 // ZIP/XHTML read, and a read cannot start once release() has been called.
                 lease.withBook { ownedBook ->
+                    cachedLayouts[key]?.let { return@withBook it }
                     val chapter = runInterruptible(Dispatchers.IO) {
-                        ReadingEngine.readChapter(ownedBook, index, width, height)
+                        ReadingEngine.readChapter(ownedBook, index, request.width, request.height)
                     }
                     withContext(Dispatchers.Default) {
-                        ReadingEngine.layout(ownedBook, chapter, index, width, height, unit, highlight,
-                            bodySnapshot, headingSnapshots, lineSpacing, clean,
+                        ReadingEngine.layout(ownedBook, chapter, index, request.width, request.height,
+                            request.unit, request.highlight,
+                            request.body, request.headings, request.lineSpacing, request.clean,
                             hit?.offset ?: 0, hit?.length ?: 0) { ensureActive() }
                     }
                 }
@@ -215,15 +242,94 @@ internal class ReadingViewModel(
         }
     }
 
+    /** 只在用户接近章末时由 ReaderView 触发；结果进入有界缓存，不改变当前进度。 */
+    fun prefetchChapter(chapter: Int) {
+        if (chapter !in 0 until book.chapterCount() || chapter == current.chapter) return
+        val request = lastLayoutRequest ?: return
+        val searchHit = search
+        val key = request.key(chapter, searchHit)
+        if (cachedLayouts.containsKey(key)) return
+        if (prefetchKey == key && prefetchJob?.isActive == true) return
+        cancelPrefetch()
+        prefetchKey = key
+        prefetchJob = viewModelScope.launch {
+            try {
+                lease.withBook { ownedBook ->
+                    if (cachedLayouts.containsKey(key)) return@withBook
+                    val chapterData = runInterruptible(Dispatchers.IO) {
+                        ReadingEngine.readChapter(ownedBook, chapter, request.width, request.height)
+                    }
+                    val hit = searchHit?.takeIf { it.chapter == chapter }
+                    val layout = withContext(Dispatchers.Default) {
+                        ReadingEngine.layout(
+                            ownedBook, chapterData, chapter, request.width, request.height,
+                            request.unit, request.highlight, request.body, request.headings,
+                            request.lineSpacing, request.clean,
+                            hit?.offset ?: 0, hit?.length ?: 0,
+                        ) { ensureActive() }
+                    }
+                    rememberPrefetchedLayout(key, layout)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                AppLog.w(TAG, "prefetch layout failed chapter=$chapter ${AppLog.errorClass(error)}")
+            } finally {
+                if (prefetchKey == key) {
+                    prefetchKey = null
+                    prefetchJob = null
+                }
+            }
+        }
+    }
+
+    private fun cancelPrefetch() {
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchKey = null
+    }
+
     private fun publishLayout(key: LayoutKey, result: ReaderChapterLayout?, callback: LayoutCallback) {
         if (result != null) {
             // 字体/排版变化会重新计算百分比，这不是阅读进度增长。
             if (measuredChapter == key.chapter && measuredChars != result.chapterChars) session.markJump()
-            cachedLayout = CachedLayout(key, result)
+            rememberLayout(key, result)
             measuredChapter = key.chapter
             measuredChars = result.chapterChars
         }
         callback.complete(result)
+    }
+
+    private fun rememberLayout(key: LayoutKey, layout: ReaderChapterLayout) {
+        val chars = layout.chapterChars.coerceAtLeast(0)
+        cachedLayouts.remove(key)?.let { cachedLayoutChars -= it.chapterChars }
+        if (chars > MAX_CACHED_LAYOUT_CHARS) {
+            cachedLayouts.clear()
+            cachedLayouts[key] = layout
+            cachedLayoutChars = chars
+            return
+        }
+        cachedLayouts[key] = layout
+        cachedLayoutChars += chars
+        val iterator = cachedLayouts.entries.iterator()
+        while ((cachedLayouts.size > MAX_CACHED_LAYOUTS || cachedLayoutChars > MAX_CACHED_LAYOUT_CHARS) &&
+            iterator.hasNext()
+        ) {
+            val entry = iterator.next()
+            iterator.remove()
+            cachedLayoutChars -= entry.value.chapterChars
+        }
+    }
+
+    private fun rememberPrefetchedLayout(key: LayoutKey, layout: ReaderChapterLayout) {
+        if (cachedLayouts.containsKey(key)) return
+        if (cachedLayouts.size >= MAX_CACHED_LAYOUTS) return
+        val chars = layout.chapterChars.coerceAtLeast(0)
+        if (chars > MAX_CACHED_LAYOUT_CHARS ||
+            cachedLayoutChars + chars > MAX_CACHED_LAYOUT_CHARS
+        ) return
+        cachedLayouts[key] = layout
+        cachedLayoutChars += chars
     }
 
     fun cancelLayout() {
@@ -437,12 +543,16 @@ internal class ReadingViewModel(
      */
     internal fun releaseBook(): Job {
         cancelLayout()
+        cancelPrefetch()
         return lease.release()
     }
 
     override fun onCleared() {
         cancelLayout()
-        cachedLayout = null
+        cancelPrefetch()
+        lastLayoutRequest = null
+        cachedLayouts.clear()
+        cachedLayoutChars = 0
         try {
             // A bookmark/chapter jump that never finished laying out still saves its target.
             // Durable save runs before the lease is released, so a subsequent close cannot
@@ -467,6 +577,8 @@ internal class ReadingViewModel(
 
     private companion object {
         const val TAG = "Reading"
+        const val MAX_CACHED_LAYOUTS = 3
+        const val MAX_CACHED_LAYOUT_CHARS = 24_000
         // 会话中途只需防丢，30 秒一次 commit 对表盘闪存和电量都太密；退出时仍会同步结算。
         const val SESSION_CHECKPOINT_MS = 60_000L
         /** 返回原位只保留两分钟；期间没有返回就让它自然失效。 */

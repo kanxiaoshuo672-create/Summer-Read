@@ -24,6 +24,14 @@ final class ReaderCanvasRenderer {
     private final Paint tableFill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tableBorder = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF cellRect = new RectF();
+    private Block labelBlock;
+    private float labelMaxWidth = Float.NaN;
+    private float labelPaintSize = Float.NaN;
+    private boolean labelEllipsis;
+    private String labelShown = "";
+    private String markerText;
+    private float markerSize = Float.NaN;
+    private float markerWidth;
 
     // 上下渐隐的 Shader 按颜色复用：滚动时颜色只在边界附近变化，其余帧直接命中缓存。
     private LinearGradient topShader;
@@ -39,6 +47,22 @@ final class ReaderCanvasRenderer {
                   int padBottom, int contentW, int contentH, float scrollY, int maxScroll,
                   float fadeAlpha, ReaderChapterLayout layout, TextPaint small, TextPaint label,
                   Paint panelPaint) {
+        drawBody(view, canvas, colors, unit, padX, padTop, padBottom, contentW, contentH,
+                scrollY, maxScroll, fadeAlpha, layout, small, label, panelPaint, true);
+    }
+
+    /** Renders one bitmap-sized body tile; screen-space edge fading stays in ReaderView. */
+    void drawTileBody(ReaderView view, Canvas canvas, int[] colors, float unit, int padX,
+                      int contentW, int contentH, int tileTop, ReaderChapterLayout layout,
+                      TextPaint small, TextPaint label, Paint panelPaint) {
+        drawBody(view, canvas, colors, unit, padX, 0, 0, contentW, contentH,
+                tileTop, 0, 1f, layout, small, label, panelPaint, false);
+    }
+
+    private void drawBody(ReaderView view, Canvas canvas, int[] colors, float unit, int padX, int padTop,
+                          int padBottom, int contentW, int contentH, float scrollY, int maxScroll,
+                          float fadeAlpha, ReaderChapterLayout layout, TextPaint small, TextPaint label,
+                          Paint panelPaint, boolean drawEdges) {
         if (layout == null) return;
         List<Block> blocks = layout.blocks;
         int layer = fadeAlpha < 0.999f
@@ -63,7 +87,7 @@ final class ReaderCanvasRenderer {
                         String marker = block.listMarker;
                         float right = padX + block.drawLeft - 4f * unit;
                         float baseline = y + block.layout.getLineBaseline(0);
-                        canvas.drawText(marker, right - label.measureText(marker), baseline, label);
+                        canvas.drawText(marker, right - markerWidth(marker, label), baseline, label);
                     }
                 }
             } else if (block.type == Block.TABLE) {
@@ -74,6 +98,9 @@ final class ReaderCanvasRenderer {
                     tableBorder.setColor(Ui.withAlpha(colors[Ui.C_OUTLINE], 130));
                     for (EpubTableLayout.Cell cell : table.getCells()) {
                         if (cell.getHeight() <= 0) continue;
+                        float cellTop = y + cell.getY();
+                        float cellBottom = cellTop + cell.getHeight();
+                        if (cellBottom < padTop || cellTop > padTop + contentH) continue;
                         cellRect.set(
                                 padX + cell.getX(), y + cell.getY(),
                                 padX + cell.getX() + cell.getWidth(), y + cell.getY() + cell.getHeight()
@@ -115,20 +142,21 @@ final class ReaderCanvasRenderer {
                 label.setTextSize(12.5f * unit);
                 label.setTypeface(Ui.LABEL_FACE);
                 label.setColor(next ? colors[Ui.C_ON_PRIMARY_CONTAINER] : colors[Ui.C_ON_SURFACE]);
-                String text = block.text != null ? block.text.toString() : "";
-                String shown = Ui.ellipsis(label, text, blockRect.width() - 20 * unit);
+                String shown = labelText(block, label, blockRect.width() - 20 * unit, true, "");
                 canvas.drawText(shown, blockRect.centerX() - label.measureText(shown) / 2f,
                         blockRect.centerY() + label.getTextSize() * 0.35f, label);
             } else if (block.type == Block.END) {
                 small.setTextSize(11f * unit);
                 small.setColor(colors[Ui.C_ON_SURFACE_VARIANT]);
                 small.setTypeface(Ui.BODY_FACE);
-                String text = block.text != null ? block.text.toString() : "— 全书完 —";
+                String text = labelText(block, small, 0f, false, "— 全书完 —");
                 canvas.drawText(text, (view.getWidth() - small.measureText(text)) / 2f,
                         y + block.height / 2f + small.getTextSize() * 0.35f, small);
             }
         }
-        drawEdgeFade(canvas, colors[Ui.C_BG], unit, padX, padTop, contentW, contentH, scrollY, maxScroll);
+        if (drawEdges) {
+            drawEdgeFade(canvas, colors[Ui.C_BG], unit, padX, padTop, contentW, contentH, scrollY, maxScroll);
+        }
         canvas.restore();
         if (layer >= 0) canvas.restoreToCount(layer);
     }
@@ -165,5 +193,33 @@ final class ReaderCanvasRenderer {
             canvas.drawRect(padX, bottom - fadeHeight, padX + width, bottom, edgeFade);
         }
         edgeFade.setShader(null);
+    }
+
+    private String labelText(Block block, TextPaint paint, float maxWidth, boolean ellipsis, String fallback) {
+        if (block == labelBlock && Float.floatToIntBits(labelMaxWidth) == Float.floatToIntBits(maxWidth)
+                && Float.floatToIntBits(labelPaintSize) == Float.floatToIntBits(paint.getTextSize())
+                && labelEllipsis == ellipsis) {
+            return labelShown;
+        }
+        String text = block.text != null ? block.text.toString() : fallback;
+        String shown = ellipsis ? Ui.ellipsis(paint, text, maxWidth) : text;
+        labelBlock = block;
+        labelMaxWidth = maxWidth;
+        labelPaintSize = paint.getTextSize();
+        labelEllipsis = ellipsis;
+        labelShown = shown;
+        return shown;
+    }
+
+    private float markerWidth(String marker, TextPaint paint) {
+        if (marker != null && marker.equals(markerText)
+                && Float.floatToIntBits(markerSize) == Float.floatToIntBits(paint.getTextSize())) {
+            return markerWidth;
+        }
+        float value = paint.measureText(marker);
+        markerText = marker;
+        markerSize = paint.getTextSize();
+        markerWidth = value;
+        return value;
     }
 }

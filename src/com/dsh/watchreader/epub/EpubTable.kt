@@ -137,34 +137,4 @@ internal class EpubTableBuilder {
 
         fun finish(): String = text.toString().trim { it <= ' ' }
     }
-
-    private companion object {
-        fun collapse(raw: String?): String {
-            if (raw.isNullOrEmpty()) return ""
-            var index = 0
-            while (index < raw.length) {
-                val ch = raw[index]
-                if (isHtmlSpace(ch) && (ch != ' ' || (index > 0 && isHtmlSpace(raw[index - 1])))) break
-                index++
-            }
-            if (index == raw.length) return raw
-            val out = StringBuilder(raw.length)
-            var pendingSpace = false
-            for (ch in raw) {
-                if (isHtmlSpace(ch)) {
-                    if (!pendingSpace) {
-                        out.append(' ')
-                        pendingSpace = true
-                    }
-                } else {
-                    out.append(ch)
-                    pendingSpace = false
-                }
-            }
-            return out.toString()
-        }
-
-        fun isHtmlSpace(ch: Char): Boolean =
-            ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' || ch == '\u000c'
-    }
 }
