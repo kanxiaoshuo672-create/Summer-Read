@@ -61,6 +61,15 @@ internal class ChapterScrubOverlay(
         strokeCap = Paint.Cap.ROUND
     }
     private val arcPath = Path()
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val waveCrestPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val wavePath = Path()
+    private val waveCrestPath = Path()
+    private val fillMatrix = Matrix()
     private val sides = intArrayOf(
         ChapterScrubGeometry.SIDE_LEFT,
         ChapterScrubGeometry.SIDE_RIGHT,
@@ -82,6 +91,13 @@ internal class ChapterScrubOverlay(
     private var trackFadeH = -1
     private var trackFadeColor = 0
 
+    private var fillShader: LinearGradient? = null
+    private var fillShaderH = -1
+    private var fillShaderBg = 0
+    private var fillShaderPrimary = 0
+    private var fillShaderContainer = 0
+    private var fillShaderTertiary = 0
+
     private var thetaVisual = state.thetaTarget
     private var speedVisual = 0f
     private var lastPhase = ChapterScrubPhase.LIST
@@ -94,6 +110,8 @@ internal class ChapterScrubOverlay(
     private var armedVisual = if (state.phase == ChapterScrubPhase.ARMED_CENTER) 1f else 0f
     private var lastFrame = 0L
     private var closeFinished = false
+    private var idleStart = -1L
+    private var waveAnimating = false
 
     private val titleLayouts = LinkedHashMap<String, StaticLayout>()
     private var titleCacheWidth = -1
@@ -171,6 +189,7 @@ internal class ChapterScrubOverlay(
         }
 
         if (phase == ChapterScrubPhase.LIST) {
+            waveAnimating = false
             drawGuide(canvas, m, now)
             return M3eMotion.enabled()
         }
@@ -182,6 +201,7 @@ internal class ChapterScrubOverlay(
             else -> openProgress(now)
         }.coerceIn(0f, 1f)
         if (visibility <= 0.005f) {
+            waveAnimating = false
             return when (phase) {
                 ChapterScrubPhase.CLOSING -> {
                     closeFinished = true
@@ -195,6 +215,9 @@ internal class ChapterScrubOverlay(
         val colors = Ui.palette(context)
         val pulse = pulseEnergy(now, animations)
         drawHalo(canvas, m, colors, visibility)
+        val fillProgress = ((thetaVisual + ChapterScrubGeometry.ARC_HALF_DEG) /
+            ChapterScrubGeometry.ARC_SPAN_DEG).coerceIn(0f, 1f)
+        drawProgressFill(canvas, m, colors, visibility, fillProgress, pulse, now, animations)
         drawTracks(canvas, m, colors, visibility, pulse)
         drawCenter(canvas, m, colors, visibility, title, percent, now, pulse)
 
@@ -209,7 +232,7 @@ internal class ChapterScrubOverlay(
             abs(state.thetaTarget - thetaVisual) >= 0.03f ||
             abs(speedVisual - targetSpeed) > 0.01f ||
             abs(armedVisual - armedTarget) > 0.004f ||
-            titleAnimating || pulseAnimating
+            titleAnimating || pulseAnimating || waveAnimating
         if (phase == ChapterScrubPhase.CLOSING) closeFinished = closeProgress(now) >= 1f
         return animating || phase == ChapterScrubPhase.CLOSING
     }
@@ -246,6 +269,7 @@ internal class ChapterScrubOverlay(
             closeStart = now
             closeFinished = false
         }
+        idleStart = if (phase == ChapterScrubPhase.IDLE) now else -1L
         if (phase == ChapterScrubPhase.ARMED_CENTER) pulseStart = now
         lastPhase = phase
     }
@@ -280,6 +304,128 @@ internal class ChapterScrubOverlay(
         halo.shader = ensureGradient(m, colors[Ui.C_BG])
         halo.alpha = (255f * visibility).toInt().coerceIn(0, 255)
         canvas.drawRect(0f, 0f, m.width.toFloat(), m.height.toFloat(), halo)
+    }
+
+    private fun ensureFillShader(
+        m: ChapterScrubGeometry.Metrics,
+        colors: IntArray,
+    ): LinearGradient {
+        val bg = colors[Ui.C_BG]
+        val primary = colors[Ui.C_PRIMARY]
+        val container = colors[Ui.C_PRIMARY_CONTAINER]
+        val tertiary = colors[Ui.C_TERTIARY]
+        val existing = fillShader
+        if (existing != null && fillShaderH == m.height &&
+            fillShaderBg == bg && fillShaderPrimary == primary &&
+            fillShaderContainer == container && fillShaderTertiary == tertiary
+        ) return existing
+        val h = m.height.toFloat()
+        val crest = M3eMotion.blendColor(primary, tertiary, 0.25f)
+        val body = M3eMotion.blendColor(bg, container, 0.72f)
+        val deep = M3eMotion.blendColor(body, primary, 0.26f)
+        val next = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(
+                Ui.withAlpha(crest, 76),
+                Ui.withAlpha(body, 142),
+                Ui.withAlpha(deep, 198),
+            ),
+            floatArrayOf(0f, 0.22f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+        fillShader = next
+        fillShaderH = m.height
+        fillShaderBg = bg
+        fillShaderPrimary = primary
+        fillShaderContainer = container
+        fillShaderTertiary = tertiary
+        return next
+    }
+
+    /**
+     * 随 [thetaVisual] 从底边向上涨的水波填充层。
+     *
+     * 填充与波峰 Path、Paint、Matrix 全部复用；只有 shader 在高度或主题色变化时重建。
+     * [waveAnimating] 只标记水波自身是否还需要下一帧，避免 IDLE/CLOSING 续期满帧。
+     */
+    private fun drawProgressFill(
+        canvas: Canvas,
+        m: ChapterScrubGeometry.Metrics,
+        colors: IntArray,
+        visibility: Float,
+        progress: Float,
+        pulse: Float,
+        now: Long,
+        animations: Boolean,
+    ) {
+        if (progress <= 0f) {
+            waveAnimating = false
+            return
+        }
+        val unit = m.unit
+        val h = m.height.toFloat()
+        val edgeTaper = (min(progress, 1f - progress) / WAVE_EDGE_TAPER).coerceIn(0f, 1f)
+        val idleFade = if (state.phase == ChapterScrubPhase.IDLE && idleStart >= 0L) {
+            (1f - eased((now - idleStart) / WAVE_IDLE_DECAY_MS)).coerceIn(0f, 1f)
+        } else {
+            1f
+        }
+        val speed = speedVisual.coerceIn(0f, 1f)
+        val amplitude = if (animations) {
+            (WAVE_BASE_DP + WAVE_SPEED_DP * speed + WAVE_PULSE_DP * pulse) *
+                unit * edgeTaper * idleFade
+        } else {
+            0f
+        }
+        val travel = h + 2f * amplitude + FILL_CREST_PAD_DP * unit
+        val surface = h + amplitude - progress * travel
+
+        val shader = ensureFillShader(m, colors)
+        fillMatrix.setScale(1f, ((h - surface).coerceAtLeast(1f)) / h)
+        fillMatrix.postTranslate(0f, surface)
+        shader.setLocalMatrix(fillMatrix)
+        fillPaint.shader = shader
+        fillPaint.alpha = (255f * visibility).toInt().coerceIn(0, 255)
+
+        val time = now.toDouble()
+        wavePath.reset()
+        waveCrestPath.reset()
+        for (i in 0..WAVE_SEGMENTS) {
+            val nx = i / WAVE_SEGMENTS.toFloat()
+            val x = m.width * nx
+            val y = surface + amplitude * (
+                0.68f * sin(2.0 * PI * 1.15 * nx + 0.0024 * time).toFloat() +
+                    0.32f * sin(2.0 * PI * 2.10 * nx - 0.0038 * time).toFloat()
+                )
+            if (i == 0) {
+                wavePath.moveTo(x, y)
+                waveCrestPath.moveTo(x, y)
+            } else {
+                wavePath.lineTo(x, y)
+                waveCrestPath.lineTo(x, y)
+            }
+        }
+        wavePath.lineTo(m.width.toFloat(), h + 1f)
+        wavePath.lineTo(0f, h + 1f)
+        wavePath.close()
+        canvas.drawPath(wavePath, fillPaint)
+
+        waveCrestPaint.strokeWidth = (1.5f + 0.8f * speed) * unit
+        val crestAlpha = (visibility * edgeTaper *
+            (105f + 45f * armedVisual.coerceIn(0f, 1f) + 40f * pulse))
+            .toInt().coerceIn(0, 255)
+        waveCrestPaint.color = Ui.withAlpha(
+            M3eMotion.blendColor(colors[Ui.C_PRIMARY], colors[Ui.C_TERTIARY], 0.30f),
+            crestAlpha,
+        )
+        canvas.drawPath(waveCrestPath, waveCrestPaint)
+
+        val atEdge = progress <= 0.002f || progress >= 0.998f
+        waveAnimating = animations && !atEdge && when (state.phase) {
+            ChapterScrubPhase.SCRUBBING, ChapterScrubPhase.ARMED_CENTER -> true
+            ChapterScrubPhase.IDLE -> idleFade > 0f
+            else -> false
+        }
     }
 
     /** 把 [startDeg]..[endDeg] 的弧段追加进指定 Path，逐点算三角函数，避免 Point 分配。 */
@@ -693,5 +839,13 @@ internal class ChapterScrubOverlay(
     private companion object {
         /** 快滑来回经过相邻章节时避免重复 StaticLayout 构建。 */
         const val TITLE_CACHE_SIZE = 8
+        /** 水平方向均匀采样数；顶点数为 WAVE_SEGMENTS + 1。 */
+        const val WAVE_SEGMENTS = 32
+        const val WAVE_EDGE_TAPER = 0.08f
+        const val WAVE_BASE_DP = 2.4f
+        const val WAVE_SPEED_DP = 4.8f
+        const val WAVE_PULSE_DP = 2.2f
+        const val FILL_CREST_PAD_DP = 4f
+        const val WAVE_IDLE_DECAY_MS = 250f
     }
 }
