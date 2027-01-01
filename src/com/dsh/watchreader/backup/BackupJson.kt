@@ -24,6 +24,7 @@ internal object BackupJson {
     private val MIN_DATE: LocalDate = LocalDate.of(2000, 1, 1)
     const val CLOCK_SKEW_MS = 5 * 60 * 1000L
     const val CLOCK_SKEW_DAYS = 1L
+    private const val MAX_JSON_DEPTH = 64
 
     fun validateBookName(raw: String, label: String) {
         if (raw.isBlank()) throw BackupFormatException("$label 文件名为空")
@@ -72,6 +73,7 @@ internal object BackupJson {
     }
 
     fun parseObject(text: String): JSONObject = try {
+        checkDepth(text)
         val tokenizer = JSONTokener(text)
         val value = tokenizer.nextValue()
         if (value !is JSONObject) throw BackupFormatException("JSON 格式损坏")
@@ -81,6 +83,35 @@ internal object BackupJson {
         throw error
     } catch (_: JSONException) {
         throw BackupFormatException("JSON 格式损坏")
+    } catch (_: StackOverflowError) {
+        throw BackupFormatException("JSON 嵌套过深")
+    } catch (_: OutOfMemoryError) {
+        throw BackupFormatException("JSON 数据过大或内存不足")
+    }
+
+    /** Rejects deeply nested JSON before the recursive org.json parser can overflow the stack. */
+    private fun checkDepth(text: String) {
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (ch in text) {
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    ch == '\\' -> escaped = true
+                    ch == '"' -> inString = false
+                }
+                continue
+            }
+            when (ch) {
+                '"' -> inString = true
+                '{', '[' -> {
+                    depth++
+                    if (depth > MAX_JSON_DEPTH) throw BackupFormatException("JSON 嵌套过深")
+                }
+                '}', ']' -> if (depth > 0) depth--
+            }
+        }
     }
 
     fun requireArray(root: JSONObject, key: String, max: Int, label: String): JSONArray {

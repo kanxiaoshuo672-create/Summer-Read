@@ -155,7 +155,7 @@ internal class ReaderBodyBitmapCache {
     }
 
     private companion object {
-        const val MAX_TILES = 4
-        const val MAX_BYTES = 6L * 1024L * 1024L
+        const val MAX_TILES = 3
+        const val MAX_BYTES = 4L * 1024L * 1024L
     }
 }

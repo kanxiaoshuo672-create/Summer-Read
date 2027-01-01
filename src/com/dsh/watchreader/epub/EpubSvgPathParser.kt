@@ -28,9 +28,12 @@ internal class SvgPathParser(private val data: String, private val path: Path) {
     fun parse() {
         var command = '\u0000'
         var previous = '\u0000'
+        var steps = 0
         while (true) {
             skipSeparators()
             if (index >= data.length) break
+            // 512 KiB of path data must not be able to allocate millions of segments.
+            if (++steps > MAX_PATH_STEPS) break
             val ch = data[index]
             if (isCommand(ch)) {
                 command = ch
@@ -329,4 +332,8 @@ internal class SvgPathParser(private val data: String, private val path: Path) {
     }
 
     private fun isCommand(ch: Char): Boolean = ch in "MmZzLlHhVvCcSsQqTtAa"
+
+    private companion object {
+        const val MAX_PATH_STEPS = 32_768
+    }
 }

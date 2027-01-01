@@ -130,12 +130,20 @@ internal class ReaderHostViewModel(
                     reading.clearResume(name)
                     mutableOpenState.value = OpenState.Failed("打开失败：${error.message}")
                 }
+            } catch (_: OutOfMemoryError) {
+                AppLog.w(TAG, "open book out of memory")
+                if (mutableOpenState.value === loading) {
+                    reading.clearResume(name)
+                    mutableOpenState.value = OpenState.Failed("打开失败：内存不足")
+                }
             } finally {
                 pending?.let { leaked ->
                     try {
                         leaked.close()
                     } catch (error: Exception) {
                         AppLog.w(TAG, "close pending book failed ${AppLog.errorClass(error)}")
+                    } catch (_: OutOfMemoryError) {
+                        AppLog.w(TAG, "close pending book out of memory")
                     }
                 }
             }
@@ -160,6 +168,9 @@ internal class ReaderHostViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 AppLog.w(TAG, "next book lookup failed ${AppLog.errorClass(error)}")
+                null
+            } catch (_: OutOfMemoryError) {
+                AppLog.w(TAG, "next book lookup out of memory")
                 null
             }
             if (!isActive) return@launch

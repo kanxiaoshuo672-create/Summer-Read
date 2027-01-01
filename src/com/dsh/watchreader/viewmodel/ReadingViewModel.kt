@@ -12,6 +12,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import com.dsh.watchreader.Block
 import com.dsh.watchreader.Book
 import com.dsh.watchreader.reading.BookSearch
 import com.dsh.watchreader.Bookmark
@@ -75,8 +76,16 @@ internal class ReadingViewModel(
     private var prefetchJob: Job? = null
     private var prefetchKey: LayoutKey? = null
     private var lastLayoutRequest: LayoutRequest? = null
-    private val cachedLayouts = LinkedHashMap<LayoutKey, ReaderChapterLayout>(4, 0.75f, true)
+    private data class CachedLayout(
+        val layout: ReaderChapterLayout,
+        val imageBytes: Long,
+        val blockCount: Int,
+    )
+
+    private val cachedLayouts = LinkedHashMap<LayoutKey, CachedLayout>(4, 0.75f, true)
     private var cachedLayoutChars = 0
+    private var cachedLayoutImageBytes = 0L
+    private var cachedLayoutBlocks = 0
     private var measuredChapter = -1
     private var measuredChars = 0
 
@@ -123,17 +132,22 @@ internal class ReadingViewModel(
     private data class SearchHighlight(val chapter: Int, val offset: Int, val length: Int)
 
     /** 阅读页内搜索：复用唯一 [BookLease]，不会在切书/关闭时绕过所有权。 */
-    override suspend fun searchBook(query: String, cancelled: BookSearch.Cancelled): List<BookSearch.Result> =
-        lease.withBook { book ->
+    override suspend fun searchBook(query: String, cancelled: BookSearch.Cancelled): List<BookSearch.Result> {
+        cancelPrefetch()
+        return lease.withBook { book ->
             // 锁内切到 IO 并保持可中断：搜索被取消时不会继续霸占租约锁。
             withContext(Dispatchers.IO) {
                 runInterruptible { BookSearch.search(book, query, cancelled) }
             }
         }
+    }
 
     /** 阅读菜单字数：同样在阅读所有权锁内读取，避免与排版/关闭并发。 */
-    suspend fun countWords(): Long = lease.withBook { book ->
-        withContext(Dispatchers.IO) { runInterruptible { book.charCount() } }
+    suspend fun countWords(): Long {
+        cancelPrefetch()
+        return lease.withBook { book ->
+            withContext(Dispatchers.IO) { runInterruptible { book.charCount() } }
+        }
     }
 
     fun bookName(): String = name
@@ -212,7 +226,7 @@ internal class ReadingViewModel(
         val prefetch = prefetchKey
         if (prefetch != null && prefetch != key) cancelPrefetch()
         cachedLayouts[key]?.let {
-            publishLayout(key, it, callback)
+            publishLayout(key, it.layout, callback)
             return
         }
         layoutJob = viewModelScope.launch {
@@ -220,7 +234,7 @@ internal class ReadingViewModel(
                 // Reading and closing share the lease lock: close waits for an in-flight
                 // ZIP/XHTML read, and a read cannot start once release() has been called.
                 lease.withBook { ownedBook ->
-                    cachedLayouts[key]?.let { return@withBook it }
+                    cachedLayouts[key]?.let { return@withBook it.layout }
                     val chapter = runInterruptible(Dispatchers.IO) {
                         ReadingEngine.readChapter(ownedBook, index, request.width, request.height)
                     }
@@ -235,6 +249,10 @@ internal class ReadingViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 AppLog.w(TAG, "layout failed chapter=$index ${AppLog.errorClass(error)}")
+                null
+            } catch (_: OutOfMemoryError) {
+                AppLog.w(TAG, "layout out of memory chapter=$index; clearing layout cache")
+                clearLayoutCache()
                 null
             }
             ensureActive()
@@ -257,8 +275,12 @@ internal class ReadingViewModel(
                 lease.withBook { ownedBook ->
                     if (cachedLayouts.containsKey(key)) return@withBook
                     val chapterData = runInterruptible(Dispatchers.IO) {
-                        ReadingEngine.readChapter(ownedBook, chapter, request.width, request.height)
+                        ReadingEngine.readChapter(ownedBook, chapter, request.width, request.height, loadImages = false)
                     }
+                    if (chapterData.chars > MAX_CACHED_LAYOUT_CHARS ||
+                        chapterData.blocks.size > MAX_CACHED_LAYOUT_BLOCKS ||
+                        chapterData.blocks.any { it.type == Block.IMAGE }
+                    ) return@withBook
                     val hit = searchHit?.takeIf { it.chapter == chapter }
                     val layout = withContext(Dispatchers.Default) {
                         ReadingEngine.layout(
@@ -274,6 +296,9 @@ internal class ReadingViewModel(
                 throw cancelled
             } catch (error: Exception) {
                 AppLog.w(TAG, "prefetch layout failed chapter=$chapter ${AppLog.errorClass(error)}")
+            } catch (_: OutOfMemoryError) {
+                AppLog.w(TAG, "prefetch layout out of memory chapter=$chapter; clearing layout cache")
+                clearLayoutCache()
             } finally {
                 if (prefetchKey == key) {
                     prefetchKey = null
@@ -302,22 +327,38 @@ internal class ReadingViewModel(
 
     private fun rememberLayout(key: LayoutKey, layout: ReaderChapterLayout) {
         val chars = layout.chapterChars.coerceAtLeast(0)
-        cachedLayouts.remove(key)?.let { cachedLayoutChars -= it.chapterChars }
+        val images = imageBytes(layout)
+        val blocks = layout.blocks.size
+        cachedLayouts.remove(key)?.let {
+            cachedLayoutChars -= it.layout.chapterChars
+            cachedLayoutImageBytes -= it.imageBytes
+            cachedLayoutBlocks -= it.blockCount
+        }
+        if (images > MAX_CACHED_LAYOUT_IMAGE_BYTES || blocks > MAX_CACHED_LAYOUT_BLOCKS) return
         if (chars > MAX_CACHED_LAYOUT_CHARS) {
-            cachedLayouts.clear()
-            cachedLayouts[key] = layout
+            clearLayoutCache()
+            cachedLayouts[key] = CachedLayout(layout, images, blocks)
             cachedLayoutChars = chars
+            cachedLayoutImageBytes = images
+            cachedLayoutBlocks = blocks
             return
         }
-        cachedLayouts[key] = layout
+        cachedLayouts[key] = CachedLayout(layout, images, blocks)
         cachedLayoutChars += chars
+        cachedLayoutImageBytes += images
+        cachedLayoutBlocks += blocks
         val iterator = cachedLayouts.entries.iterator()
-        while ((cachedLayouts.size > MAX_CACHED_LAYOUTS || cachedLayoutChars > MAX_CACHED_LAYOUT_CHARS) &&
+        while ((cachedLayouts.size > MAX_CACHED_LAYOUTS ||
+                cachedLayoutChars > MAX_CACHED_LAYOUT_CHARS ||
+                cachedLayoutImageBytes > MAX_CACHED_LAYOUT_IMAGE_BYTES ||
+                cachedLayoutBlocks > MAX_CACHED_LAYOUT_BLOCKS) &&
             iterator.hasNext()
         ) {
             val entry = iterator.next()
             iterator.remove()
-            cachedLayoutChars -= entry.value.chapterChars
+            cachedLayoutChars -= entry.value.layout.chapterChars
+            cachedLayoutImageBytes -= entry.value.imageBytes
+            cachedLayoutBlocks -= entry.value.blockCount
         }
     }
 
@@ -325,11 +366,35 @@ internal class ReadingViewModel(
         if (cachedLayouts.containsKey(key)) return
         if (cachedLayouts.size >= MAX_CACHED_LAYOUTS) return
         val chars = layout.chapterChars.coerceAtLeast(0)
+        val images = imageBytes(layout)
+        val blocks = layout.blocks.size
         if (chars > MAX_CACHED_LAYOUT_CHARS ||
-            cachedLayoutChars + chars > MAX_CACHED_LAYOUT_CHARS
+            cachedLayoutChars + chars > MAX_CACHED_LAYOUT_CHARS ||
+            images > MAX_CACHED_LAYOUT_IMAGE_BYTES ||
+            cachedLayoutImageBytes + images > MAX_CACHED_LAYOUT_IMAGE_BYTES ||
+            blocks > MAX_CACHED_LAYOUT_BLOCKS ||
+            cachedLayoutBlocks + blocks > MAX_CACHED_LAYOUT_BLOCKS
         ) return
-        cachedLayouts[key] = layout
+        cachedLayouts[key] = CachedLayout(layout, images, blocks)
         cachedLayoutChars += chars
+        cachedLayoutImageBytes += images
+        cachedLayoutBlocks += blocks
+    }
+
+    private fun imageBytes(layout: ReaderChapterLayout): Long {
+        var total = 0L
+        for (block in layout.blocks) {
+            val bitmap = block.bitmap ?: continue
+            total += bitmap.allocationByteCount.toLong()
+        }
+        return total
+    }
+
+    private fun clearLayoutCache() {
+        cachedLayouts.clear()
+        cachedLayoutChars = 0
+        cachedLayoutImageBytes = 0L
+        cachedLayoutBlocks = 0
     }
 
     fun cancelLayout() {
@@ -551,8 +616,7 @@ internal class ReadingViewModel(
         cancelLayout()
         cancelPrefetch()
         lastLayoutRequest = null
-        cachedLayouts.clear()
-        cachedLayoutChars = 0
+        clearLayoutCache()
         try {
             // A bookmark/chapter jump that never finished laying out still saves its target.
             // Durable save runs before the lease is released, so a subsequent close cannot
@@ -579,6 +643,8 @@ internal class ReadingViewModel(
         const val TAG = "Reading"
         const val MAX_CACHED_LAYOUTS = 3
         const val MAX_CACHED_LAYOUT_CHARS = 24_000
+        const val MAX_CACHED_LAYOUT_IMAGE_BYTES = 4L * 1024L * 1024L
+        const val MAX_CACHED_LAYOUT_BLOCKS = 4_000
         // 会话中途只需防丢，30 秒一次 commit 对表盘闪存和电量都太密；退出时仍会同步结算。
         const val SESSION_CHECKPOINT_MS = 60_000L
         /** 返回原位只保留两分钟；期间没有返回就让它自然失效。 */

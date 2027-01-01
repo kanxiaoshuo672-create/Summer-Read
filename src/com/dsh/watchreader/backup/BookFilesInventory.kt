@@ -12,7 +12,15 @@ internal class BookFilesInventory(private val files: BookFileAccess) : LocalBook
 
     private val states = HashMap<String, CachedState?>()
     private val chapterCounts = HashMap<String, Int?>()
-    private val opened = HashMap<String, Book>()
+    // Keep only a couple of books open: chapterLength may parse a chapter, and an
+    // unbounded map would retain every book's chapter cache during a large restore.
+    private val opened = object : LinkedHashMap<String, Book>(4, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Book>?): Boolean {
+            if (size <= MAX_OPEN_BOOKS) return false
+            eldest?.value?.let { runCatching { it.close() } }
+            return true
+        }
+    }
 
     override fun find(name: String): LocalBookState? {
         val file = files.bookFile(name) ?: return null
@@ -37,6 +45,8 @@ internal class BookFilesInventory(private val files: BookFileAccess) : LocalBook
             open(name)?.canonicalChapterCount()
         } catch (_: Exception) {
             null
+        } catch (_: OutOfMemoryError) {
+            null
         }
         chapterCounts[name] = result
         return result
@@ -51,6 +61,8 @@ internal class BookFilesInventory(private val files: BookFileAccess) : LocalBook
         }
     } catch (_: Exception) {
         null
+    } catch (_: OutOfMemoryError) {
+        null
     }
 
     private fun open(name: String): Book? {
@@ -61,11 +73,17 @@ internal class BookFilesInventory(private val files: BookFileAccess) : LocalBook
                 .also { opened[name] = it }
         } catch (_: Exception) {
             null
+        } catch (_: OutOfMemoryError) {
+            null
         }
     }
 
     override fun close() {
         for (book in opened.values) runCatching { book.close() }
         opened.clear()
+    }
+
+    private companion object {
+        const val MAX_OPEN_BOOKS = 2
     }
 }

@@ -83,6 +83,37 @@ class ReadingEngineTest {
         assertEquals("章节资源缺失", display.error)
     }
 
+    @Test fun prefetchChapterReadCanSkipImageDecode() {
+        val chapter = Chapter().apply {
+            chars = 1
+            blocks.add(Block.image("cover.png"))
+        }
+        var imageCalls = 0
+        val book = object : Book {
+            override fun title() = "图片书"
+            override fun author() = ""
+            override fun format() = "EPUB"
+            override fun file() = File("images.epub")
+            override fun chapterCount() = 1
+            override fun chapterTitle(index: Int) = "第一章"
+            override fun chapter(index: Int): Chapter = chapter
+            override fun image(path: String?, targetWidth: Int): Bitmap? {
+                imageCalls++
+                return null
+            }
+            override fun percent(chapterIndex: Int, charOffset: Int, chapterChars: Int) = 0
+            override fun charCount() = 0L
+            override fun close() = Unit
+        }
+
+        val prefetched = ReadingEngine.readChapter(book, 0, 320, 360, loadImages = false)
+        assertEquals(0, imageCalls)
+        assertTrue(prefetched.blocks.filter { it.type == Block.IMAGE }.all { it.bitmap == null })
+
+        ReadingEngine.readChapter(book, 0, 320, 360)
+        assertEquals(1, imageCalls)
+    }
+
     @Test fun imageSamplingPreservesSmallImagesAndUsesViewport() {
         assertEquals(1, epubImageSampleSize(80, 100, 320, 640, 512 * 1024))
         assertEquals(4, epubImageSampleSize(1600, 2400, 320, 480, 512 * 1024))

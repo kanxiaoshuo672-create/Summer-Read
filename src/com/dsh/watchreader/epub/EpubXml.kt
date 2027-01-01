@@ -21,6 +21,12 @@ internal object EpubXml {
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
         } catch (_: Exception) {
         }
+        try {
+            // XHTML/OPF never need DTD entity processing; disabling it removes the
+            // entity-expansion attack surface from untrusted EPUB resources.
+            parser.setFeature(XmlPullParser.FEATURE_PROCESS_DOCDECL, false)
+        } catch (_: Exception) {
+        }
         return parser
     }
 

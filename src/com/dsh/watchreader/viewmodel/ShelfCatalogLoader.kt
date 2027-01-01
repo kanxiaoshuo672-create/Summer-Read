@@ -106,6 +106,8 @@ internal class ShelfWordCountLoader(private val catalog: BookCatalog) {
                     throw cancelled
                 } catch (_: Exception) {
                     null
+                } catch (_: OutOfMemoryError) {
+                    null
                 }
                 if (counted == null) continue
                 batch[name] = counted

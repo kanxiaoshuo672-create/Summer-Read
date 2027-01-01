@@ -4,6 +4,7 @@ import com.dsh.watchreader.diagnostics.AppLog
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32
@@ -33,10 +34,17 @@ internal class EpubArchive(file: File) : Closeable {
 
     fun size(path: String): Long = entry(path)?.size ?: -1L
 
-    /** Streams one entry; the caller must close it. Keeps large XHTML off the heap. */
-    fun openStream(path: String): java.io.InputStream? {
+    /**
+     * Streams one entry; the caller must close it. Keeps large XHTML off the heap.
+     * When [limit] is set, the actual inflated byte count is bounded even if the
+     * ZIP central directory lies about the declared size.
+     */
+    fun openStream(path: String, limit: Long = Long.MAX_VALUE): java.io.InputStream? {
+        require(limit >= 0L) { "EPUB stream limit must not be negative" }
         val target = entry(path) ?: return null
-        return zip.getInputStream(target)
+        if (target.size > limit) throw IOException("EPUB 资源过大：$path")
+        val stream = zip.getInputStream(target)
+        return if (limit == Long.MAX_VALUE) stream else LimitedInputStream(stream, limit, path)
     }
 
     /**
@@ -87,5 +95,30 @@ internal class EpubArchive(file: File) : Closeable {
             AppLog.w(TAG, "zip close failed ${AppLog.errorClass(error)}")
             throw error
         }
+    }
+}
+
+private class LimitedInputStream(
+    input: java.io.InputStream,
+    private val limit: Long,
+    private val path: String,
+) : FilterInputStream(input) {
+    private var read = 0L
+
+    override fun read(): Int {
+        val value = super.read()
+        if (value >= 0) addRead(1)
+        return value
+    }
+
+    override fun read(b: ByteArray, off: Int, len: Int): Int {
+        val value = super.read(b, off, len)
+        if (value > 0) addRead(value.toLong())
+        return value
+    }
+
+    private fun addRead(amount: Long) {
+        read += amount
+        if (read > limit) throw IOException("EPUB 资源过大：$path")
     }
 }

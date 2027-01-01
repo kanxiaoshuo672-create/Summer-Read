@@ -181,6 +181,8 @@ internal class RestoreJournalStore(val rootDirectory: File) {
             LoadedRestoreJournal(directory, decodeJournal(journalFile.readText(Charsets.UTF_8)))
         } catch (error: Exception) {
             LoadedRestoreJournal(directory, null, error.message ?: "恢复事务日志损坏")
+        } catch (_: OutOfMemoryError) {
+            LoadedRestoreJournal(directory, null, "恢复事务日志过大或内存不足")
         }
     }
 
@@ -190,7 +192,15 @@ internal class RestoreJournalStore(val rootDirectory: File) {
         val file = safeChild(directory, name)
         if (!file.isFile) throw ReadingBackupException("恢复事务快照缺失：$name")
         if (file.length() > MAX_SNAPSHOT_BYTES) throw ReadingBackupException("恢复事务快照过大")
-        return ReadingSnapshotCodec.decode(file.readText(Charsets.UTF_8))
+        return try {
+            ReadingSnapshotCodec.decode(file.readText(Charsets.UTF_8))
+        } catch (error: ReadingBackupException) {
+            throw error
+        } catch (_: OutOfMemoryError) {
+            throw ReadingBackupException("恢复事务快照过大或内存不足")
+        } catch (_: StackOverflowError) {
+            throw ReadingBackupException("恢复事务快照损坏")
+        }
     }
 
     fun digest(snapshot: Map<String, Any?>): String =
@@ -266,7 +276,7 @@ internal class RestoreJournalStore(val rootDirectory: File) {
     }.toString(2)
 
     private fun decodeJournal(text: String): RestoreJournal {
-        val root = JSONObject(text)
+        val root = BackupJson.parseObject(text)
         val version = root.optInt("journalVersion", -1)
         if (version != RestoreJournalFormat.VERSION) {
             throw ReadingBackupException("不支持的恢复事务日志版本 $version")
@@ -447,7 +457,7 @@ internal object ReadingSnapshotCodec {
     fun decode(text: String): Map<String, Any?> {
         if (text.length > MAX_BYTES) throw ReadingBackupException("恢复快照过大")
         val root = try {
-            JSONObject(text)
+            BackupJson.parseObject(text)
         } catch (_: Exception) {
             throw ReadingBackupException("恢复快照 JSON 损坏")
         }

@@ -59,6 +59,10 @@ internal class BackupRestoreCoordinator(
             gate.releaseRestore()
             temp?.delete()
             throw asBackupException(error, "备份校验失败")
+        } catch (_: OutOfMemoryError) {
+            gate.releaseRestore()
+            temp?.delete()
+            throw ReadingBackupException("备份过大或内存不足")
         } finally {
             gate.end()
         }
@@ -103,6 +107,13 @@ internal class BackupRestoreCoordinator(
             return FullRestoreResult(
                 ok = false,
                 message = asBackupException(error, "恢复失败").message ?: "恢复失败",
+                rollbackFailed = false,
+            )
+        } catch (_: OutOfMemoryError) {
+            AppLog.w("Backup", "full restore out of memory")
+            return FullRestoreResult(
+                ok = false,
+                message = "恢复失败：内存不足",
                 rollbackFailed = false,
             )
         } finally {

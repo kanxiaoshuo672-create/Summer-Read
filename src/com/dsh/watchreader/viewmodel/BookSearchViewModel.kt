@@ -56,6 +56,9 @@ internal class BookSearchViewModel(private val source: BookSearchSource) : ViewM
             } catch (error: Exception) {
                 AppLog.w("BookSearch", "search failed ${AppLog.errorClass(error)}")
                 mutableState.value = State("搜索失败，请重试")
+            } catch (_: OutOfMemoryError) {
+                AppLog.w("BookSearch", "search out of memory")
+                mutableState.value = State("搜索失败，请重试")
             }
         }
     }

@@ -37,6 +37,8 @@ internal class BookWordCountViewModel(
                 throw cancelled
             } catch (_: Exception) {
                 null
+            } catch (_: OutOfMemoryError) {
+                null
             }
             if (count != null) {
                 mutableState.value = count

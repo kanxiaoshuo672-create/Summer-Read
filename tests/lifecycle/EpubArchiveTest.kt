@@ -60,6 +60,15 @@ class EpubArchiveTest {
             assertEquals(16L, archive.size("lying.css"))
             val error = assertThrows(IOException::class.java) { archive.read("lying.css", 4 * 1024L) }
             assertTrue(error.message!!.contains("过大"))
+            val streamError = assertThrows(IOException::class.java) {
+                archive.openStream("lying.css", 4 * 1024L)!!.use { input ->
+                    val buffer = ByteArray(1024)
+                    while (input.read(buffer) >= 0) {
+                        // consume until the hard limit trips
+                    }
+                }
+            }
+            assertTrue(streamError.message!!.contains("过大"))
             archive.openStream("lying.css")!!.use { input ->
                 assertEquals(payload.size, input.readBytes().size)
             }

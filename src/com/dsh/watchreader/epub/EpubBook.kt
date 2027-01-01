@@ -237,7 +237,7 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
                 // 两遍流式解析：本章 XHTML 各打开一次，不把整棵树或整份文件读进堆。
                 val path = item.href
                 content.parse(
-                    { archive.openStream(path) },
+                    { archive.openStream(path, MAX_CHAPTER_STREAM_BYTES) },
                     EpubPathResolver.directory(path),
                     chapter,
                     chapterIndex = clamped,
@@ -375,7 +375,11 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         val from = startChapter.coerceIn(0, spine.size)
         for (index in from until spine.size) {
             checkChapterInterrupted()
-            val input = if (archive.has(spine[index].href)) archive.openStream(spine[index].href) else null
+            val input = if (archive.has(spine[index].href)) {
+                archive.openStream(spine[index].href, MAX_CHAPTER_STREAM_BYTES)
+            } else {
+                null
+            }
             if (input != null) {
                 input.use { count += EpubTextCounter.count(it) { checkChapterInterrupted() } }
             }
@@ -449,6 +453,8 @@ open class EpubBook @Throws(IOException::class) constructor(private val file: Fi
         const val CHAPTER_CACHE_SIZE = 3
         const val CHAPTER_CACHE_BYTES = 2L * 1024L * 1024L
         const val MAX_CACHED_CHAPTER_BYTES = 720L * 1024L
+        /** Hard bound on one XHTML stream; malformed ZIPs can expand far beyond their declared size. */
+        const val MAX_CHAPTER_STREAM_BYTES = 32L * 1024L * 1024L
         const val PRELOAD_RADIUS = 1
 
         fun checkChapterInterrupted() {

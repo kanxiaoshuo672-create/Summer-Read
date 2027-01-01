@@ -23,7 +23,13 @@ internal object ReadingEngine {
     }
 
     /** Runs on the book's IO path. The result is owned by a single layout request. */
-    fun readChapter(book: Book, index: Int, width: Int, height: Int): Chapter {
+    fun readChapter(
+        book: Book,
+        index: Int,
+        width: Int,
+        height: Int,
+        loadImages: Boolean = true,
+    ): Chapter {
         checkInterrupted()
         // 搜索也通过 Book.chapter() 读取章节，只有排版路径能确定“当前阅读章节”。
         (book as? TxtReadingHint)?.onReadingChapter(index)
@@ -54,7 +60,7 @@ internal object ReadingEngine {
                 checkInterrupted()
                 blocks.add(block.copyForLayout().apply {
                     val path = image
-                    if (type == Block.IMAGE) {
+                    if (type == Block.IMAGE && loadImages) {
                         bitmap = when {
                             inlineSvg != null && book is EpubBook && imageBudget != null -> {
                                 book.inlineImage(
