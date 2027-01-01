@@ -858,12 +858,21 @@ internal open class ReadingStatsView(host: ScreenHost) : Screen(host) {
         scroll = (scroll - amount).toInt().coerceIn(0, maxScroll())
         invalidate()
     }
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = scroll.toFloat()
+    override fun listFlingMaxScroll() = maxScroll()
+    override fun setListFlingScroll(value: Int) {
+        scroll = value.coerceIn(0, maxScroll())
+    }
+
+    private val crownScroll = CrownScrollAccelerator()
+
     override fun handleRotary(event: MotionEvent): Boolean {
         if (event.action != MotionEvent.ACTION_SCROLL) return false
         var value = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (value == 0f) value = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (value == 0f || !value.isFinite()) return false
-        scrollByAmount(Ui.dp(context, host.settings.current.crownScrollDp(value)))
+        scrollByAmount(Ui.dp(context, crownScroll.stepDp(host.settings.current.crownScrollDp(value), event.eventTime)))
         return true
     }
     override fun onBack(): Boolean {

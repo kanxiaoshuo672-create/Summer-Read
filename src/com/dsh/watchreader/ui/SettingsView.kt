@@ -338,12 +338,22 @@ internal class SettingsView(host: ScreenHost, private val onDone: Runnable) : Sc
         invalidate()
     }
 
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = scroll.toFloat()
+    override fun listFlingMaxScroll() = maxScroll()
+    override fun setListFlingScroll(value: Int) {
+        scroll = value.coerceIn(0, maxScroll())
+        material.scrollTo(scroll)
+    }
+
+    private val crownScroll = CrownScrollAccelerator()
+
     override fun handleRotary(e: MotionEvent): Boolean {
         if (e.action != MotionEvent.ACTION_SCROLL) return false
         var value = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (value == 0f) value = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (value == 0f || !value.isFinite()) return false
-        val step = Ui.dp(context, current.crownScrollDp(value))
+        val step = Ui.dp(context, crownScroll.stepDp(current.crownScrollDp(value), e.eventTime))
         scroll = (scroll - step).coerceIn(0f, maxScroll().toFloat()).toInt()
         material.scrollTo(scroll)
         invalidate()

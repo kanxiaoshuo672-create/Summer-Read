@@ -8,6 +8,7 @@ import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import android.view.View.MeasureSpec
 import com.dsh.watchreader.ui.BookmarkView
+import com.dsh.watchreader.ui.CrownScrollAccelerator
 import com.dsh.watchreader.ui.Haptics
 import com.dsh.watchreader.ui.M3eControls
 import com.dsh.watchreader.ui.M3eSwitchView
@@ -245,7 +246,10 @@ internal open class ReaderMenuView(
         drawM3Action(c, colors, shifted(rects[9]), "继续阅读", true)
         drawM3Small(c, colors, d, shifted(rects[6]), context.getString(R.string.previous_chapter), Ui.CHEVRON_LEFT)
         drawM3Small(c, colors, d, shifted(rects[7]), context.getString(R.string.next_chapter), Ui.CHEVRON_RIGHT)
-        drawM3Tile(c, colors, d, shifted(rects[0]), context.getString(R.string.toc), "${book.chapterCount()} 章")
+        val volumes = book.volumeCount()
+        val chapters = (book.chapterCount() - volumes).coerceAtLeast(0)
+        val tocSubtitle = if (volumes > 0) "$volumes 卷 · $chapters 章" else "$chapters 章"
+        drawM3Tile(c, colors, d, shifted(rects[0]), context.getString(R.string.toc), tocSubtitle)
         drawM3Tile(c, colors, d, shifted(rects[5]), context.getString(R.string.bookmarks), "$bookmarkCount 个书签")
         drawM3Action(c, colors, shifted(rects[SEARCH]), context.getString(R.string.book_search), false)
         drawM3Wide(c, colors, d, shifted(rects[1]), context.getString(R.string.auto_scroll), null)
@@ -479,6 +483,7 @@ internal open class ReaderMenuView(
         when (type) {
             SEARCH -> BookSearchDialog.show(host, reader)
             ORIGIN -> {
+                if (!reader.hasBookmarkOrigin()) return
                 reader.returnToBookmarkOrigin()
                 Haptics.click(context)
                 host.setScreen(reader)
@@ -531,12 +536,26 @@ internal open class ReaderMenuView(
         action()
     }
 
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = scroll.toFloat()
+    override fun listFlingMaxScroll() = maxScroll()
+    override fun setListFlingScroll(value: Int) {
+        setMenuScroll(value.toFloat())
+    }
+
+    private val crownScroll = CrownScrollAccelerator()
+
     override fun handleRotary(e: MotionEvent): Boolean {
         if (e.action != MotionEvent.ACTION_SCROLL) return false
         var value = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (value == 0f) value = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (value == 0f || !value.isFinite()) return false
-        setMenuScroll(scroll - Ui.dp(context, host.settings.current.crownScrollDp(value)))
+        setMenuScroll(
+            scroll - Ui.dp(
+                context,
+                crownScroll.stepDp(host.settings.current.crownScrollDp(value), e.eventTime),
+            ),
+        )
         return true
     }
 

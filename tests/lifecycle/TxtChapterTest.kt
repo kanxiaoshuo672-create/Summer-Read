@@ -6,6 +6,7 @@ import com.dsh.watchreader.data.Limits
 import com.dsh.watchreader.reading.BookSearch
 import com.dsh.watchreader.reading.TxtBook
 import com.dsh.watchreader.reading.txt.StreamingTxtBook
+import com.dsh.watchreader.ui.reader.TocItems
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -244,6 +245,100 @@ class TxtChapterTest {
         assertEquals(listOf("开始", "第一章 初见", "第二章　再会"), (0 until 3).map(book::chapterTitle))
         assertEquals(listOf("书名页", "作者：某某"), book.chapter(0).blocks.map { it.text })
         assertEquals(listOf("第一章 初见", "正文一"), book.chapter(1).blocks.map { it.text })
+    }
+
+    @Test
+    fun buildsVolumeGroupsAndTocRows() {
+        val file = files.newFile("volumes.txt")
+        file.writeText(
+            "第一卷 风起\n第一章 初见\n正文一\n第二章 再会\n正文二\n" +
+                "第二卷 云涌\n第一章 新程\n正文三\n",
+            Charsets.UTF_8,
+        )
+        for (book in listOf<Book>(TxtBook(file), StreamingTxtBook(file))) {
+            try {
+                assertEquals(
+                    listOf("第一卷 风起", "第一章 初见", "第二章 再会", "第二卷 云涌", "第一章 新程"),
+                    (0 until book.chapterCount()).map(book::chapterTitle),
+                )
+                assertEquals(2, book.volumeCount())
+                assertEquals(
+                    listOf(true, false, false, true, false),
+                    (0 until book.chapterCount()).map(book::isVolumeHeader),
+                )
+                assertEquals(
+                    listOf(0, 0, 0, 1, 1),
+                    (0 until book.chapterCount()).map(book::chapterVolumeIndex),
+                )
+                val rows = TocItems.from(book)
+                assertEquals(listOf(true, false, false, true, false), rows.map { it.isVolume })
+                assertEquals(listOf(0, 0, 0, 1, 1), rows.map { it.volumeId })
+                val collapsed = TocItems.visible(rows, setOf(0))
+                assertEquals(
+                    listOf("第一卷 风起", "第二卷 云涌", "第一章 新程"),
+                    collapsed.map { it.title },
+                )
+                assertEquals(0, TocItems.highlightIndex(collapsed, rows, 2))
+                assertEquals(
+                    1,
+                    TocItems.highlightIndex(TocItems.visible(rows, setOf(0, 1)), rows, 4),
+                )
+            } finally {
+                book.close()
+            }
+        }
+    }
+
+    @Test
+    fun volumeWithoutChildrenIsDemotedToThePreviousGroup() {
+        val file = files.newFile("empty-volume.txt")
+        file.writeText(
+            "第一卷 风起\n第一章 开始\n正文\n第二卷 空卷\n第三卷 新篇\n第一章 新程\n正文\n",
+            Charsets.UTF_8,
+        )
+        for (book in listOf<Book>(TxtBook(file), StreamingTxtBook(file))) {
+            try {
+                assertEquals(5, book.chapterCount())
+                assertEquals(
+                    listOf("第一卷 风起", "第一章 开始", "第二卷 空卷", "第三卷 新篇", "第一章 新程"),
+                    (0 until 5).map(book::chapterTitle),
+                )
+                assertEquals(2, book.volumeCount())
+                assertEquals(
+                    listOf(true, false, false, true, false),
+                    (0 until 5).map(book::isVolumeHeader),
+                )
+                assertEquals(listOf(0, 0, 0, 1, 1), (0 until 5).map(book::chapterVolumeIndex))
+            } finally {
+                book.close()
+            }
+        }
+    }
+
+    @Test
+    fun volumeEndNotesStayInThePreviousGroup() {
+        val file = files.newFile("volume-end-notes.txt")
+        file.writeText(
+            "第一卷 风起\n第一章 开始\n正文\n第一卷，毕\n后记\n正文\n第二卷 新篇\n第一章 新程\n正文\n",
+            Charsets.UTF_8,
+        )
+        for (book in listOf<Book>(TxtBook(file), StreamingTxtBook(file))) {
+            try {
+                assertEquals(6, book.chapterCount())
+                assertEquals(
+                    listOf("第一卷 风起", "第一章 开始", "第一卷，毕", "后记", "第二卷 新篇", "第一章 新程"),
+                    (0 until 6).map(book::chapterTitle),
+                )
+                assertEquals(2, book.volumeCount())
+                assertEquals(
+                    listOf(true, false, false, false, true, false),
+                    (0 until 6).map(book::isVolumeHeader),
+                )
+                assertEquals(listOf(0, 0, 0, 0, 1, 1), (0 until 6).map(book::chapterVolumeIndex))
+            } finally {
+                book.close()
+            }
+        }
     }
 
     @Test fun skipsOverlongLinesAndKeepsFullWidthIndentTitles() {

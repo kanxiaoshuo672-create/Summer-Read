@@ -88,7 +88,6 @@ internal class ChapterScrubOverlay(
     private var lastPreview = state.previewIndex
     private var openStart = -1L
     private var closeStart = -1L
-    private var commitStart = -1L
     private var titleShiftStart = -1L
     private var titleShiftDirection = 0f
     private var pulseStart = -1L
@@ -96,15 +95,14 @@ internal class ChapterScrubOverlay(
     private var lastFrame = 0L
     private var closeFinished = false
 
-    private var titleLayout: StaticLayout? = null
-    private var titleLayoutText: String = ""
-    private var titleLayoutWidth = -1
-    private var titleLayoutUnit = -1f
+    private val titleLayouts = LinkedHashMap<String, StaticLayout>()
+    private var titleCacheWidth = -1
+    private var titleCacheUnit = -1f
     private var progressText = ""
     private var progressIndex = -1
     private var progressPercent = -1
     private var hintText = ""
-    private var hintArmed: Boolean? = null
+    private var hintMode = -1
 
     private fun eased(t: Float): Float {
         val clamped = t.coerceIn(0f, 1f)
@@ -123,11 +121,6 @@ internal class ChapterScrubOverlay(
     private fun closeProgress(now: Long): Float = when {
         closeStart < 0L -> 0f
         else -> eased((now - closeStart) / M3eMotion.STATE_TRANSITION_MS.toFloat())
-    }
-
-    private fun commitProgress(now: Long): Float = when {
-        commitStart < 0L -> 0f
-        else -> eased((now - commitStart) / 160f)
     }
 
     private fun pulseEnergy(now: Long, animations: Boolean): Float = when {
@@ -183,7 +176,8 @@ internal class ChapterScrubOverlay(
         }
 
         val visibility = when (phase) {
-            ChapterScrubPhase.COMMITTING -> 1f - commitProgress(now)
+            // 锚点解析可能异步：确认后保持覆盖层可见并显示定位提示，避免目录看起来卡死。
+            ChapterScrubPhase.COMMITTING -> 1f
             ChapterScrubPhase.CLOSING -> 1f - closeProgress(now)
             else -> openProgress(now)
         }.coerceIn(0f, 1f)
@@ -205,7 +199,7 @@ internal class ChapterScrubOverlay(
         drawCenter(canvas, m, colors, visibility, title, percent, now, pulse)
 
         val phaseAnimating = when (phase) {
-            ChapterScrubPhase.COMMITTING -> commitProgress(now) < 1f
+            ChapterScrubPhase.COMMITTING -> false
             ChapterScrubPhase.CLOSING -> closeProgress(now) < 1f
             else -> openProgress(now) < 1f
         }
@@ -234,7 +228,6 @@ internal class ChapterScrubOverlay(
         if (phase == ChapterScrubPhase.LIST) {
             openStart = -1L
             closeStart = -1L
-            commitStart = -1L
             lastPreview = state.previewIndex
             thetaVisual = state.thetaTarget
             titleShiftStart = -1L
@@ -253,7 +246,6 @@ internal class ChapterScrubOverlay(
             closeStart = now
             closeFinished = false
         }
-        if (phase == ChapterScrubPhase.COMMITTING) commitStart = now
         if (phase == ChapterScrubPhase.ARMED_CENTER) pulseStart = now
         lastPhase = phase
     }
@@ -578,6 +570,17 @@ internal class ChapterScrubOverlay(
         trackPaint.alpha = 255
     }
 
+    private fun buildTitleLayout(title: String, width: Int): StaticLayout? = try {
+        StaticLayout.Builder.obtain(title, 0, title.length, titlePaint, width)
+            .setAlignment(Layout.Alignment.ALIGN_CENTER)
+            .setMaxLines(2)
+            .setEllipsize(TextUtils.TruncateAt.END)
+            .setIncludePad(false)
+            .build()
+    } catch (_: Exception) {
+        null
+    }
+
     private fun drawCenter(
         canvas: Canvas,
         m: ChapterScrubGeometry.Metrics,
@@ -598,27 +601,25 @@ internal class ChapterScrubOverlay(
             progressPercent = percent
             progressText = "$percent% · ${state.previewIndex + 1} / ${state.itemCount}"
         }
-        if (titleLayoutText != title || titleLayoutWidth != maxWidth.toInt() || titleLayoutUnit != unit) {
-            titleLayoutText = title
-            titleLayoutWidth = maxWidth.toInt()
-            titleLayoutUnit = unit
-            titlePaint.textSize = 18f * unit
-            titleLayout = try {
-                StaticLayout.Builder.obtain(
-                    title, 0, title.length, titlePaint, maxWidth.toInt().coerceAtLeast(1),
-                )
-                    .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                    .setMaxLines(2)
-                    .setEllipsize(TextUtils.TruncateAt.END)
-                    .setIncludePad(false)
-                    .build()
-            } catch (_: Exception) {
-                null
+        val titleWidth = maxWidth.toInt().coerceAtLeast(1)
+        if (titleCacheWidth != titleWidth || titleCacheUnit != unit) {
+            titleLayouts.clear()
+            titleCacheWidth = titleWidth
+            titleCacheUnit = unit
+        }
+        titlePaint.textSize = 18f * unit
+        var layout = titleLayouts[title]
+        if (layout == null) {
+            layout = buildTitleLayout(title, titleWidth)
+            if (layout != null) {
+                titleLayouts[title] = layout
+                while (titleLayouts.size > TITLE_CACHE_SIZE) {
+                    titleLayouts.remove(titleLayouts.keys.first())
+                }
             }
         }
 
         val armed = armedVisual.coerceIn(0f, 1f)
-        val layout = titleLayout
         val layoutH = layout?.height?.toFloat() ?: (20f * unit)
         val titleTop = cy - layoutH / 2f
         val titleBottom = cy + layoutH / 2f
@@ -663,12 +664,22 @@ internal class ChapterScrubOverlay(
         dashPaint.strokeWidth = max(1f, 2f * unit)
         canvas.drawLine(cx - dashHalf, dashY, cx + dashHalf, dashY, dashPaint)
 
-        val armedHint = state.phase == ChapterScrubPhase.ARMED_CENTER
-        if (hintArmed != armedHint) {
-            hintArmed = armedHint
-            hintText = if (armedHint) "松手跳转" else "双击跳转"
+        val mode = when (state.phase) {
+            ChapterScrubPhase.ARMED_CENTER -> 1
+            ChapterScrubPhase.IDLE -> 2
+            ChapterScrubPhase.COMMITTING -> 3
+            else -> 0
         }
-        if (state.phase == ChapterScrubPhase.IDLE || state.phase == ChapterScrubPhase.ARMED_CENTER) {
+        if (hintMode != mode) {
+            hintMode = mode
+            hintText = when (mode) {
+                1 -> "松手跳转"
+                2 -> "双击跳转"
+                3 -> "正在定位… 返回取消"
+                else -> ""
+            }
+        }
+        if (mode != 0) {
             hintPaint.textSize = 10.5f * unit
             hintPaint.color = Ui.withAlpha(
                 colors[Ui.C_ON_SURFACE_VARIANT],
@@ -677,5 +688,10 @@ internal class ChapterScrubOverlay(
             canvas.drawText(hintText, cx, hintY, hintPaint)
         }
         canvas.restore()
+    }
+
+    private companion object {
+        /** 快滑来回经过相邻章节时避免重复 StaticLayout 构建。 */
+        const val TITLE_CACHE_SIZE = 8
     }
 }

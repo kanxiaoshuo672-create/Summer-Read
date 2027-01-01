@@ -16,6 +16,7 @@ import com.dsh.srbt.BtEngine
 import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
+import com.dsh.watchreader.ui.CrownScrollAccelerator
 import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.ui.library.LibraryGeometry
 import com.dsh.watchreader.imports.transferButton
@@ -230,12 +231,21 @@ internal class BtDevicesView(host: ScreenHost) : Screen(host) {
         return super.onTouchEvent(event)
     }
 
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = scroll
+    override fun listFlingMaxScroll() = maxScroll().toInt()
+    override fun setListFlingScroll(value: Int) {
+        scroll = value.toFloat().coerceIn(0f, maxScroll())
+    }
+
+    private val crownScroll = CrownScrollAccelerator()
+
     override fun handleRotary(event: MotionEvent): Boolean {
         if (event.action != MotionEvent.ACTION_SCROLL) return false
         var delta = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        scroll -= Ui.dp(context, host.settings.current.crownScrollDp(delta))
+        scroll -= Ui.dp(context, crownScroll.stepDp(host.settings.current.crownScrollDp(delta), event.eventTime))
         clampScroll()
         invalidate()
         return true

@@ -20,6 +20,20 @@ interface Book {
 
     fun chapterTitle(index: Int): String
 
+    /**
+     * 当前章节是否是一个卷分组标题。
+     *
+     * 卷标题仍保留在章节序列里，作为可读的卷首页和目录分组入口；它不会改变
+     * [chapterCount] 或阅读坐标。EPUB 与未分卷的 TXT 返回 false。
+     */
+    fun isVolumeHeader(index: Int): Boolean = false
+
+    /** 章节所属卷序号；-1 表示不在任何卷内。 */
+    fun chapterVolumeIndex(index: Int): Int = -1
+
+    /** 卷分组数量，用于目录和阅读菜单的“卷 · 章”统计。 */
+    fun volumeCount(): Int = 0
+
     @Throws(IOException::class)
     fun chapter(index: Int): Chapter
 

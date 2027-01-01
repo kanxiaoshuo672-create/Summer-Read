@@ -245,6 +245,33 @@ class ReadingViewModelTest {
     }
 
     @Test
+    fun originRemainingTimeTracksTwoMinuteTtl() {
+        var now = 10_000L
+        val localBook = FakeBook()
+        val localReading = FakeReading(ReadingProgress(0, 42, 0, "", 0L))
+        val localOwner = ReaderModelStore()
+        val local = localOwner.model {
+            ReadingViewModel(
+                localReading, FakeBookmarks(), settings, localBook,
+                -1, 0, newSession("a.txt"), nowMs = { now },
+            )
+        }
+        try {
+            assertEquals(0L, local.originRemainingMs())
+            local.visitChapter(1)
+            assertEquals(120_000L, local.originRemainingMs())
+            now += 45_000L
+            assertEquals(75_000L, local.originRemainingMs())
+            now += 75_000L
+            assertEquals(0L, local.originRemainingMs())
+            assertFalse(local.hasOrigin())
+        } finally {
+            localOwner.clear()
+            runBlocking { local.releaseBook().join() }
+        }
+    }
+
+    @Test
     fun oldProgressIsReanchoredByChapterTitleAfterRuleChanges() {
         val oldBook = FakeBook()
         oldBook.titles = listOf("第 1 章", "第 2 章", "第 3 章")

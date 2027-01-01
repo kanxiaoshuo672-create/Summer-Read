@@ -52,6 +52,15 @@ internal class BackupView(host: ScreenHost, private val returnToSettings: Runnab
     private var homeDownY = 0f
     private var homeStartScroll = 0f
     private var homeDragging = false
+
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = homeScroll
+    override fun listFlingMaxScroll() =
+        if (state.phase == BackupViewModel.Phase.IDLE) maxHomeScroll().toInt() else 0
+    override fun setListFlingScroll(value: Int) {
+        homeScroll = value.toFloat().coerceIn(0f, maxHomeScroll())
+    }
+
     private val homeTouchSlop = ViewConfiguration.get(context).scaledTouchSlop
     private val homeEntries = listOf(
         "备份到 Summer Link" to "选择类别，经蓝牙发送到手机",

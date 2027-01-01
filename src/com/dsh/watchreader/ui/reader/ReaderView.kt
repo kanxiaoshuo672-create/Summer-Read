@@ -21,6 +21,7 @@ import com.dsh.watchreader.Screen
 import com.dsh.watchreader.ScreenHost
 import com.dsh.watchreader.Ui
 import com.dsh.watchreader.engine.ReaderChapterLayout
+import com.dsh.watchreader.ui.CrownScrollAccelerator
 import com.dsh.watchreader.ui.Haptics
 import com.dsh.watchreader.viewmodel.NextBookState
 import com.dsh.watchreader.viewmodel.ReadingViewModel
@@ -93,6 +94,7 @@ internal class ReaderView(
     private var autoOnReturn = false
     private var crownRemainder = 0f
     private var crownBoundaryRemainder = 0f
+    private val crownScroll = CrownScrollAccelerator()
     private var lastCrownSpeedAdjust = 0L
     private var lastRotarySave = 0L
     internal val originHint = ReaderOriginHint(
@@ -100,6 +102,7 @@ internal class ReaderView(
         { x, y -> chrome.inOrigin(x, y, Ui.dp(context, 8f)) },
         { Haptics.click(context); returnToBookmarkOrigin() },
     )
+    private var originHintPending = false
     private val originCapsuleText = context.getString(R.string.return_origin_capsule)
     private var nextShown: Boolean = false
     /** 「下一本」按钮的绘制/点击区域；空矩形表示当前不显示。 */
@@ -301,9 +304,23 @@ internal class ReaderView(
 
     fun hasBookmarkOrigin(): Boolean = model.hasOrigin()
 
-    fun returnToBookmarkOrigin() {
-        if (!hasBookmarkOrigin()) return
+    /** 隐藏胶囊并作废尚未到显示时机的延后显示请求。 */
+    private fun hideOriginHint() {
+        originHintPending = false
         originHint.hide()
+    }
+
+    /** 目标章节排版完成后再启动胶囊停留计时，并按 origin 剩余 TTL 收缩可见时长。 */
+    private fun revealOriginHint() {
+        if (!originHintPending) return
+        originHintPending = false
+        val remaining = model.originRemainingMs()
+        if (remaining > 0L) originHint.show(remaining) else originHint.hide()
+    }
+
+    fun returnToBookmarkOrigin() {
+        hideOriginHint()
+        if (!hasBookmarkOrigin()) return
         val originOffset = model.restoreOrigin()
         stopAuto()
         autoOnReturn = false
@@ -369,15 +386,15 @@ internal class ReaderView(
      * 自动滚屏返回规则保持不变，普通目录点按仍走 [openChapter]。
      */
     fun openChapterWithOrigin(chapter: Int, offset: Int = 0) {
-        originHint.hide()
+        hideOriginHint()
         saveNow()
         model.visitChapter(chapter)
+        originHintPending = true
         jumpAfterLayout(offset)
-        originHint.show()
     }
 
     internal fun goToChapter(chapter: Int, offset: Int) {
-        originHint.hide()
+        hideOriginHint()
         saveNow()
         model.selectChapter(chapter)
         jumpAfterLayout(offset)
@@ -437,6 +454,7 @@ internal class ReaderView(
         if (layout == null) {
             state.failLayout()
             stopAuto()
+            revealOriginHint()
             invalidate()
             return
         }
@@ -445,6 +463,7 @@ internal class ReaderView(
         prefetchedLayout = null
         state.applyLayout(layout.maxScroll, progress.targetScroll(layout, offset))
         model.onLayoutPositioned(progressOffset())
+        revealOriginHint()
         if (state.consumeFadeOnLayout()) fadeIn()
         if (model.current.auto) scheduleAuto()
         invalidate()
@@ -668,7 +687,7 @@ internal class ReaderView(
     fun inputDragStarted() {
         removeLongPress()
         nextPrompt.cancel()
-        originHint.hide()
+        hideOriginHint()
         if (model.current.auto) stopAuto()
     }
 
@@ -748,6 +767,7 @@ internal class ReaderView(
         if (rawDelta == 0f || !rawDelta.isFinite()) return false
         val v = model.preferences.crownDelta(rawDelta)
         if (model.current.auto) {
+            crownScroll.reset()
             if (crownRemainder * v < 0) crownRemainder = 0f
             crownRemainder += v * (model.preferences.crownSensitivity / 100f)
             val steps = (crownRemainder / 4f).toInt()
@@ -766,8 +786,8 @@ internal class ReaderView(
         }
         scroller.forceFinished(true)
         if (chapterLayout == null) return true
-        originHint.hide()
-        val step = Ui.dp(context, model.preferences.crownScrollDp(rawDelta))
+        hideOriginHint()
+        val step = Ui.dp(context, crownScroll.stepDp(model.preferences.crownScrollDp(rawDelta), e.eventTime))
         val atEnd = v > 0 && state.scrollY() >= state.maxScroll()
         val atStart = v < 0 && state.scrollY() <= 0
         if (atEnd || atStart) {
@@ -775,6 +795,7 @@ internal class ReaderView(
             if (abs(crownBoundaryRemainder) >= 4f) {
                 if (crownBoundaryRemainder > 0) nextChapter() else prevChapter()
                 crownBoundaryRemainder = 0f
+                crownScroll.reset()
             }
         } else {
             crownBoundaryRemainder = 0f
@@ -835,7 +856,7 @@ internal class ReaderView(
     }
 
     override fun onPause() {
-        originHint.hide()
+        hideOriginHint()
         nextPrompt.cancel()
         cancelInput()
         stopAuto()
@@ -853,7 +874,7 @@ internal class ReaderView(
 
     protected override fun onDetachedFromWindow() {
         bodyCache.clear()
-        originHint.hide()
+        hideOriginHint()
         nextPrompt.cancel()
         cancelInput()
         stopAuto()

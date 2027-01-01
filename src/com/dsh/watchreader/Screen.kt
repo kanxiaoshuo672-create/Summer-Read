@@ -4,13 +4,16 @@ import com.dsh.watchreader.viewmodel.model
 import android.animation.ValueAnimator
 import android.graphics.Canvas
 import android.view.MotionEvent
+import android.view.VelocityTracker
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
+import android.widget.OverScroller
 import androidx.lifecycle.ViewModel
 import com.dsh.watchreader.lifecycle.LifecycleScope
 import com.dsh.watchreader.viewmodel.ReaderModelStore
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /** 支持自绘与子控件的界面基类；M3E 入场使用轻微弹性缩放。 */
 internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) {
@@ -49,6 +52,14 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
     private var edge = false
     private var edgeLeft = false
     private var swiping = false
+
+    private var flingTracker: VelocityTracker? = null
+    private var flingScroller: OverScroller? = null
+    private var flingDownX = 0f
+    private var flingDownY = 0f
+    private var flingMaxDx = 0f
+    private var flingMaxDy = 0f
+    private var flingStartScroll = 0f
 
     init {
         setWillNotDraw(false)
@@ -98,6 +109,9 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
         attachment.cancel()
         enterAnimator?.cancel()
         animate().cancel()
+        flingScroller?.forceFinished(true)
+        flingScroller = null
+        recycleFlingTracker()
         enterScale = 1f
         alpha = 1f
         translationX = 0f
@@ -106,7 +120,12 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
 
     override fun onWindowFocusChanged(has: Boolean) {
         super.onWindowFocusChanged(has)
-        if (has) requestFocus()
+        if (has) {
+            requestFocus()
+        } else {
+            flingScroller?.forceFinished(true)
+            recycleFlingTracker()
+        }
     }
 
     /** 是否允许左右边缘滑动返回；阅读页覆写为 false。 */
@@ -127,61 +146,153 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
      */
     internal open fun allowsEdgeBackStart(x: Float, y: Float): Boolean = true
 
-    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
-        if (!swipeBackEnabled()) return super.dispatchTouchEvent(e)
+    /** 列表页是否接入基类的统一松手惯性。 */
+    internal open fun tracksListFling(): Boolean = false
+
+    /** 当前列表滚动位置，仅用于判断本次手势是否真的滚动了内容。 */
+    internal open fun listFlingScroll(): Float = 0f
+
+    /** 当前列表的最大滚动位置。 */
+    internal open fun listFlingMaxScroll(): Int = 0
+
+    /** 惯性滚动每一步写回子类滚动状态。 */
+    internal open fun setListFlingScroll(value: Int) {}
+
+    private fun trackListFling(e: MotionEvent) {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                swipeDownX = e.x
-                swipeDownY = e.y
-                val w = width.toFloat()
-                val edgeStart = allowsEdgeBackStart(e.x, e.y)
-                edgeLeft = edgeStart && swipeDownX < w * 0.09f
-                edge = edgeStart && (edgeLeft || swipeDownX > w * 0.91f)
-                swiping = false
-                animate().cancel()
-                translationX = 0f
-                // A tap at the rim still reaches the underlying control.
+                flingScroller?.forceFinished(true)
+                recycleFlingTracker()
+                flingTracker = VelocityTracker.obtain().also { it.addMovement(e) }
+                flingDownX = e.x
+                flingDownY = e.y
+                flingMaxDx = 0f
+                flingMaxDy = 0f
+                flingStartScroll = listFlingScroll()
             }
-            MotionEvent.ACTION_MOVE -> if (edge) {
-                val dx = e.x - swipeDownX
-                val dy = e.y - swipeDownY
-                // 左缘只接受向右滑、右缘只接受向左滑；反向手势还给页面内容。
-                val correctDirection = if (edgeLeft) dx > 0f else dx < 0f
-                if (!swiping && correctDirection && abs(dx) > Ui.dp(host.appContext, 30f) &&
-                    abs(dx) > abs(dy) * 1.4f
-                ) {
-                    swiping = true
-                    val cancel = MotionEvent.obtain(e)
-                    try {
-                        cancel.action = MotionEvent.ACTION_CANCEL
-                        super.dispatchTouchEvent(cancel)
-                    } finally {
-                        cancel.recycle()
+            MotionEvent.ACTION_MOVE -> {
+                flingTracker?.addMovement(e)
+                val dx = abs(e.x - flingDownX)
+                val dy = abs(e.y - flingDownY)
+                if (dx > flingMaxDx) flingMaxDx = dx
+                if (dy > flingMaxDy) flingMaxDy = dy
+            }
+            else -> flingTracker?.addMovement(e)
+        }
+    }
+
+    private fun finishListFling(e: MotionEvent, blocked: Boolean) {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_UP -> {
+                val tracker = flingTracker
+                flingTracker = null
+                if (tracker == null) return
+                tracker.computeCurrentVelocity(1_000)
+                val velocityY = tracker.getYVelocity()
+                tracker.recycle()
+                if (blocked || !isAttachedToWindow || !host.isCurrent(this)) return
+                val policy = ListFlingPolicy(
+                    Ui.dp(host.appContext, MIN_FLING_DP_PER_S),
+                    Ui.dp(host.appContext, MAX_FLING_DP_PER_S),
+                    Ui.dp(host.appContext, 8f),
+                )
+                val scroll = listFlingScroll()
+                val max = listFlingMaxScroll()
+                if (!policy.shouldStart(
+                        velocityY, flingMaxDy, flingMaxDx,
+                        scroll != flingStartScroll, max, blocked,
+                    )
+                ) return
+                val scroller = flingScroller
+                    ?: OverScroller(host.appContext).also { flingScroller = it }
+                scroller.forceFinished(true)
+                scroller.fling(
+                    0, scroll.toInt(), 0,
+                    -policy.clampVelocity(velocityY).roundToInt(),
+                    0, 0, 0, max,
+                )
+                postInvalidateOnAnimation()
+            }
+            MotionEvent.ACTION_CANCEL -> recycleFlingTracker()
+            else -> Unit
+        }
+    }
+
+    private fun recycleFlingTracker() {
+        flingTracker?.recycle()
+        flingTracker = null
+    }
+
+    override fun computeScroll() {
+        val scroller = flingScroller
+        if (scroller != null && scroller.computeScrollOffset()) {
+            setListFlingScroll(scroller.currY)
+            postInvalidateOnAnimation()
+        }
+        super.computeScroll()
+    }
+
+    override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+        val trackFling = tracksListFling()
+        if (trackFling) trackListFling(e)
+        var edgeConsumed = false
+        if (swipeBackEnabled()) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    swipeDownX = e.x
+                    swipeDownY = e.y
+                    val w = width.toFloat()
+                    val edgeStart = allowsEdgeBackStart(e.x, e.y)
+                    edgeLeft = edgeStart && swipeDownX < w * 0.09f
+                    edge = edgeStart && (edgeLeft || swipeDownX > w * 0.91f)
+                    swiping = false
+                    animate().cancel()
+                    translationX = 0f
+                    // A tap at the rim still reaches the underlying control.
+                }
+                MotionEvent.ACTION_MOVE -> if (edge) {
+                    val dx = e.x - swipeDownX
+                    val dy = e.y - swipeDownY
+                    // 左缘只接受向右滑、右缘只接受向左滑；反向手势还给页面内容。
+                    val correctDirection = if (edgeLeft) dx > 0f else dx < 0f
+                    if (!swiping && correctDirection && abs(dx) > Ui.dp(host.appContext, 30f) &&
+                        abs(dx) > abs(dy) * 1.4f
+                    ) {
+                        swiping = true
+                        val cancel = MotionEvent.obtain(e)
+                        try {
+                            cancel.action = MotionEvent.ACTION_CANCEL
+                            super.dispatchTouchEvent(cancel)
+                        } finally {
+                            cancel.recycle()
+                        }
+                    }
+                    if (swiping) {
+                        val limit = Ui.dp(host.appContext, 18f)
+                        translationX = dx.coerceIn(-limit, limit)
+                        edgeConsumed = true
                     }
                 }
-                if (swiping) {
-                    val limit = Ui.dp(host.appContext, 18f)
-                    translationX = dx.coerceIn(-limit, limit)
-                    return true
+                MotionEvent.ACTION_UP -> if (edge) {
+                    val back = swiping
+                    edge = false
+                    swiping = false
+                    animate().translationX(0f).setDuration(110).start()
+                    if (back) {
+                        onBack()
+                        edgeConsumed = true
+                    }
                 }
-            }
-            MotionEvent.ACTION_UP -> if (edge) {
-                val back = swiping
-                edge = false
-                swiping = false
-                animate().translationX(0f).setDuration(110).start()
-                if (back) {
-                    onBack()
-                    return true
+                MotionEvent.ACTION_CANCEL -> {
+                    edge = false
+                    swiping = false
+                    animate().translationX(0f).setDuration(110).start()
                 }
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                edge = false
-                swiping = false
-                animate().translationX(0f).setDuration(110).start()
             }
         }
-        return super.dispatchTouchEvent(e)
+        val handled = if (edgeConsumed) true else super.dispatchTouchEvent(e)
+        if (trackFling) finishListFling(e, edgeConsumed)
+        return handled
     }
 
     open fun handleRotary(e: MotionEvent): Boolean = false
@@ -198,4 +309,9 @@ internal abstract class Screen(host: ScreenHost) : FrameLayout(host.appContext) 
 
     /** 宿主回到前台时调用。 */
     open fun onResume() {}
+
+    private companion object {
+        const val MIN_FLING_DP_PER_S = 250f
+        const val MAX_FLING_DP_PER_S = 4_000f
+    }
 }

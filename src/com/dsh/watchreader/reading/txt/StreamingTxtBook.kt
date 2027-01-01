@@ -33,6 +33,7 @@ internal class StreamingTxtBook @JvmOverloads constructor(
     private val closed = AtomicBoolean(false)
     private val artifacts = TxtArtifactStore.load(file)
     private val index = artifacts.index
+    private val volumeCountCache = index.chapters.count { it.volumeHeader }
     private val store = TxtNormalizedStore(artifacts.body, index)
     private val reader = TxtChapterReader(store)
     private val boundsBuilder = TxtPartBoundsBuilder(store)
@@ -62,6 +63,22 @@ internal class StreamingTxtBook @JvmOverloads constructor(
         val meta = this.index.chapters[section.physical]
         return TxtChapterSections.sectionTitle(meta.title, section.part)
     }
+
+    override fun isVolumeHeader(index: Int): Boolean {
+        val state = currentSections()
+        if (state.total <= 0) return false
+        val section = state.locate(index.coerceIn(0, state.total - 1))
+        return section.part == 0 && this.index.chapters[section.physical].volumeHeader
+    }
+
+    override fun chapterVolumeIndex(index: Int): Int {
+        val state = currentSections()
+        if (state.total <= 0) return -1
+        val section = state.locate(index.coerceIn(0, state.total - 1))
+        return this.index.chapters[section.physical].volumeIndex
+    }
+
+    override fun volumeCount(): Int = volumeCountCache
 
     override fun canonicalChapterCount(): Int = index.chapters.size
 

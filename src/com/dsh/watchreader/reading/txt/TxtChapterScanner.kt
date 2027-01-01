@@ -1,5 +1,8 @@
 package com.dsh.watchreader.reading.txt
 
+import com.dsh.watchreader.reading.TxtHeading
+import com.dsh.watchreader.reading.TxtVolumeRules
+
 /** 逐行累积章节范围与可见字数；没有可信标题时交给固定分段回退。 */
 internal class TxtChapterScanner {
     private class Draft(
@@ -8,6 +11,7 @@ internal class TxtChapterScanner {
         val byteStart: Long,
         val sourceStart: Int,
         var visibleChars: Int,
+        val header: Boolean,
     )
 
     private val completed = ArrayList<TxtChapterMeta>()
@@ -18,22 +22,22 @@ internal class TxtChapterScanner {
     private var fallback = false
 
     fun onLine(
-        title: String?,
+        heading: TxtHeading?,
         visibleChars: Int,
         charStart: Int,
         byteStart: Long,
         sourceStart: Int,
     ) {
         if (fallback) return
-        if (title == null) {
+        if (heading == null) {
             current?.let { it.visibleChars += visibleChars } ?: run { beforeFirstVisible += visibleChars }
             return
         }
-        startMarker(title, visibleChars, charStart, byteStart, sourceStart)
+        startMarker(heading, visibleChars, charStart, byteStart, sourceStart)
     }
 
     private fun startMarker(
-        title: String,
+        heading: TxtHeading,
         visibleChars: Int,
         charStart: Int,
         byteStart: Long,
@@ -49,7 +53,7 @@ internal class TxtChapterScanner {
         } else if (previous != null) {
             completed.add(previous.finish(charStart, byteStart, sourceStart))
         }
-        current = Draft(title, charStart, byteStart, sourceStart, visibleChars)
+        current = Draft(heading.title, charStart, byteStart, sourceStart, visibleChars, heading.volume)
         markerCount++
         if (markerCount == 1) firstMarkerStart = charStart
         if (markerCount >= MAX_CHAPTERS) fallback = true
@@ -66,7 +70,19 @@ internal class TxtChapterScanner {
         if (markerCount == 1 && firstMarkerStart > 0 && firstMarkerStart.toLong() * 20L > normalizedChars) {
             return null
         }
-        return completed
+        return assignVolumes(completed)
+    }
+
+    private fun assignVolumes(chapters: List<TxtChapterMeta>): List<TxtChapterMeta> {
+        val candidates = BooleanArray(chapters.size) { chapters[it].volumeHeader }
+        if (candidates.none { it }) return chapters
+        val assignment = TxtVolumeRules.assign(candidates)
+        return chapters.mapIndexed { index, chapter ->
+            chapter.copy(
+                volumeHeader = assignment.volumeHeaders[index],
+                volumeIndex = assignment.volumeIndexes[index],
+            )
+        }
     }
 
     private fun Draft.finish(
@@ -75,6 +91,7 @@ internal class TxtChapterScanner {
         endSource: Int,
     ) = TxtChapterMeta(
         title, byteStart, endByte, charStart, endChar, sourceStart, endSource, visibleChars,
+        volumeIndex = -1, volumeHeader = header,
     )
 
     private companion object {

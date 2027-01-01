@@ -39,6 +39,10 @@ internal data class TxtChapterMeta(
     val sourceCharStart: Int,
     val sourceCharEnd: Int,
     val visibleChars: Int,
+    /** 卷序号；-1 表示不隶属于任何卷。 */
+    val volumeIndex: Int = -1,
+    /** 当前物理章节是否作为卷分组标题显示。 */
+    val volumeHeader: Boolean = false,
 )
 
 /**
@@ -66,8 +70,9 @@ internal class TxtCacheException(message: String) : IOException(message)
 
 internal object TxtChapterIndexCodec {
     private const val MAGIC = 0x53545843 // STXC
-    private const val CURRENT_VERSION = 2
-    private const val MIN_VERSION = 1
+    // v4：章节标题规则与卷/章层级；旧索引需要重建。
+    private const val CURRENT_VERSION = 4
+    private const val MIN_VERSION = 4
     private const val HEADER_BYTES = 16
     private const val MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
     private const val MAX_CHAPTERS = 20_000
@@ -146,6 +151,8 @@ internal object TxtChapterIndexCodec {
             out.writeInt(chapter.sourceCharStart)
             out.writeInt(chapter.sourceCharEnd)
             out.writeInt(chapter.visibleChars)
+            out.writeInt(chapter.volumeIndex)
+            out.writeBoolean(chapter.volumeHeader)
         }
         out.writeInt(index.checkpoints.size)
         for (checkpoint in index.checkpoints) {
@@ -198,6 +205,8 @@ internal object TxtChapterIndexCodec {
                 sourceCharStart = input.readInt(),
                 sourceCharEnd = input.readInt(),
                 visibleChars = input.readInt(),
+                volumeIndex = input.readInt(),
+                volumeHeader = input.readBoolean(),
             )
             validateChapter(chapter, normalizedBytes, normalizedChars, totalSourceChars, previousChar)
             if (chapter.byteEnd < chapter.byteStart || chapter.byteStart < previousByte) {
@@ -231,6 +240,8 @@ internal object TxtChapterIndexCodec {
             throw TxtCacheException("TXT 章节源字符范围错乱")
         }
         if (chapter.visibleChars < 0) throw TxtCacheException("TXT 章节可见字数异常")
+        if (chapter.volumeIndex < -1) throw TxtCacheException("TXT 卷序号异常")
+        if (chapter.volumeHeader && chapter.volumeIndex < 0) throw TxtCacheException("TXT 卷标题缺少卷序号")
     }
 
     private fun readSource(input: DataInputStream, version: Int): TxtSourceStamp {

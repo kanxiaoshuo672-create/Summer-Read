@@ -80,7 +80,7 @@ class ChapterScrubStateTest {
     fun releaseOutsideCenterStaysIdleWithoutCommitting() {
         val state = state()
         state.beginScrub(0f, ChapterScrubGeometry.SIDE_LEFT, 1_000L)
-        assertFalse(state.release())
+        state.release()
         assertEquals(ChapterScrubPhase.IDLE, state.phase)
         assertTrue(state.centerTap(2_000L, 100f, 100f, 16f).not())
         assertEquals(ChapterScrubPhase.IDLE, state.phase)
@@ -94,7 +94,7 @@ class ChapterScrubStateTest {
         assertEquals(ChapterScrubPhase.ARMED_CENTER, state.phase)
         assertTrue(state.cancel())
         assertEquals(ChapterScrubPhase.CLOSING, state.phase)
-        assertFalse(state.release())
+        state.release()
         assertFalse(state.centerTap(1_200L, 0f, 0f, 16f))
         state.finishClose()
         assertEquals(ChapterScrubPhase.LIST, state.phase)
@@ -204,5 +204,54 @@ class ChapterScrubStateTest {
         state.move(0f, 0.40f, 1_100L)
         assertEquals(ChapterScrubPhase.ARMED_CENTER, state.phase)
         assertEquals(-1, state.onCrown(-2f, 1_200L))
+    }
+
+    @Test
+    fun crownFineTuneSurvivesFollowingFingerMove() {
+        val state = state(200)
+        state.beginScrub(0f, ChapterScrubGeometry.SIDE_RIGHT, 1_000L)
+        assertEquals(100, state.previewIndex)
+        assertEquals(110, state.onCrown(-10f, 2_000L))
+        assertEquals(120, state.onCrown(-10f, 2_600L))
+        assertEquals(130, state.onCrown(-10f, 3_200L))
+        assertEquals(140, state.onCrown(-10f, 3_800L))
+        state.move(16f, 0.9f, 5_000L)
+        assertEquals(156, state.previewIndex)
+    }
+
+    @Test
+    fun crownHugeDeltaIsBoundedAndKeepsDirection() {
+        val state = state(200)
+        state.beginScrub(0f, ChapterScrubGeometry.SIDE_RIGHT, 1_000L)
+        state.release()
+        val start = state.previewIndex
+        assertEquals(
+            start + ChapterScrubConfig().crownMaxStep,
+            state.onCrown(-Float.MAX_VALUE, 2_000L),
+        )
+    }
+
+    @Test
+    fun crownDirectionReversalResetsAcceleration() {
+        val state = state(200)
+        state.beginScrub(0f, ChapterScrubGeometry.SIDE_RIGHT, 1_000L)
+        assertEquals(101, state.onCrown(-1f, 10_000L))
+        assertEquals(103, state.onCrown(-1f, 10_010L))
+        assertEquals(106, state.onCrown(-1f, 10_020L))
+        assertEquals(105, state.onCrown(1f, 10_030L))
+    }
+
+    @Test
+    fun resolvingCommitCanBeCancelled() {
+        val state = state()
+        state.beginScrub(0f, ChapterScrubGeometry.SIDE_RIGHT, 1_000L)
+        state.release()
+        assertFalse(state.centerTap(2_000L, 100f, 100f, 16f))
+        assertTrue(state.centerTap(2_300L, 100f, 100f, 16f))
+        assertEquals(ChapterScrubPhase.COMMITTING, state.phase)
+        assertTrue(state.cancel())
+        assertEquals(ChapterScrubPhase.CLOSING, state.phase)
+        state.finishClose()
+        assertEquals(ChapterScrubPhase.LIST, state.phase)
     }
 }

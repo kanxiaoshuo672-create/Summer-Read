@@ -306,12 +306,22 @@ internal open class CollectionPickerView(host: ScreenHost, internal val name: St
         host.setScreen(BookMenuView(host, name))
     }
 
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = scroll.toFloat()
+    override fun listFlingMaxScroll() = maxScroll()
+    override fun setListFlingScroll(value: Int) {
+        scroll = value.coerceIn(0, maxScroll())
+    }
+
+    private val crownScroll = CrownScrollAccelerator()
+
     override fun handleRotary(event: MotionEvent): Boolean {
         if (event.action != MotionEvent.ACTION_SCROLL) return false
         var delta = event.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        scroll = (scroll - Ui.dp(context, host.settings.current.crownScrollDp(delta))).toInt().coerceIn(0, maxScroll())
+        scroll = (scroll - Ui.dp(context, crownScroll.stepDp(host.settings.current.crownScrollDp(delta), event.eventTime)))
+            .toInt().coerceIn(0, maxScroll())
         invalidate()
         return true
     }

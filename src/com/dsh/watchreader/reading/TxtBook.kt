@@ -25,6 +25,9 @@ open class TxtBook @Throws(IOException::class) constructor(private val file: Fil
     private val chapterTitles: Array<String>
     private val chapterStart: IntArray
     private val chapterEnd: IntArray
+    private val chapterVolumeHeaders: BooleanArray
+    private val chapterVolumeIndexes: IntArray
+    private val chapterVolumeCount: Int
 
     /**
      * 每章可见正文字符数（UTF-16 code unit，已去掉行首行尾空白和空行）。
@@ -50,6 +53,9 @@ open class TxtBook @Throws(IOException::class) constructor(private val file: Fil
         chapterTitles = index.titles
         chapterStart = index.starts
         chapterEnd = IntArray(chapterStart.size) { chapterStart.getOrElse(it + 1) { text.length } }
+        chapterVolumeHeaders = index.volumeHeaders
+        chapterVolumeIndexes = index.volumeIndexes
+        chapterVolumeCount = index.volumeCount
         chapterVisibleChars = TxtChapterIndexer.countVisibleChars(text, chapterStart, chapterEnd)
         total = text.length
     }
@@ -68,6 +74,12 @@ open class TxtBook @Throws(IOException::class) constructor(private val file: Fil
     internal fun charsetName(): String = charsetName
 
     override fun chapterTitle(index: Int): String = chapterTitles[index.coerceIn(chapterTitles.indices)]
+
+    override fun isVolumeHeader(index: Int): Boolean = chapterVolumeHeaders.getOrNull(index) ?: false
+
+    override fun chapterVolumeIndex(index: Int): Int = chapterVolumeIndexes.getOrNull(index) ?: -1
+
+    override fun volumeCount(): Int = chapterVolumeCount
 
     override fun chapter(index: Int): Chapter {
         val chapterIndex = index.coerceIn(0, chapterCount() - 1)

@@ -289,12 +289,22 @@ internal open class BookMenuView(host: ScreenHost, internal val name: String) : 
         }
     }
 
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = scroll
+    override fun listFlingMaxScroll() = maxScroll().toInt()
+    override fun setListFlingScroll(value: Int) {
+        scroll = value.toFloat().coerceIn(0f, maxScroll())
+        armed = false
+    }
+
+    private val crownScroll = CrownScrollAccelerator()
+
     override fun handleRotary(e: MotionEvent): Boolean {
         if (e.action != MotionEvent.ACTION_SCROLL) return false
         var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        scrollByAmount(-Ui.dp(context, host.settings.current.crownScrollDp(delta)))
+        scrollByAmount(-Ui.dp(context, crownScroll.stepDp(host.settings.current.crownScrollDp(delta), e.eventTime)))
         return true
     }
 

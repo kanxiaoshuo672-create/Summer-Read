@@ -7,6 +7,7 @@ import com.dsh.watchreader.reading.TxtChapterRules
 import java.io.RandomAccessFile
 import java.nio.charset.Charset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -197,8 +198,17 @@ class TxtEncodingTest {
             "第二章 初入江湖",
             "第001章",
             "第1章 开始",
+            "第 1 章 标题",
+            "第１章 标题",
+            "第壹章 标题",
+            "第1话 标题",
+            "第1節 标题",
             "第一卷 第一章",
+            "卷一 风起",
+            "卷 1 标题",
+            "卷之一 风起",
             "序章",
+            "序言",
             "楔子",
             "引子",
             "前言",
@@ -207,7 +217,16 @@ class TxtEncodingTest {
             "番外",
             "Chapter 001",
             "Chapter 1 The Beginning",
+            "Chapter IV The Beginning",
+            "Ch. 3 A New Hope",
+            "Prologue",
+            "Part 2 Return",
             "　　序章",
+            "第一章、标题",
+            "第二章 初入江湖，风云再起！",
+            "第一章（一）",
+            "第一章 这是标题吗？",
+            "第一章 " + "长".repeat(36),
         )
         for (line in accepted) {
             assertNotNull("应识别：$line", TxtChapterRules.match(line, 0, line.length))
@@ -220,13 +239,68 @@ class TxtEncodingTest {
             "第一章讲述了……",
             "第二章内容简介",
             "第一节课我们开始看正文",
-            "第一章 这是标题吗？",
+            "第一回合，开始了！",
+            "第一节下课后才开门的。”",
+            "　　第二节晚自习结束。",
             "正文第一章",
+            "Chapters are not headings",
             "第" + "一".repeat(12) + "章",
             "第一章 " + "长".repeat(41),
         )
         for (line in rejected) {
             assertNull("不应识别：$line", TxtChapterRules.match(line, 0, line.length))
+        }
+    }
+
+    @Test
+    fun volumeHeadingsAreTaggedSeparatelyFromChapters() {
+        for (line in listOf("第一卷 风起", "卷一", "卷之一 风起", "第一卷 完美世界", "第一卷 结束与开始")) {
+            val heading = TxtChapterRules.matchHeading(line, 0, line.length)
+            assertNotNull("应识别卷标题：$line", heading)
+            assertTrue("应标记为卷标题：$line", heading!!.volume)
+        }
+        for (line in listOf(
+            "第一章 开始", "番外", "Chapter 1",
+            "第一卷，毕", "第五卷后记", "第二卷结束，明天开第三卷",
+        )) {
+            val heading = TxtChapterRules.matchHeading(line, 0, line.length)
+            assertNotNull("应识别章节：$line", heading)
+            assertFalse("不应标记为卷标题：$line", heading!!.volume)
+        }
+    }
+
+    @Test
+    fun chapterIndexKeepsPunctuatedTitlesButIgnoresIndentedClassPeriods() {
+        val file = files.newFile("punctuated-headings.txt")
+        file.writeText(
+            """
+            书名页
+            作者：测试
+
+            第一卷 第一章、初见？
+            　　第二节晚自习结束。
+            正文一。
+
+            第 2 章 第二回，风起！
+            正文二。
+
+            第 3 章 这是标题吗？
+            正文三。
+            """.trimIndent(),
+            Charsets.UTF_8,
+        )
+        val expected = listOf(
+            "开始",
+            "第一卷 第一章、初见？",
+            "第 2 章 第二回，风起！",
+            "第 3 章 这是标题吗？",
+        )
+        for (book in listOf<Book>(TxtBook(file), StreamingTxtBook(file))) {
+            try {
+                assertEquals((0 until book.chapterCount()).map(book::chapterTitle), expected)
+            } finally {
+                book.close()
+            }
         }
     }
 

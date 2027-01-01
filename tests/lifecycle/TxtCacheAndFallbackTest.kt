@@ -349,6 +349,28 @@ class TxtCacheAndFallbackTest {
     }
 
     @Test
+    fun oldChapterRuleIndexVersionIsRebuilt() {
+        val file = files.newFile("old-rules-index.txt")
+        file.writeText("第 1 章 旧规则缓存\n正文\n", Charsets.UTF_8)
+        StreamingTxtBook(file).use { book ->
+            assertEquals("第 1 章 旧规则缓存", book.chapterTitle(0))
+        }
+        val oldPair = generationFiles(file).first()
+        val oldGeneration = oldPair.first.name
+        val bytes = oldPair.first.readBytes()
+        // 只改索引头部的版本号，不重新计算 CRC；v3 索引必须被拒绝并重建。
+        bytes[7] = 3
+        oldPair.first.writeBytes(bytes)
+
+        StreamingTxtBook(file).use { book ->
+            assertEquals("第 1 章 旧规则缓存", book.chapterTitle(0))
+        }
+        val newPair = generationFiles(file).first()
+        assertTrue("旧版本索引应被新版本替换", newPair.first.name != oldGeneration)
+        assertEquals(4, newPair.first.readBytes()[7].toInt() and 0xff)
+    }
+
+    @Test
     fun sourceChangeBetweenDetectionAndNormalizationIsRebuiltSafely() {
         val file = files.newFile("changed-during-build.txt")
         file.writeText("第一章\nold content\n", Charsets.UTF_8)

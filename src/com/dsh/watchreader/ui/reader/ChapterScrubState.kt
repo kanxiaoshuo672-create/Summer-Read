@@ -33,7 +33,7 @@ internal data class ChapterScrubConfig(
     val fastSpeed: Float = 0.02f,
     /** 累积不足该比例时不跨项，降低边界抖动。 */
     val deadzoneItems: Float = 0.55f,
-    /** 明显大范围移动时回到全局角度映射，保证全弧段可达。 */
+    /** 明显大范围移动时回到全局角度映射；表冠微调后的本次手势不启用，避免回退微调。 */
     val coarseJumpDeg: Float = 16f,
     val coarseJumpItems: Int = 16,
     /** 表冠连续事件的时间窗与单次最大步进。 */
@@ -47,7 +47,8 @@ internal data class ChapterScrubConfig(
  * 纯 Kotlin 快滑状态机与章节映射。
  *
  * - 角度粗定位：整个弧段稳定覆盖 0..lastIndex；
- * - 速度分级精调：以最近锚点为基准，仅改变局部角度的跨项灵敏度；
+ * - 速度分级精调：按最近移动速度改变每个目录项占用的角度；
+ * - 表冠微调后本次手势禁用绝对粗定位，避免微调结果被回退；
  * - 死区/迟滞：累积未超过阈值不切换，停手后预览稳定；
  * - 不持有 View/Canvas/Handler/Book，也不做正文 IO。
  */
@@ -69,8 +70,6 @@ internal class ChapterScrubState(
     var angularSpeed: Float = 0f
         private set
 
-    private var anchorAngle = thetaTarget
-    private var anchorIndex = previewIndex
     private var coarseAngle = thetaTarget
     private var lastAngle = thetaTarget
     private var lastMoveTime = -1L
@@ -78,6 +77,8 @@ internal class ChapterScrubState(
     private var accumulatorDirection = 0
     private var lastCrownTime = -1L
     private var crownRun = 0
+    private var lastCrownDirection = 0
+    private var crownFineTuned = false
     private var firstTapTime = -1L
     private var firstTapX = 0f
     private var firstTapY = 0f
@@ -94,8 +95,6 @@ internal class ChapterScrubState(
         this.side = side
         previewIndex = ChapterScrubGeometry.indexForAngle(angleDeg, itemCount)
         thetaTarget = ChapterScrubGeometry.angleForIndex(previewIndex, itemCount)
-        anchorAngle = angleDeg
-        anchorIndex = previewIndex
         coarseAngle = angleDeg
         lastAngle = angleDeg
         lastMoveTime = nowMs
@@ -103,6 +102,8 @@ internal class ChapterScrubState(
         accumulatorDirection = 0
         lastCrownTime = -1L
         crownRun = 0
+        lastCrownDirection = 0
+        crownFineTuned = false
         firstTapTime = -1L
         angularSpeed = 0f
         phase = ChapterScrubPhase.SCRUBBING
@@ -117,7 +118,7 @@ internal class ChapterScrubState(
 
     /**
      * 手指位置更新。[radiusRatio] 是以圆屏半径归一化后的中心距离。
-     * 中心区有回差；中心内锁定预览项，只有松手才提交。
+     * 中心区有回差；中心内锁定预览项，松手即提交，中心外松手进入预览态。
      */
     fun move(angleDeg: Float, radiusRatio: Float, nowMs: Long): MoveOutcome {
         val before = previewIndex
@@ -156,15 +157,13 @@ internal class ChapterScrubState(
 
         if (abs(deltaAngle) > 0.0001f) {
             val global = ChapterScrubGeometry.indexForAngle(angleDeg, itemCount)
-            val coarseMove = abs(angleDeg - coarseAngle) >= config.coarseJumpDeg
-            val endpoint = global == 0 || global == itemCount - 1
+            val coarseMove = !crownFineTuned && abs(angleDeg - coarseAngle) >= config.coarseJumpDeg
+            val endpoint = !crownFineTuned && (global == 0 || global == itemCount - 1)
             if ((coarseMove && abs(global - previewIndex) >= config.coarseJumpItems) ||
                 (endpoint && global != previewIndex)
             ) {
                 previewIndex = global
                 coarseAngle = angleDeg
-                anchorAngle = angleDeg
-                anchorIndex = previewIndex
                 accumulator = 0f
                 accumulatorDirection = 0
             } else {
@@ -194,8 +193,6 @@ internal class ChapterScrubState(
                         previewIndex = (previewIndex + steps)
                             .coerceIn(0, (itemCount - 1).coerceAtLeast(0))
                         accumulator -= steps
-                        anchorAngle = angleDeg
-                        anchorIndex = previewIndex
                     }
                 }
             }
@@ -206,7 +203,7 @@ internal class ChapterScrubState(
         return MoveOutcome(previewIndex != before, entered, left)
     }
 
-    /** 松手：中心确认圈内提交，其他区域保留预览并进入 IDLE。 */
+    /** 松手：中心确认圈内立即提交；其他区域保留预览并进入 IDLE。 */
     fun release(): Boolean = when (phase) {
         ChapterScrubPhase.ARMED_CENTER -> {
             phase = ChapterScrubPhase.COMMITTING
@@ -220,8 +217,9 @@ internal class ChapterScrubState(
     }
 
     /**
-     * IDLE 中心双击。坐标是相对该次按下/抬起的屏幕位置；两次点击位移都必须
-     * 不超过 [slop]。返回 true 表示已进入 COMMITTING。
+     * IDLE 中心双击。中心外松手停在预览态后，可用这条路径进入 COMMITTING。
+     * 坐标是相对该次按下/抬起的屏幕位置；两次点击位移都必须不超过 [slop]。
+     * 返回 true 表示已进入 COMMITTING。
      */
     fun centerTap(nowMs: Long, x: Float, y: Float, slop: Float, downMs: Long = nowMs): Boolean {
         if (phase != ChapterScrubPhase.IDLE) return false
@@ -254,10 +252,15 @@ internal class ChapterScrubState(
     fun onCrown(delta: Float, eventTime: Long): Int {
         if (phase != ChapterScrubPhase.SCRUBBING && phase != ChapterScrubPhase.IDLE) return -1
         if (delta == 0f || !delta.isFinite()) return -1
+        val direction = if (delta > 0f) -1 else 1
         var factor = 1
         if (lastCrownTime >= 0L) {
             val dt = eventTime - lastCrownTime
-            if (dt <= 0L) {
+            if (lastCrownDirection != 0 && direction != lastCrownDirection) {
+                // 反向旋转立即回到基础步进，避免高速状态突然反向冲过头。
+                crownRun = 0
+                factor = 1
+            } else if (dt <= 0L) {
                 // eventTime 不递增：不使用加速，避免异常间隔被当成连续高速转动。
                 crownRun = 0
                 factor = 1
@@ -277,20 +280,20 @@ internal class ChapterScrubState(
                 factor = 1
             }
         }
+        lastCrownDirection = direction
         if (eventTime > lastCrownTime) lastCrownTime = eventTime
         val magnitude = abs(delta)
-        val units = floor(magnitude).toInt()
-            .coerceAtLeast(if (magnitude > 0f) 1 else 0)
-            .coerceAtLeast(1)
-        val step = (units * factor).coerceAtMost(config.crownMaxStep)
-        val direction = if (delta > 0f) -1 else 1
+        val units = floor(magnitude).toInt().coerceAtLeast(1)
+        // 先扩宽到 Long 再乘，避免异常大的 AXIS_SCROLL 造成 Int 溢出后反向跳。
+        val step = (units.toLong() * factor)
+            .coerceAtMost(config.crownMaxStep.toLong())
+            .toInt()
         val next = (previewIndex + direction * step)
             .coerceIn(0, (itemCount - 1).coerceAtLeast(0))
         if (next == previewIndex) return -1
         previewIndex = next
         thetaTarget = ChapterScrubGeometry.angleForIndex(previewIndex, itemCount)
-        anchorIndex = previewIndex
-        anchorAngle = thetaTarget
+        crownFineTuned = true
         accumulator = 0f
         firstTapTime = -1L
         return previewIndex
@@ -298,9 +301,7 @@ internal class ChapterScrubState(
 
     /** 取消覆盖层，进入收尾动画；绝不提交。 */
     fun cancel(): Boolean {
-        if (phase == ChapterScrubPhase.LIST || phase == ChapterScrubPhase.CLOSING ||
-            phase == ChapterScrubPhase.COMMITTING
-        ) return false
+        if (phase == ChapterScrubPhase.LIST || phase == ChapterScrubPhase.CLOSING) return false
         phase = ChapterScrubPhase.CLOSING
         firstTapTime = -1L
         return true
@@ -324,8 +325,6 @@ internal class ChapterScrubState(
         side = ChapterScrubGeometry.SIDE_NONE
         previewIndex = initialIndex.coerceIn(0, (itemCount - 1).coerceAtLeast(0))
         thetaTarget = ChapterScrubGeometry.angleForIndex(previewIndex, itemCount)
-        anchorIndex = previewIndex
-        anchorAngle = thetaTarget
         coarseAngle = thetaTarget
         lastAngle = thetaTarget
         lastMoveTime = -1L
@@ -335,5 +334,7 @@ internal class ChapterScrubState(
         firstTapTime = -1L
         lastCrownTime = -1L
         crownRun = 0
+        lastCrownDirection = 0
+        crownFineTuned = false
     }
 }

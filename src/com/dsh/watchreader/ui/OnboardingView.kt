@@ -406,12 +406,21 @@ internal open class OnboardingView(
 
     private fun pagerRadius(): Float = frame?.radius ?: 0f
 
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = scroll
+    override fun listFlingMaxScroll() = maxScroll.toInt()
+    override fun setListFlingScroll(value: Int) {
+        setScroll(value.toFloat())
+    }
+
+    private val crownScroll = CrownScrollAccelerator()
+
     override fun handleRotary(e: MotionEvent): Boolean {
         if (e.action != MotionEvent.ACTION_SCROLL || maxScroll <= 0f) return false
         var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        val step = Ui.dp(context, host.settings.current.crownScrollDp(delta))
+        val step = Ui.dp(context, crownScroll.stepDp(host.settings.current.crownScrollDp(delta), e.eventTime))
         setScroll(scroll - step)
         return true
     }

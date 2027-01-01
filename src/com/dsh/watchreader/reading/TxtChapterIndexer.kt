@@ -1,7 +1,14 @@
 package com.dsh.watchreader.reading
 
-/** TXT 章节索引：标题与每章原文起点。 */
-internal class ChapterIndex(val titles: Array<String>, val starts: IntArray)
+/** TXT 章节索引：标题、每章原文起点和卷归属。 */
+internal class ChapterIndex(
+    val titles: Array<String>,
+    val starts: IntArray,
+    val volumeHeaders: BooleanArray = BooleanArray(titles.size),
+    val volumeIndexes: IntArray = IntArray(titles.size) { -1 },
+) {
+    val volumeCount: Int = volumeHeaders.count { it }
+}
 
 /** 按行扫描建立章节索引；标题规则在 [TxtChapterRules]。 */
 internal object TxtChapterIndexer {
@@ -12,15 +19,17 @@ internal object TxtChapterIndexer {
     internal fun buildChapters(text: String): ChapterIndex {
         val starts = ArrayList<Int>()
         val names = ArrayList<String>()
+        val volumeCandidates = ArrayList<Boolean>()
         var lineStart = 0
         val length = text.length
         while (lineStart <= length) {
             val newline = text.indexOf('\n', lineStart)
             val lineEnd = if (newline < 0) length else newline
-            val title = TxtChapterRules.match(text, lineStart, lineEnd)
-            if (title != null) {
+            val heading = TxtChapterRules.matchHeading(text, lineStart, lineEnd)
+            if (heading != null) {
                 starts.add(lineStart)
-                names.add(title)
+                names.add(heading.title)
+                volumeCandidates.add(heading.volume)
                 if (starts.size >= MAX_CHAPTERS) break
             }
             if (newline < 0) break
@@ -34,8 +43,15 @@ internal object TxtChapterIndexer {
         if (starts.first() != 0) {
             starts.add(0, 0)
             names.add(0, "开始")
+            volumeCandidates.add(0, false)
         }
-        return ChapterIndex(names.toTypedArray(), starts.toIntArray())
+        val assignment = TxtVolumeRules.assign(volumeCandidates.toBooleanArray())
+        return ChapterIndex(
+            names.toTypedArray(),
+            starts.toIntArray(),
+            assignment.volumeHeaders,
+            assignment.volumeIndexes,
+        )
     }
 
     private fun fixedSegments(text: String): ChapterIndex {

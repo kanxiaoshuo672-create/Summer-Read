@@ -32,13 +32,22 @@ internal class ReaderOriginHint(
         invalidate()
     }
 
-    fun show() {
+    /**
+     * 显示并开始停留倒计时。[validForMs] 是 origin 的剩余有效期；胶囊不会在
+     * origin 失效后仍保持可点击。传 [Long.MAX_VALUE] 时只受常驻时长限制。
+     */
+    fun show(validForMs: Long = Long.MAX_VALUE) {
+        val stay = minOf(STAY_MS, validForMs - FADE_MS)
+        if (stay <= 0L) {
+            hide()
+            return
+        }
         handler.removeCallbacks(fadeRunnable)
         handler.removeCallbacks(clearRunnable)
         visible = true
         fadeStart = -1L
         down = false
-        handler.postDelayed(fadeRunnable, STAY_MS)
+        handler.postDelayed(fadeRunnable, stay)
         invalidate()
     }
 

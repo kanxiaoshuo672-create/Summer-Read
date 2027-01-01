@@ -7,6 +7,7 @@ import com.dsh.watchreader.Ui
 import com.dsh.watchreader.ui.UiCard
 import com.dsh.watchreader.epub.EpubBook
 import com.dsh.watchreader.ui.Haptics
+import com.dsh.watchreader.ui.CrownScrollAccelerator
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.os.Handler
@@ -26,6 +27,8 @@ internal data class TocDisplayItem(
     val chapter: Int,
     val offset: Int,
     val fragment: String?,
+    val isVolume: Boolean = false,
+    val volumeId: Int = -1,
 )
 
 /** Convert Book coordinates into display-only TOC rows, independently testable. */
@@ -37,8 +40,44 @@ internal object TocItems {
             return anchors.map { TocDisplayItem(it.title, it.chapter, 0, it.fragment) }
         }
         return (0 until book.chapterCount()).map { index ->
-            TocDisplayItem(book.chapterTitle(index), index, 0, null)
+            TocDisplayItem(
+                title = book.chapterTitle(index),
+                chapter = index,
+                offset = 0,
+                fragment = null,
+                isVolume = book.isVolumeHeader(index),
+                volumeId = book.chapterVolumeIndex(index),
+            )
         }
+    }
+
+    /** 折叠卷只保留卷标题行，隐藏其后的章节行；未分卷项始终显示。 */
+    fun visible(
+        items: List<TocDisplayItem>,
+        collapsedVolumes: Set<Int>,
+    ): List<TocDisplayItem> {
+        if (collapsedVolumes.isEmpty()) return items
+        return items.filter { item ->
+            item.isVolume || item.volumeId < 0 || item.volumeId !in collapsedVolumes
+        }
+    }
+
+    /**
+     * 当前章节被折叠时高亮所在卷的标题行；卷标题自身、卷内章节和未分卷章节
+     * 都优先按章节行精确命中。
+     */
+    fun highlightIndex(
+        visible: List<TocDisplayItem>,
+        all: List<TocDisplayItem>,
+        current: Int,
+    ): Int {
+        visible.indexOfFirst { it.chapter == current }.takeIf { it >= 0 }?.let { return it }
+        val currentVolume = all.firstOrNull { it.chapter == current }?.volumeId ?: -1
+        if (currentVolume >= 0) {
+            visible.indexOfFirst { it.isVolume && it.volumeId == currentVolume }
+                .takeIf { it >= 0 }?.let { return it }
+        }
+        return 0
     }
 }
 
@@ -63,12 +102,22 @@ internal open class TocView(
         val downY: Float,
     )
 
-    private val entries = TocItems.from(book)
+    private val allEntries = TocItems.from(book)
+    private val collapsedVolumes = HashSet<Int>()
+    private var entries = TocItems.visible(allEntries, collapsedVolumes)
     private val anchored = (book as? EpubBook)?.tocItems()?.isNotEmpty() == true
-    private val highlight = entries.indexOfFirst { it.chapter == current }.coerceAtLeast(0)
+    private val volumeCount = allEntries.count { it.isVolume }
+    private val chapterCount = allEntries.size - volumeCount
+    private val tocCountLabel = when {
+        anchored -> "${allEntries.size} 项"
+        volumeCount > 0 -> "$volumeCount 卷 · $chapterCount 章"
+        else -> "$chapterCount 章"
+    }
+    private var highlight = TocItems.highlightIndex(entries, allEntries, current)
     private var pickToken = 0
 
     private val item = TextPaint(Paint.ANTI_ALIAS_FLAG)
+    private val volumeText = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val head = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val small = TextPaint(Paint.ANTI_ALIAS_FLAG)
     private val card = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -86,6 +135,11 @@ internal open class TocView(
     private var downRow = -1
 
     private val handler = Handler(Looper.getMainLooper())
+    private var guideTickScheduled = false
+    private val guideTick = Runnable {
+        guideTickScheduled = false
+        invalidate()
+    }
     private var candidate: Press? = null
     private var candidateX = 0f
     private var candidateY = 0f
@@ -95,12 +149,17 @@ internal open class TocView(
     private var idleTapY = 0f
     private var idleTapDownTime = 0L
 
-    private val scrubState = ChapterScrubState(entries.size, highlight)
-    private val scrubOverlay = ChapterScrubOverlay(context, scrubState)
+    private var scrubState = ChapterScrubState(entries.size, highlight)
+    private var scrubOverlay = ChapterScrubOverlay(context, scrubState)
     private var labelIndex = -1
     private var labelText = ""
     private var percentIndex = -1
     private var percentValue = 0
+
+    /** 任何新的目录选择/取消都让旧异步锚点解析失效，避免迟到回调抢占页面。 */
+    private fun supersedePicks() {
+        pickToken++
+    }
 
     init {
         val d = Ui.unit(context)
@@ -110,6 +169,8 @@ internal open class TocView(
         head.typeface = Ui.TITLE_FACE
         item.textSize = Ui.sp(context, Ui.T_BODY)
         item.typeface = Ui.LABEL_FACE
+        volumeText.textSize = Ui.sp(context, 12f)
+        volumeText.typeface = Ui.LABEL_FACE
         small.textSize = Ui.sp(context, 10.5f)
         small.typeface = Ui.BODY_FACE
         scroll = Math.max(0f, (highlight - 2) * rowH).toInt()
@@ -117,9 +178,26 @@ internal open class TocView(
 
     private val longPress = Runnable { triggerLongPress() }
 
-    private fun metrics() = ChapterScrubGeometry.metrics(
-        width, height, listTop, listBottom, scroll, rowH, Ui.unit(context), entries.size,
-    )
+    private var metricsCache: ChapterScrubGeometry.Metrics? = null
+
+    private fun metrics(): ChapterScrubGeometry.Metrics {
+        val unit = Ui.unit(context)
+        val cached = metricsCache
+        if (cached != null && cached.width == width && cached.height == height &&
+            cached.listTop == listTop && cached.listBottom == listBottom &&
+            cached.scroll == scroll && cached.rowH == rowH && cached.unit == unit &&
+            cached.itemCount == entries.size
+        ) return cached
+        return ChapterScrubGeometry.metrics(
+            width, height, listTop, listBottom, scroll, rowH, unit, entries.size,
+        ).also { metricsCache = it }
+    }
+
+    private fun scheduleGuideTick() {
+        if (guideTickScheduled) return
+        guideTickScheduled = true
+        handler.postDelayed(guideTick, GUIDE_FRAME_MS)
+    }
 
     private fun dist(dx: Float, dy: Float): Float = sqrt(dx * dx + dy * dy)
 
@@ -145,7 +223,7 @@ internal open class TocView(
             Ui.baseline(head.ascent(), head.descent(), 25 * d), head,
         )
 
-        val count = "${entries.size} ${if (anchored) "项" else "章"}"
+        val count = tocCountLabel
         small.textSize = Ui.sp(context, 10f)
         val cw = small.measureText(count) + 16 * d
         val ch = 17 * d
@@ -169,9 +247,14 @@ internal open class TocView(
         var row = 0
         while (row < entries.size) {
             if (y + rowH >= listTop - rowH && y <= listBottom + rowH) {
+                val entry = entries[row]
                 val selected = row == highlight
                 val bounds = ChapterScrubGeometry.cardBounds(m, row)
-                card.color = if (selected) t[Ui.C_PRIMARY_CONTAINER] else Ui.cardHighColor(context, t)
+                card.color = when {
+                    selected -> t[Ui.C_PRIMARY_CONTAINER]
+                    entry.isVolume -> t[Ui.C_SECONDARY_CONTAINER]
+                    else -> Ui.cardHighColor(context, t)
+                }
                 cardRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom)
                 UiCard.draw(context, c, cardRect, card, t[Ui.C_OUTLINE], d)
                 if (row == pressedRow) {
@@ -180,14 +263,31 @@ internal open class TocView(
                 }
                 c.save()
                 Ui.clipSurface(context, c, cardRect, first = true, last = true)
-                item.color = if (selected) t[Ui.C_ON_PRIMARY_CONTAINER] else t[Ui.C_ON_SURFACE]
+                val text = if (entry.isVolume) volumeText else item
+                text.color = when {
+                    selected -> t[Ui.C_ON_PRIMARY_CONTAINER]
+                    entry.isVolume -> t[Ui.C_ON_SECONDARY_CONTAINER]
+                    else -> t[Ui.C_ON_SURFACE]
+                }
                 val textLeft = bounds.left + 12 * d
-                val textRight = bounds.right - 12 * d
-                val label = Ui.ellipsis(item, entries[row].title, (textRight - textLeft).coerceAtLeast(1f))
+                val textRight = bounds.right - (if (entry.isVolume) 34 * d else 12 * d)
+                val centerY = (bounds.top + bounds.bottom) / 2f
+                val label = Ui.ellipsis(text, entry.title, (textRight - textLeft).coerceAtLeast(1f))
                 c.drawText(
                     label, textLeft,
-                    Ui.baseline(item.ascent(), item.descent(), (bounds.top + bounds.bottom) / 2f), item,
+                    Ui.baseline(text.ascent(), text.descent(), centerY), text,
                 )
+                if (entry.isVolume) {
+                    val direction = if (entry.volumeId in collapsedVolumes) {
+                        Ui.CHEVRON_RIGHT
+                    } else {
+                        Ui.CHEVRON_DOWN
+                    }
+                    Ui.drawChevron(
+                        c, bounds.right - 17 * d, centerY, direction, text.color,
+                        3.5f * d, 1.4f * d,
+                    )
+                }
                 c.restore()
             }
             y += rowH
@@ -204,7 +304,13 @@ internal open class TocView(
                 scrubState.finishClose()
                 invalidate()
             }
-            if (needFrame) postInvalidateOnAnimation()
+            if (needFrame) {
+                if (scrubState.phase == ChapterScrubPhase.LIST) {
+                    scheduleGuideTick()
+                } else {
+                    postInvalidateOnAnimation()
+                }
+            }
         }
     }
 
@@ -263,8 +369,10 @@ internal open class TocView(
                 if (scrubState.active) {
                     if (scrubState.phase == ChapterScrubPhase.SCRUBBING ||
                         scrubState.phase == ChapterScrubPhase.ARMED_CENTER ||
-                        scrubState.phase == ChapterScrubPhase.IDLE
+                        scrubState.phase == ChapterScrubPhase.IDLE ||
+                        scrubState.phase == ChapterScrubPhase.COMMITTING
                     ) {
+                        supersedePicks()
                         scrubState.cancel()
                     }
                     invalidate()
@@ -283,6 +391,8 @@ internal open class TocView(
             when (scrubState.phase) {
                 ChapterScrubPhase.IDLE -> {
                     val pointer = e.getPointerId(0)
+                    cancelCandidate()
+                    idleTrack = null
                     if (centerHit(e.x, e.y)) {
                         idleTapPointer = pointer
                         idleTapX = e.x
@@ -291,8 +401,15 @@ internal open class TocView(
                     } else {
                         scrubState.clearCenterTap()
                         val side = ChapterScrubGeometry.sideAt(m, e.x, e.y)
+                        idleTrack = null
                         if (side != ChapterScrubGeometry.SIDE_NONE) {
-                            idleTrack = Press(pointer, side, e.x, e.y)
+                            val press = Press(pointer, side, e.x, e.y)
+                            idleTrack = press
+                            candidate = press
+                            candidateX = e.x
+                            candidateY = e.y
+                            handler.removeCallbacks(longPress)
+                            handler.postDelayed(longPress, LONG_PRESS_MS)
                         }
                     }
                 }
@@ -329,6 +446,14 @@ internal open class TocView(
                         idleTrack = null
                         idleTapPointer = -1
                         beginScrubAt(e.x, e.y, press.side, m)
+                    }
+                }
+                candidate?.let { press ->
+                    if (dist(e.x - press.downX, e.y - press.downY) > Ui.dp(context, 8f)) {
+                        cancelCandidate()
+                    } else {
+                        candidateX = e.x
+                        candidateY = e.y
                     }
                 }
                 if (idleTapPointer >= 0 &&
@@ -391,6 +516,7 @@ internal open class TocView(
                         confirmPreview()
                     }
                 }
+                cancelCandidate()
                 idleTapPointer = -1
                 idleTrack = null
                 invalidate()
@@ -422,7 +548,7 @@ internal open class TocView(
         }
         if (!dragged && downRow >= 0) {
             val row = ChapterScrubGeometry.cardAt(m, e.x, e.y)
-            if (row == downRow) pick(row)
+            if (row == downRow) activateRow(row, e.x)
         }
         pressedRow = -1
         downRow = -1
@@ -434,7 +560,9 @@ internal open class TocView(
     private fun triggerLongPress() {
         val press = candidate ?: return
         if (!isAttachedToWindow || !host.isCurrent(this)) return
-        if (scrubState.phase != ChapterScrubPhase.LIST) return
+        if (scrubState.phase != ChapterScrubPhase.LIST &&
+            scrubState.phase != ChapterScrubPhase.IDLE
+        ) return
         val m = metrics()
         if (ChapterScrubGeometry.sideAt(m, candidateX, candidateY) != press.side) {
             cancelCandidate()
@@ -442,7 +570,11 @@ internal open class TocView(
         }
         val angle = ChapterScrubGeometry.sideAngle(m, candidateX, candidateY)
         if (scrubState.beginScrub(angle, press.side, SystemClock.uptimeMillis())) {
+            supersedePicks()
+            crownScroll.reset()
             candidate = null
+            idleTrack = null
+            idleTapPointer = -1
             downRow = -1
             pressedRow = -1
             dragged = false
@@ -457,6 +589,11 @@ internal open class TocView(
         if (!isAttachedToWindow || !host.isCurrent(this)) return false
         val angle = ChapterScrubGeometry.sideAngle(m, x, y)
         if (!scrubState.beginScrub(angle, side, SystemClock.uptimeMillis())) return false
+        supersedePicks()
+        crownScroll.reset()
+        cancelCandidate()
+        idleTrack = null
+        idleTapPointer = -1
         requestDisallowInterceptTouchEvent(true)
         Haptics.click(context)
         invalidate()
@@ -485,6 +622,12 @@ internal open class TocView(
     }
 
     private fun confirmPreview() {
+        val callback = scrubCb ?: cb
+        if (callback == null) {
+            scrubState.reset()
+            invalidate()
+            return
+        }
         val row = scrubState.previewIndex
         if (row !in entries.indices) {
             if (scrubState.phase == ChapterScrubPhase.COMMITTING) {
@@ -494,7 +637,8 @@ internal open class TocView(
             }
             return
         }
-        resolveAndDispatch(row, scrubCb ?: cb)
+        supersedePicks()
+        resolveAndDispatch(row, callback)
     }
 
     private fun cancelCandidate() {
@@ -507,6 +651,7 @@ internal open class TocView(
         idleTrack = null
         idleTapPointer = -1
         if (scrubState.active) scrubState.reset()
+        supersedePicks()
         pressedRow = -1
         downRow = -1
         dragged = false
@@ -515,6 +660,39 @@ internal open class TocView(
 
     private fun pick(row: Int) {
         resolveAndDispatch(row, cb)
+    }
+
+    /** 卷标题行的标题区域跳到卷首，右侧 chevron 只负责折叠/展开。 */
+    private fun activateRow(row: Int, x: Float) {
+        val entry = entries.getOrNull(row) ?: return
+        if (entry.isVolume && isVolumeToggleHit(row, x)) {
+            toggleVolume(entry.volumeId)
+        } else {
+            pick(row)
+        }
+    }
+
+    private fun isVolumeToggleHit(row: Int, x: Float): Boolean {
+        val entry = entries.getOrNull(row) ?: return false
+        if (!entry.isVolume) return false
+        val bounds = ChapterScrubGeometry.cardBounds(metrics(), row)
+        return x >= bounds.right - 34 * Ui.unit(context)
+    }
+
+    private fun toggleVolume(volumeId: Int) {
+        if (volumeId < 0) return
+        cancelCandidate()
+        if (!collapsedVolumes.remove(volumeId)) collapsedVolumes.add(volumeId)
+        entries = TocItems.visible(allEntries, collapsedVolumes)
+        highlight = TocItems.highlightIndex(entries, allEntries, current)
+        scrubState = ChapterScrubState(entries.size, highlight)
+        scrubOverlay = ChapterScrubOverlay(context, scrubState)
+        labelIndex = -1
+        percentIndex = -1
+        metricsCache = null
+        scroll = scroll.coerceIn(0, maxScroll())
+        Haptics.click(context)
+        invalidate()
     }
 
     /**
@@ -550,14 +728,23 @@ internal open class TocView(
         }
     }
 
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = scroll.toFloat()
+    override fun listFlingMaxScroll() = maxScroll()
+    override fun setListFlingScroll(value: Int) {
+        scroll = value.coerceIn(0, maxScroll())
+    }
+
+    private val crownScroll = CrownScrollAccelerator()
+
     override fun handleRotary(e: MotionEvent): Boolean {
         if (e.action != MotionEvent.ACTION_SCROLL) return false
         var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
+        if (candidate != null) return true
         if (scrubState.phase == ChapterScrubPhase.LIST) {
-            if (candidate != null) return true
-            val step = Ui.dp(context, host.settings.current.crownScrollDp(delta))
+            val step = Ui.dp(context, crownScroll.stepDp(host.settings.current.crownScrollDp(delta), e.eventTime))
             scroll = Math.max(0f, Math.min(maxScroll().toFloat(), scroll - step)).toInt()
             invalidate()
             return true
@@ -593,11 +780,13 @@ internal open class TocView(
         if (scrubState.active) {
             if (scrubState.phase == ChapterScrubPhase.SCRUBBING ||
                 scrubState.phase == ChapterScrubPhase.ARMED_CENTER ||
-                scrubState.phase == ChapterScrubPhase.IDLE
+                scrubState.phase == ChapterScrubPhase.IDLE ||
+                scrubState.phase == ChapterScrubPhase.COMMITTING
             ) {
                 cancelCandidate()
                 idleTrack = null
                 idleTapPointer = -1
+                supersedePicks()
                 scrubState.cancel()
                 invalidate()
             }
@@ -619,14 +808,17 @@ internal open class TocView(
 
     protected override fun onDetachedFromWindow() {
         handler.removeCallbacksAndMessages(null)
+        guideTickScheduled = false
         candidate = null
         idleTrack = null
         idleTapPointer = -1
+        supersedePicks()
         scrubState.reset()
         super.onDetachedFromWindow()
     }
 
     private companion object {
         const val LONG_PRESS_MS = 360L
+        const val GUIDE_FRAME_MS = 66L
     }
 }

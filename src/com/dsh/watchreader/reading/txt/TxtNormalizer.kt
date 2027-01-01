@@ -165,7 +165,7 @@ internal class TxtNormalizer(
 
     private fun endLine() {
         chapters.onLine(
-            line.title(), line.visible(), lineStartChar, lineStartByte, lineStartSource,
+            line.heading(), line.visible(), lineStartChar, lineStartByte, lineStartSource,
         )
     }
 

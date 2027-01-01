@@ -607,12 +607,22 @@ internal open class LibraryView(host: ScreenHost) : Screen(host) {
         super.onDetachedFromWindow()
     }
 
+    override fun tracksListFling() = true
+    override fun listFlingScroll() = scroll.toFloat()
+    override fun listFlingMaxScroll() = maxScroll()
+    override fun setListFlingScroll(value: Int) {
+        scroll = value.coerceIn(0, maxScroll())
+        saveScrollAnchor()
+    }
+
+    private val crownScroll = CrownScrollAccelerator()
+
     override fun handleRotary(e: MotionEvent): Boolean {
         if (e.action != MotionEvent.ACTION_SCROLL) return false
         var delta = e.getAxisValue(MotionEvent.AXIS_SCROLL)
         if (delta == 0f) delta = e.getAxisValue(MotionEvent.AXIS_VSCROLL)
         if (delta == 0f || !delta.isFinite()) return false
-        val step = Ui.dp(context, host.settings.current.crownScrollDp(delta))
+        val step = Ui.dp(context, crownScroll.stepDp(host.settings.current.crownScrollDp(delta), e.eventTime))
         scroll = (scroll - step).coerceIn(0f, maxScroll().toFloat()).toInt()
         saveScrollAnchor()
         invalidate()

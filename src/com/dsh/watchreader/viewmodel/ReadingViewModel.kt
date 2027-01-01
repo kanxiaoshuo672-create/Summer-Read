@@ -534,6 +534,13 @@ internal class ReadingViewModel(
         return origin != null
     }
 
+    /** 返回原位剩余有效时间；没有 origin 或已过期时返回 0。 */
+    fun originRemainingMs(): Long {
+        pruneExpiredOrigin()
+        if (origin == null) return 0L
+        return (ORIGIN_TTL_MS - (nowMs() - originAtMs)).coerceAtLeast(0L)
+    }
+
     private fun pruneExpiredOrigin() {
         if (origin == null) return
         if (nowMs() - originAtMs >= ORIGIN_TTL_MS) {

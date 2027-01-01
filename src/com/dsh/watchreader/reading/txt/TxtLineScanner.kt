@@ -1,6 +1,7 @@
 package com.dsh.watchreader.reading.txt
 
 import com.dsh.watchreader.reading.TxtChapterRules
+import com.dsh.watchreader.reading.TxtHeading
 
 /**
  * 单行扫描状态：同时统计可见字数与标题候选。
@@ -11,6 +12,7 @@ import com.dsh.watchreader.reading.TxtChapterRules
 internal class TxtLineScanner {
     private val titleBuffer = StringBuilder(TxtChapterRules.MAX_TITLE_CHARS)
     private var titleStarted = false
+    private var titleIndented = false
     private var titleChars = 0
     private var titleLastVisible = 0
     private var titleTooLong = false
@@ -26,16 +28,19 @@ internal class TxtLineScanner {
 
     fun visible(): Int = visibleChars
 
-    fun title(): String? {
+    fun heading(): TxtHeading? {
         if (!titleStarted || titleTooLong) return null
         val length = titleLastVisible
         if (length < 2) return null
-        return TxtChapterRules.match(titleBuffer.substring(0, length), 0, length)
+        return TxtChapterRules.matchHeading(
+            titleBuffer.substring(0, length), 0, length, titleIndented,
+        )
     }
 
     fun reset() {
         titleBuffer.setLength(0)
         titleStarted = false
+        titleIndented = false
         titleChars = 0
         titleLastVisible = 0
         titleTooLong = false
@@ -58,7 +63,10 @@ internal class TxtLineScanner {
 
     private fun updateTitle(ch: Char) {
         if (!titleStarted) {
-            if (ch == ' ' || ch == '\t' || ch == '\u3000') return
+            if (TxtChapterRules.isTitleIndent(ch)) {
+                titleIndented = true
+                return
+            }
             titleStarted = true
         }
         if (titleChars < TxtChapterRules.MAX_TITLE_CHARS) {
